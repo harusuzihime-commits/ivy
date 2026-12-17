@@ -331,10 +331,10 @@ pub type AturPanel = BTreeMap<String, Atur>;
 pub enum IsiTepi {
     /// bagian panel di luar gambar dibiarkan putih
     Kosong,
-    /// gambar dicerminkan di tepi supaya tidak ada celah putih
-    Cermin,
-    /// gambar diulang (tile) kanan-kiri-atas-bawah: geser jadi seamless
+    /// gambar diulang bercermin kanan-kiri-atas-bawah: sambungan menyatu (seamless)
     #[default]
+    Cermin,
+    /// gambar diulang (tile) biasa
     Ulang,
 }
 
@@ -1336,7 +1336,10 @@ pub fn ukuran_tersedia(folder_pola: &Path) -> Vec<String> {
         .filter_map(|e| e.ok())
         .filter_map(|e| {
             let p = e.path();
-            if p.extension()?.to_str()? == "json" { Some(p.file_stem()?.to_string_lossy().to_uppercase()) } else { None }
+            let n = p.file_stem()?.to_string_lossy().to_uppercase();
+            // hanya file ukuran (S, M, 2XL, ...), bukan config.json / atur_bawaan.json
+            let ukuran = n.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches('X');
+            if p.extension()?.to_str()? == "json" && matches!(ukuran, "S" | "M" | "L") { Some(n) } else { None }
         })
         .collect();
     v.sort_by_key(|s| URUT.iter().position(|u| u == s).unwrap_or(99));

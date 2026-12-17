@@ -51,7 +51,7 @@ pub struct Toko {
 }
 
 fn cermin() -> String {
-    "ulang".into()
+    "cermin".into()
 }
 
 /// Set pola bawaan untuk gambar mentahan: kemeja lebar mode hemat.

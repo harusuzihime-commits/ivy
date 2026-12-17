@@ -68,7 +68,7 @@ fn main() -> eframe::Result {
                     let d = data::folder_data();
                     let mesin = match jenis.as_str() { "upscale-detail" => "ai-detail", "upscale-biasa" => "biasa", _ => "ai" };
                     let s = alat::SetelanUpscale { kali: 4, mesin: mesin.into(), folder_ai: d.parent().unwrap_or(&d).join("ai"), ..Default::default() };
-                    alat::upscale(&masuk, &keluar, &s)
+                    alat::upscale(&masuk, &keluar, &s, &|_| {})
                 }
                 _ => {
                     let s = alat::SetelanKonversi { pola_nama: "PRODUK_{no}".into(), sisi_maks: 600, ..Default::default() };
@@ -135,7 +135,7 @@ fn uji_layout(a: &[String]) -> anyhow::Result<()> {
     for c in &sus.catatan {
         println!("{c}");
     }
-    let p = layout::Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Ulang, kubik: true };
+    let p = layout::Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true };
     layout::simpan_jpg_cmyk(&p, dpi as u16, &warna.icc, &out, &|_| {})?;
     println!("OK {} dalam {:.1} dtk", out.display(), t.elapsed().as_secs_f32());
     Ok(())

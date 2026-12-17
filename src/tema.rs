@@ -455,7 +455,11 @@ pub fn jalur(ui: &mut egui::Ui, teks: &str) {
         .stroke(Stroke::new(1.0, HITAM))
         .inner_margin(Margin::symmetric(8, 4))
         .show(ui, |ui| {
-            ui.label(RichText::new(teks).monospace().color(HITAM));
+            // jalur panjang dipotong di depan, lengkapnya saat kursor di atasnya
+            let maks = ((ui.available_width() - 20.0) / 7.5).max(12.0) as usize;
+            let n = teks.chars().count();
+            let tampil = if n > maks { format!("…{}", teks.chars().skip(n - maks + 1).collect::<String>()) } else { teks.to_string() };
+            ui.add(egui::Label::new(RichText::new(tampil).monospace().color(HITAM)).truncate()).on_hover_text(teks);
         });
 }
 
@@ -478,4 +482,33 @@ pub fn pemisah(ui: &mut egui::Ui) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), TEBAL), Sense::hover());
     ui.painter().rect_filled(r, 0.0, HITAM);
     ui.add_space(10.0);
+}
+
+/// Bilah progres tegas: kotak hitam, isi stabilo, persen + keterangan di tengah.
+pub fn progres(ui: &mut egui::Ui, f: f32, teks: &str) {
+    let lebar = ui.available_width().min(560.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(lebar, 30.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect.translate(Vec2::splat(3.0)), 0.0, HITAM);
+    p.rect_filled(rect, 0.0, PUTIH);
+    let f = f.clamp(0.0, 1.0);
+    let isi = egui::Rect::from_min_size(rect.min, Vec2::new(rect.width() * f, rect.height()));
+    p.rect_filled(isi, 0.0, STABILO);
+    // garis miring bergerak supaya terlihat hidup walau persen belum berubah
+    let t = ui.input(|i| i.time) as f32;
+    let jarak = 14.0;
+    let geser = (t * 30.0) % jarak;
+    let mut x = isi.min.x - jarak + geser;
+    while x < isi.max.x {
+        let a = egui::pos2(x.max(isi.min.x), isi.max.y);
+        let b = egui::pos2((x + 10.0).min(isi.max.x), isi.min.y);
+        if b.x > a.x {
+            p.line_segment([a, b], Stroke::new(2.0, Color32::from_rgba_unmultiplied(0, 0, 0, 28)));
+        }
+        x += jarak;
+    }
+    p.rect_stroke(rect, 0.0, Stroke::new(TEBAL, HITAM), egui::StrokeKind::Inside);
+    let tulisan = format!("{:.0}%   {}", f * 100.0, teks);
+    p.text(rect.center(), egui::Align2::CENTER_CENTER, tulisan.to_uppercase(), f_tebal(12.5), HITAM);
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
 }
