@@ -9,6 +9,7 @@ upscale AI, vector, konversi dan ganti nama file. Aplikasi native Windows (Rust 
   Geser motif seamless (gambar diulang kanan-kiri-atas-bawah).
 - **Ganti PO**: ubah PO / tidak PO di file mass update Shopee dan TikTok, massal atau dari laporan penjualan.
 - **Upscale AI**: Real-ESRGAN (ncnn-vulkan) di komputer sendiri, tanpa internet.
+- **Mockup dari PSD/PSB**: motif dipasang ke smart object mockup toko; tekstur, lipatan dan bayangan dari PSD tetap dipakai (blend Multiply/Screen/Overlay + Levels dihitung ulang, tanpa Photoshop). Dibuat otomatis setelah ekspor layout.
 - **Vector, konversi & ganti nama**.
 - **Profil per toko**: set pola, folder hasil, mockup.
 

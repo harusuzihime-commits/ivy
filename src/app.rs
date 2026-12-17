@@ -1,7 +1,8 @@
-//! Tampilan Ivy (egui, native).
+﻿//! Tampilan Ivy (egui, native).
 
 use crate::alat;
 use crate::data::{self, Setelan, Toko};
+use crate::mockup;
 use crate::update;
 use crate::layout::{self, Atur, AturPanel, IsiTepi, Mentahan, Pelukis, Pola, Sumber, Susunan};
 use crate::po;
@@ -68,6 +69,7 @@ fn tampil_tugas(ui: &mut egui::Ui, t: &Tugas) {
 enum Hal {
     Asisten,
     Layout,
+    Mockup,
     Po,
     Vector,
     Upscale,
@@ -85,6 +87,8 @@ pub struct App {
     po: HalPo,
     vector: HalAlat,
     upscale: HalAlat,
+    mockup: HalAlat,
+    mockup_toko: String,
     konversi: HalAlat,
     set_vector: alat::SetelanVector,
     set_upscale: alat::SetelanUpscale,
@@ -108,6 +112,8 @@ impl App {
             po: HalPo::default(),
             vector: HalAlat::default(),
             upscale: HalAlat::default(),
+            mockup: HalAlat::default(),
+            mockup_toko: String::new(),
             konversi: HalAlat::default(),
             set_vector: Default::default(),
             set_upscale: Default::default(),
@@ -163,7 +169,7 @@ impl App {
         ui.add_space(14.0);
 
         let grup = [
-            ("KERJA", vec![(Hal::Asisten, "Beranda"), (Hal::Layout, "Layout pola"), (Hal::Po, "Ganti PO")]),
+            ("KERJA", vec![(Hal::Asisten, "Beranda"), (Hal::Layout, "Layout pola"), (Hal::Mockup, "Mockup"), (Hal::Po, "Ganti PO")]),
             ("GAMBAR", vec![(Hal::Vector, "Vector"), (Hal::Upscale, "Upscale"), (Hal::Konversi, "Konversi & nama")]),
             ("PENGATURAN", vec![(Hal::Toko, "Toko"), (Hal::Tentang, "Tentang & update")]),
         ];
@@ -211,6 +217,9 @@ impl eframe::App for App {
             Hal::Layout => {
                 let toko = self.setelan.toko().clone();
                 self.layout.tampil(ui, &self.data, &toko)
+            }
+            Hal::Mockup => {
+                egui::ScrollArea::vertical().show(ui, |ui| self.hal_mockup(ui));
             }
             Hal::Po => {
                 egui::ScrollArea::vertical().show(ui, |ui| self.po.tampil(ui, &mut self.setelan, &self.data));
@@ -377,6 +386,7 @@ fn ikon_hal(h: Hal) -> (tema::Ikon, Color32) {
     match h {
         Hal::Asisten => (Beranda, tema::STABILO),
         Hal::Layout => (Kaos, tema::STABILO),
+        Hal::Mockup => (Gambar, tema::PINK),
         Hal::Po => (Kalender, tema::PINK),
         Hal::Vector => (Pena, tema::UNGU_MUDA),
         Hal::Upscale => (Perbesar, tema::HIJAU),
@@ -406,6 +416,7 @@ impl App {
 
         let kartu = [
             (Hal::Layout, "Layout pola", "Gambar mentahan jadi layout semua ukuran. Geser motif per panel, ekspor JPG CMYK 300 DPI.", tema::STABILO),
+            (Hal::Mockup, "Mockup", "Pasang motif ke mockup PSD toko. Tekstur dan bayangan kain tetap dari PSD.", tema::PINK),
             (Hal::Po, "Ganti PO", "Ubah PO / tidak PO di file mass update Shopee dan TikTok, massal atau dari data penjualan.", tema::PUTIH),
             (Hal::Vector, "Vector", "Gambar PNG/JPG jadi SVG yang bisa dibuka di Corel.", tema::PUTIH),
             (Hal::Upscale, "Upscale", "Perbesar mentahan kecil 2x, 3x atau 4x.", tema::PUTIH),
@@ -460,6 +471,7 @@ impl App {
                     "Ganti PO massal Shopee / TikTok",
                     "PO pintar dari laporan penjualan Shopee",
                     "Upscale AI (Real-ESRGAN, di komputer sendiri)",
+                    "Mockup dari PSD toko, otomatis setelah layout",
                     "Vector, konversi & ganti nama",
                     "Profil per toko",
                 ] {
@@ -470,10 +482,8 @@ impl App {
                 tema::sub(ui, "Menyusul");
                 ui.add_space(4.0);
                 for t in [
-                    "Mockup otomatis dari file PSD per toko",
                     "Tambah pola baru (koko, dll)",
                     "Alur otomatis mentahan sampai mockup",
-                    "Installer + update otomatis",
                 ] {
                     tema::status(ui, false, t);
                 }
@@ -956,6 +966,20 @@ impl HalLayout {
                     })?;
                     catat(t, format!("OK  {size}: {} ({:.0} dtk)", out.display(), mulai_t.elapsed().as_secs_f32()));
                 }
+                let motif = mockup::Motif { rgb: m.rgb.clone(), w: m.w, h: m.h };
+                for (sisi, psd) in daftar_mockup(&toko) {
+                    catat(t, format!("Membuat mockup {sisi}…"));
+                    let out = hasil.join(&m.nama).join(format!("{}_mockup_{sisi}.jpg", m.nama));
+                    match mockup::buat(&psd, &motif, &out) {
+                        Ok(h) => {
+                            catat(t, format!("OK  mockup {sisi}: {}", out.display()));
+                            for p in &h.peringatan {
+                                catat(t, format!("    ! {p}"));
+                            }
+                        }
+                        Err(e) => catat(t, format!("GAGAL mockup {sisi}: {e:#}")),
+                    }
+                }
                 Ok(())
             };
             if let Err(e) = jalan() {
@@ -1230,6 +1254,73 @@ impl HalPo {
             });
         }
         self.setelan = s.clone();
+    }
+}
+
+// ------------------------------------------------------------------ mockup
+
+/// Mockup PSD toko yang sudah diisi: (sisi, jalur).
+fn daftar_mockup(toko: &Toko) -> Vec<(&'static str, PathBuf)> {
+    [("depan", &toko.mockup_depan), ("belakang", &toko.mockup_belakang)]
+        .into_iter()
+        .filter(|(_, p)| !p.trim().is_empty())
+        .map(|(s, p)| (s, PathBuf::from(p.trim())))
+        .collect()
+}
+
+impl App {
+    fn hal_mockup(&mut self, ui: &mut egui::Ui) {
+        tema::kepala_ikon(ui, Some(ikon_hal(Hal::Mockup)), "Mockup", "Motif dipasang ke smart object di PSD mockup toko. Tekstur, lipatan dan bayangan kain tetap dari PSD.");
+        let toko = self.setelan.toko().clone();
+        // folder hasil ikut toko aktif, kecuali diganti manual
+        let bawaan = toko.folder_hasil(&self.data);
+        if self.mockup_toko != toko.nama {
+            self.mockup_toko = toko.nama.clone();
+            self.mockup.keluar = Some(bawaan);
+        }
+        self.mockup.pilih_file(ui, "IVY_MOCKUP");
+        let psd = daftar_mockup(&toko);
+        let mut jalan = false;
+        tema::kotak(ui, |ui| {
+            tema::langkah(ui, 2, &format!("Mockup toko {}", toko.nama));
+            if psd.is_empty() {
+                ui.colored_label(tema::MERAH, "Toko ini belum punya file mockup. Isi \"Mockup depan\" dan \"Mockup belakang\" (PSD/PSB) di halaman Toko.");
+                if tema::tombol(ui, "Buka halaman Toko") {
+                    self.hal = Hal::Toko;
+                }
+            } else {
+                for (sisi, p) in &psd {
+                    ui.horizontal(|ui| {
+                        tema::label(ui, sisi);
+                        tema::jalur(ui, &p.display().to_string());
+                        if !p.exists() {
+                            ui.colored_label(tema::MERAH, "file tidak ditemukan");
+                        }
+                    });
+                }
+                ui.label(RichText::new("Hasil disimpan ke <folder>/<nama gambar>/<nama>_mockup_depan.jpg. Setelah ekspor layout, mockup juga dibuat otomatis.").small().color(tema::REDUP));
+            }
+            ui.add_space(10.0);
+            jalan = !psd.is_empty() && self.mockup.tombol(ui, "Buat mockup");
+            tampil_tugas(ui, &self.mockup.tugas);
+        });
+        if jalan {
+            self.mockup.jalankan(ui.ctx(), "IVY_MOCKUP", move |p, out, _| {
+                let motif = mockup::Motif::dari_file(p)?;
+                let nama = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                let mut akhir = out.to_path_buf();
+                let mut catatan = Vec::new();
+                for (sisi, psd) in &psd {
+                    akhir = out.join(&nama).join(format!("{nama}_mockup_{sisi}.jpg"));
+                    let h = mockup::buat(psd, &motif, &akhir)?;
+                    catatan.extend(h.peringatan.into_iter().map(|p| format!("{sisi}: {p}")));
+                }
+                if !catatan.is_empty() {
+                    anyhow::bail!("mockup jadi, tapi ada bagian PSD yang belum didukung: {}", catatan.join("; "));
+                }
+                Ok(akhir)
+            });
+        }
     }
 }
 
@@ -1515,9 +1606,9 @@ impl App {
                     for (label, field) in [("Mockup depan", &mut t.mockup_depan), ("Mockup belakang", &mut t.mockup_belakang)] {
                         tema::label(ui, label);
                         ui.horizontal(|ui| {
-                            ui.add(egui::TextEdit::singleline(field).desired_width(320.0).hint_text("contoh mockup toko ini"));
+                            ui.add(egui::TextEdit::singleline(field).desired_width(320.0).hint_text("file PSD/PSB mockup"));
                             if tema::tombol(ui, "Pilih") {
-                                if let Some(p) = pilih_gambar(false).into_iter().next() {
+                                if let Some(p) = rfd::FileDialog::new().add_filter("Photoshop", &["psd", "psb"]).pick_file() {
                                     *field = p.display().to_string();
                                 }
                             }

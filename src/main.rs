@@ -5,6 +5,8 @@ mod alat;
 mod app;
 mod data;
 mod layout;
+mod mockup;
+mod psd;
 mod po;
 mod tema;
 mod update;
@@ -32,6 +34,27 @@ fn main() -> eframe::Result {
             if let Err(e) = buat_ikon(&dir) {
                 eprintln!("GAGAL: {e:#}");
             }
+            return Ok(());
+        }
+        Some("--mockup") => {
+            // ivy --mockup <psd> <motif|-> [out.jpg]   (motif "-" = cek kemiripan dengan Photoshop)
+            let psd = PathBuf::from(&args[2]);
+            let t = std::time::Instant::now();
+            let jalan = || -> anyhow::Result<()> {
+                let mut m = mockup::Mockup::buka(&psd)?;
+                println!("buka {:.1} dtk, {}x{}, slot motif {} x{}", t.elapsed().as_secs_f32(), m.ukuran().0, m.ukuran().1, &m.uid_motif[..8.min(m.uid_motif.len())], m.jumlah_slot());
+                for p in &m.peringatan { println!("  ! {p}"); }
+                if args[3] == "-" {
+                    println!("selisih vs Photoshop: {:?} ({:.1} dtk)", m.cek_mirip()?, t.elapsed().as_secs_f32());
+                } else {
+                    let motif = mockup::Motif::dari_file(&PathBuf::from(&args[3]))?;
+                    let h = m.render(Some(&motif))?;
+                    mockup::simpan_jpg(&h, &PathBuf::from(&args[4]))?;
+                    println!("OK {:.1} dtk", t.elapsed().as_secs_f32());
+                }
+                Ok(())
+            };
+            if let Err(e) = jalan() { eprintln!("GAGAL: {e:#}"); }
             return Ok(());
         }
         Some("--alat") => {
