@@ -56,6 +56,15 @@ enum Jenis {
     Lain,
 }
 
+/// 0 = mockup depan, 1 = mockup belakang, None = bukan mockup (mentahan / detail).
+pub fn jenis_mockup(p: &Path) -> Option<usize> {
+    match jenis(p) {
+        Jenis::Depan => Some(0),
+        Jenis::Belakang => Some(1),
+        _ => None,
+    }
+}
+
 fn jenis(p: &Path) -> Jenis {
     let k = kata(&stem(p));
     if k.first().map(|w| w.starts_with("DETAIL")).unwrap_or(false) {
