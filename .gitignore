@@ -13,3 +13,6 @@ data/setelan.json
 /ai
 /dist
 /installer/payload.zip
+
+# video promo (dikerjakan terpisah, jangan ikut repo)
+promo/
