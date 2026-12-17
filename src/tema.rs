@@ -202,11 +202,12 @@ pub fn tombol_utama(ui: &mut egui::Ui, aktif: bool, teks: &str) -> bool {
 }
 
 /// Label kecil berlatar warna (seperti "PAID" / "NEW" di referensi).
-pub fn lencana(ui: &mut egui::Ui, teks: &str, warna: Color32) {
+pub fn lencana(ui: &mut egui::Ui, teks: &str, warna: Color32) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(teks.to_uppercase(), f_tebal(11.0), HITAM);
-    let (rect, _) = ui.allocate_exact_size(galley.size() + Vec2::new(14.0, 6.0), Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(galley.size() + Vec2::new(14.0, 6.0), Sense::hover());
     ui.painter().rect(rect, 1.0, warna, Stroke::new(1.5, HITAM), egui::StrokeKind::Inside);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, HITAM);
+    resp
 }
 
 /// Item menu di sidebar hitam.

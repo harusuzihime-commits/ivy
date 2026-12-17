@@ -1,6 +1,7 @@
 //! Tampilan Ivy (egui, native).
 
 use crate::alat;
+use crate::antrian;
 use crate::data::{self, Setelan, Toko};
 use crate::mockup;
 use crate::update;
@@ -70,6 +71,7 @@ fn tampil_tugas(ui: &mut egui::Ui, t: &Tugas) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hal {
     Asisten,
+    Antrian,
     Layout,
     Mockup,
     Po,
@@ -86,6 +88,9 @@ pub struct App {
     setelan: Setelan,
     hal: Hal,
     layout: HalLayout,
+    antrian: Arc<Mutex<antrian::Antrian>>,
+    antrian_set: String,
+    antrian_ukuran: HashMap<String, bool>,
     po: HalPo,
     vector: HalAlat,
     prat_vec: PratVector,
@@ -112,6 +117,9 @@ impl App {
             setelan,
             hal: Hal::Asisten,
             layout: HalLayout::default(),
+            antrian: Default::default(),
+            antrian_set: String::new(),
+            antrian_ukuran: HashMap::new(),
             po: HalPo::default(),
             vector: HalAlat::default(),
             prat_vec: PratVector::default(),
@@ -173,7 +181,7 @@ impl App {
         ui.add_space(14.0);
 
         let grup = [
-            ("KERJA", vec![(Hal::Asisten, "Beranda"), (Hal::Layout, "Layout pola"), (Hal::Mockup, "Mockup"), (Hal::Po, "Ganti PO")]),
+            ("KERJA", vec![(Hal::Asisten, "Beranda"), (Hal::Antrian, "Antrian"), (Hal::Layout, "Layout pola"), (Hal::Mockup, "Mockup"), (Hal::Po, "Ganti PO")]),
             ("GAMBAR", vec![(Hal::Vector, "Vector"), (Hal::Upscale, "Upscale"), (Hal::Konversi, "Konversi & nama")]),
             ("PENGATURAN", vec![(Hal::Toko, "Toko"), (Hal::Tentang, "Tentang & update")]),
         ];
@@ -189,6 +197,21 @@ impl App {
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(12.0);
+            let (jalan, (sel, tot)) = {
+                let a = self.antrian.lock().unwrap();
+                (a.jalan, a.hitung())
+            };
+            if jalan {
+                let r = ui.allocate_exact_size(Vec2::new(ui.available_width() - 4.0, 34.0), Sense::click()).0;
+                let p = ui.painter();
+                p.rect_filled(r, 0.0, tema::ABU_GELAP);
+                let f = if tot > 0 { sel as f32 / tot as f32 } else { 0.0 };
+                let mut isi = r.shrink(4.0);
+                isi.set_width(isi.width() * f.max(0.02));
+                p.rect_filled(isi, 0.0, tema::STABILO);
+                p.text(r.left_center() + Vec2::new(8.0, 0.0), egui::Align2::LEFT_CENTER, format!("ANTRIAN {sel}/{tot}"), tema::f_tebal(11.0), if f > 0.35 { tema::HITAM } else { tema::PUTIH });
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+            }
             ui.label(RichText::new(format!("Versi {}", env!("CARGO_PKG_VERSION"))).small().color(Color32::from_rgb(0x8A, 0x8A, 0x8A)));
             if let update::Status::Ada(r) = &*self.update.lock().unwrap() {
                 ui.label(RichText::new(format!("Versi {} tersedia", r.versi)).small().color(tema::STABILO));
@@ -217,6 +240,9 @@ impl eframe::App for App {
             .show(ui, |ui| match self.hal {
             Hal::Asisten => {
                 egui::ScrollArea::vertical().show(ui, |ui| self.hal_asisten(ui));
+            }
+            Hal::Antrian => {
+                egui::ScrollArea::vertical().show(ui, |ui| self.hal_antrian(ui));
             }
             Hal::Layout => {
                 let toko = self.setelan.toko().clone();
@@ -389,6 +415,7 @@ fn ikon_hal(h: Hal) -> (tema::Ikon, Color32) {
     use tema::Ikon::*;
     match h {
         Hal::Asisten => (Beranda, tema::STABILO),
+        Hal::Antrian => (Folder, tema::HIJAU),
         Hal::Layout => (Kaos, tema::STABILO),
         Hal::Mockup => (Gambar, tema::PINK),
         Hal::Po => (Kalender, tema::PINK),
@@ -549,12 +576,17 @@ impl HalLayout {
         if self.atur.get(&self.size).map(|m| m.contains_key(&nama)).unwrap_or(false) { self.size.clone() } else { SEMUA.to_string() }
     }
 
-    fn pola(&mut self, data: &Path, size: &str) -> anyhow::Result<Arc<Pola>> {
-        let key = format!("{}/{size}", self.set);
+    /// Set yang tampil di layar: set HEMAT diperlihatkan dengan set biasanya (lebih mudah dibaca).
+    fn set_layar(&self, data: &Path) -> String {
+        layout::set_tampilan(data, &self.set).unwrap_or_else(|| self.set.clone())
+    }
+
+    fn pola(&mut self, data: &Path, set: &str, size: &str) -> anyhow::Result<Arc<Pola>> {
+        let key = format!("{set}/{size}");
         if let Some(p) = self.cache_pola.get(&key) {
             return Ok(p.clone());
         }
-        let p = Arc::new(Pola::baca(&layout::jalur_pola(data, &self.set, size))?);
+        let p = Arc::new(Pola::baca(&layout::jalur_pola(data, set, size))?);
         self.cache_pola.insert(key, p.clone());
         Ok(p)
     }
@@ -562,7 +594,7 @@ impl HalLayout {
     /// Setelan panel: dari ekspor gambar ini sebelumnya, kalau tidak ada pakai bawaan set pola.
     fn muat_atur(&self, data: &Path, toko: &Toko, nama: &str) -> HashMap<String, AturPanel> {
         let baca = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok());
-        baca(file_atur(&toko.folder_hasil(data), nama)).or_else(|| baca(file_bawaan(data, &self.set))).unwrap_or_default()
+        baca(file_atur(&toko.folder_hasil(data), nama)).or_else(|| baca(file_bawaan(data, &self.set_layar(data)))).unwrap_or_default()
     }
 
     fn buka(&mut self, p: PathBuf, toko: &Toko, data: &Path) {
@@ -585,10 +617,11 @@ impl HalLayout {
         let nama = m.nama.clone();
         let size = self.size.clone();
         let siap = (|| -> anyhow::Result<_> {
-            let pola = self.pola(data, &size)?;
+            let set = self.set_layar(data);
+            let pola = self.pola(data, &set, &size)?;
             let config = baca_config(data, toko)?;
-            let (cfg, acuan) = layout::siapkan_set(data, &self.set, &toko.set_pola, &config, &pola, &size)?;
-            let acuan = match acuan { Some(u) => Some(self.pola(data, &u)?), None => None };
+            let (cfg, acuan) = layout::siapkan_set(data, &set, &toko.set_pola, &config, &pola, &size)?;
+            let acuan = match acuan { Some((s, u)) => Some(self.pola(data, &s, &u)?), None => None };
             Ok((pola, cfg, acuan))
         })();
         let hasil = (|| -> anyhow::Result<(Susunan, Vec<u8>)> {
@@ -669,6 +702,11 @@ impl HalLayout {
                 if let Some(n) = self.mentahan.as_ref().map(|m| m.nama.clone()) {
                     self.atur = self.muat_atur(data, toko, &n);
                 }
+            }
+            let tampil = self.set_layar(data);
+            if tampil != self.set {
+                tema::lencana(ui, "Tampil REVISI", tema::STABILO)
+                    .on_hover_text(format!("Layar memakai pola '{tampil}' supaya mudah dibaca.\nHasil ekspor tetap disusun '{}'. Arah motif tiap panel sama.", self.set));
             }
             if let Some(m) = &self.mentahan {
                 tema::jalur(ui, &m.nama);
@@ -875,7 +913,7 @@ impl HalLayout {
                     self.kotor = true;
                 }
                 if tema::tombol(ui, "Jadikan bawaan set") {
-                    let _ = std::fs::write(file_bawaan(data, &self.set), serde_json::to_string_pretty(&self.atur).unwrap_or_default());
+                    let _ = std::fs::write(file_bawaan(data, &self.set_layar(data)), serde_json::to_string_pretty(&self.atur).unwrap_or_default());
                 }
             });
             let _ = ukuran;
@@ -939,61 +977,76 @@ impl HalLayout {
         }
         let _ = std::fs::write(file_atur(&hasil, &m.nama), serde_json::to_string_pretty(&atur).unwrap_or_default());
         mulai(&self.tugas, ctx, move |t| {
-            let jalan = || -> anyhow::Result<()> {
-                catat(t, "Menyiapkan warna CMYK…");
-                let warna = layout::Warna::baru(&data.join("profiles").join("JapanColor2001Coated.icc"))?;
-                let src = m.sumber_cmyk(&warna)?;
-                let config = baca_config(&data, &toko)?;
-                let n = sizes.len().max(1) as f32;
-                for (i, size) in sizes.iter().enumerate() {
-                    let mulai_t = std::time::Instant::now();
-                    let pola = Pola::baca(&layout::jalur_pola(&data, &set, size))?;
-                    let (cfg, acuan) = layout::siapkan_set(&data, &set, &toko.set_pola, &config, &pola, size)?;
-                    let acuan = match acuan { Some(u) => Some(Pola::baca(&layout::jalur_pola(&data, &set, &u))?), None => None };
-                    let a = &atur_efektif(&atur, size);
-                    let kode = format!("{} - {size}", m.nama);
-                    let sus = layout::susun(&layout::Masukan {
-                        pola: &pola,
-                        cfg: &cfg,
-                        atur: a,
-                        src_w: src.w,
-                        src_h: src.h,
-                        dpi: 300.0,
-                        kode: &kode,
-                        acuan: acuan.as_ref(),
-                    })?;
-                    let out = hasil.join(&m.nama).join(format!("{}_{size}.jpg", m.nama));
-                    let p = Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: isi_tepi(&toko), kubik: true };
-                    let tt = t.clone();
-                    let i0 = i as f32;
-                    layout::simpan_jpg_cmyk(&p, 300, &warna.icc, &out, &move |f| {
-                        tt.lock().unwrap().progres = (i0 + f) / n;
-                    })?;
-                    catat(t, format!("OK  {size}: {} ({:.0} dtk)", out.display(), mulai_t.elapsed().as_secs_f32()));
-                }
-                let motif = mockup::Motif { rgb: m.rgb.clone(), w: m.w, h: m.h };
-                for (sisi, psd) in daftar_mockup(&toko) {
-                    catat(t, format!("Membuat mockup {sisi}…"));
-                    let out = hasil.join(&m.nama).join(format!("{}_mockup_{sisi}.jpg", m.nama));
-                    match mockup::buat(&psd, &motif, &out) {
-                        Ok(h) => {
-                            catat(t, format!("OK  mockup {sisi}: {}", out.display()));
-                            for p in &h.peringatan {
-                                catat(t, format!("    ! {p}"));
-                            }
-                        }
-                        Err(e) => catat(t, format!("GAGAL mockup {sisi}: {e:#}")),
-                    }
-                }
-                Ok(())
-            };
-            if let Err(e) = jalan() {
-                catat(t, format!("GAGAL: {e}"));
-            } else {
-                catat(t, "Selesai.");
+            let log = |x: String| catat(t, x);
+            let tt = t.clone();
+            let prog = move |f: f32| tt.lock().unwrap().progres = f;
+            match ekspor_satu(&data, &toko, &set, &sizes, &m, &atur, &log, &prog) {
+                Err(e) => catat(t, format!("GAGAL: {e}")),
+                Ok(_) => catat(t, "Selesai."),
             }
         });
     }
+}
+
+/// Satu mentahan -> layout CMYK semua ukuran + mockup PSD toko. Dipakai halaman Layout dan Antrian.
+#[allow(clippy::too_many_arguments)]
+pub fn ekspor_satu(
+    data: &Path,
+    toko: &Toko,
+    set: &str,
+    sizes: &[String],
+    m: &layout::Mentahan,
+    atur: &HashMap<String, AturPanel>,
+    log: &dyn Fn(String),
+    progres: &(dyn Fn(f32) + Sync),
+) -> anyhow::Result<()> {
+    let hasil = toko.folder_hasil(data);
+    log("Menyiapkan warna CMYK…".into());
+    let warna = layout::Warna::baru(&data.join("profiles").join("JapanColor2001Coated.icc"))?;
+    let src = m.sumber_cmyk(&warna)?;
+    let config = baca_config(data, toko)?;
+    // bagian mockup dihitung satu langkah
+    let n = sizes.len() as f32 + if daftar_mockup(toko).is_empty() { 0.0 } else { 1.0 };
+    let n = n.max(1.0);
+    for (i, size) in sizes.iter().enumerate() {
+        let mulai_t = std::time::Instant::now();
+        let pola = Pola::baca(&layout::jalur_pola(data, set, size))?;
+        let (cfg, acuan) = layout::siapkan_set(data, set, &toko.set_pola, &config, &pola, size)?;
+        let acuan = match acuan { Some((s, u)) => Some(Pola::baca(&layout::jalur_pola(data, &s, &u))?), None => None };
+        let a = &atur_efektif(atur, size);
+        let kode = format!("{} - {size}", m.nama);
+        let sus = layout::susun(&layout::Masukan {
+            pola: &pola,
+            cfg: &cfg,
+            atur: a,
+            src_w: src.w,
+            src_h: src.h,
+            dpi: 300.0,
+            kode: &kode,
+            acuan: acuan.as_ref(),
+        })?;
+        let out = hasil.join(&m.nama).join(format!("{}_{size}.jpg", m.nama));
+        let p = Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: isi_tepi(toko), kubik: true };
+        let i0 = i as f32;
+        layout::simpan_jpg_cmyk(&p, 300, &warna.icc, &out, &|f| progres((i0 + f) / n))?;
+        log(format!("OK  {size}: {} ({:.0} dtk)", out.display(), mulai_t.elapsed().as_secs_f32()));
+    }
+    let motif = mockup::Motif { rgb: m.rgb.clone(), w: m.w, h: m.h };
+    for (sisi, psd) in daftar_mockup(toko) {
+        log(format!("Membuat mockup {sisi}…"));
+        let out = hasil.join(&m.nama).join(format!("{}_mockup_{sisi}.jpg", m.nama));
+        match mockup::buat(&psd, &motif, &out) {
+            Ok(h) => {
+                log(format!("OK  mockup {sisi}: {}", out.display()));
+                for p in &h.peringatan {
+                    log(format!("    ! {p}"));
+                }
+            }
+            Err(e) => log(format!("GAGAL mockup {sisi}: {e:#}")),
+        }
+    }
+    progres(1.0);
+    Ok(())
 }
 
 /// Kunci setelan panel yang berlaku untuk semua ukuran.
@@ -1997,4 +2050,457 @@ impl App {
             }
         });
     }
+}
+
+// ------------------------------------------------------------------ Antrian
+
+/// Setelan panel untuk sebuah mentahan: simpanan ekspor sebelumnya, kalau tidak ada bawaan set (set tampilan untuk HEMAT).
+fn atur_untuk(data: &Path, toko: &Toko, set: &str, nama: &str) -> HashMap<String, AturPanel> {
+    let baca = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let tampil = layout::set_tampilan(data, set).unwrap_or_else(|| set.to_string());
+    baca(file_atur(&toko.folder_hasil(data), nama)).or_else(|| baca(file_bawaan(data, &tampil))).unwrap_or_default()
+}
+
+fn mulus(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Garis putus-putus yang berjalan (semut berbaris) di sekeliling kotak.
+fn garis_jalan(p: &egui::Painter, r: egui::Rect, fase: f32, warna: Color32) {
+    let (d, g) = (14.0f32, 8.0f32);
+    let sisi = [(r.left_top(), r.right_top()), (r.right_top(), r.right_bottom()), (r.right_bottom(), r.left_bottom()), (r.left_bottom(), r.left_top())];
+    let mut jarak = -fase.rem_euclid(d + g);
+    for (a, b) in sisi {
+        let v = b - a;
+        let pj = v.length();
+        let u = v / pj;
+        let mut s = jarak;
+        while s < pj {
+            let s0 = s.max(0.0);
+            let s1 = (s + d).min(pj);
+            if s1 > s0 {
+                p.line_segment([a + u * s0, a + u * s1], Stroke::new(2.5, warna));
+            }
+            s += d + g;
+        }
+        jarak = s - pj;
+    }
+}
+
+impl App {
+    fn hal_antrian(&mut self, ui: &mut egui::Ui) {
+        let data = self.data.clone();
+        let toko = self.setelan.toko().clone();
+        let ctx = ui.ctx().clone();
+        let now = ui.input(|i| i.time);
+        let semua_set = data::set_pola_tersedia(&data);
+        if !semua_set.contains(&self.antrian_set) {
+            self.antrian_set = toko.set_pola.clone();
+        }
+        let mut ukuran = layout::ukuran_tersedia(&data.join("pola").join(&self.antrian_set));
+        if !toko.ukuran.is_empty() {
+            ukuran.retain(|u| toko.ukuran.contains(u));
+        }
+        for u in &ukuran {
+            self.antrian_ukuran.entry(u.clone()).or_insert(true);
+        }
+
+        tema::kepala_ikon(ui, Some(ikon_hal(Hal::Antrian)), "Antrian", "Masukkan banyak job sekaligus. Ivy membuat layout semua ukuran dan mockup, satu per satu.");
+
+        // file yang dijatuhkan ke jendela
+        let jatuh: Vec<PathBuf> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+        if !jatuh.is_empty() {
+            let n = self.antrian.lock().unwrap().tambah(&jatuh, now);
+            self.pesan = format!("{n} job masuk antrian.");
+        }
+        let melayang = ui.input(|i| !i.raw.hovered_files.is_empty());
+
+        // ---------- kotak unggah
+        let lebar = ui.available_width().min(1100.0);
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(lebar, 200.0), Sense::click());
+        let hidup = ctx.animate_bool_with_time(egui::Id::new("unggah-hidup"), melayang || resp.hovered(), 0.22);
+        let tekan = ctx.animate_bool_with_time(egui::Id::new("unggah-tekan"), resp.is_pointer_button_down_on(), 0.08);
+        let geser = 4.0 + 4.0 * hidup - 3.0 * tekan;
+        let kotak = r.shrink2(Vec2::new(0.0, 4.0)).translate(Vec2::splat(-(geser - 4.0)));
+        let p = ui.painter();
+        p.rect_filled(kotak.translate(Vec2::splat(geser)), 0.0, tema::HITAM);
+        let isi = tema::PUTIH.lerp_to_gamma(tema::STABILO, hidup);
+        p.rect_filled(kotak, 0.0, isi);
+        p.rect_stroke(kotak, 0.0, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+        garis_jalan(p, kotak.shrink(12.0), (now as f32) * if melayang { 60.0 } else { 14.0 }, tema::HITAM);
+        // ikon folder mengambang
+        let ayun = (now as f32 * 2.4).sin() * (2.0 + 4.0 * hidup);
+        let ik = egui::Rect::from_center_size(kotak.center() + Vec2::new(0.0, -34.0 + ayun), Vec2::splat(54.0 + 10.0 * hidup));
+        tema::ubin_ikon(p, ik, tema::Ikon::Folder, tema::UNGU_MUDA.lerp_to_gamma(tema::PUTIH, hidup));
+        let judul = if melayang { "LEPASKAN DI SINI" } else { "SERET FOLDER ATAU GAMBAR KE SINI" };
+        p.text(kotak.center() + Vec2::new(0.0, 22.0), egui::Align2::CENTER_CENTER, judul, tema::f_judul(26.0), tema::HITAM);
+        p.text(
+            kotak.center() + Vec2::new(0.0, 52.0),
+            egui::Align2::CENTER_CENTER,
+            "Folder job (mentahan + DEPAN + BELAKANG) atau mentahan saja. Kode = nama file. Klik untuk memilih folder.",
+            egui::FontId::proportional(13.0),
+            tema::REDUP,
+        );
+        ctx.request_repaint();
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if let Some(fs) = rfd::FileDialog::new().pick_folders() {
+                let n = self.antrian.lock().unwrap().tambah(&fs, now);
+                self.pesan = format!("{n} job masuk antrian.");
+            }
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if tema::tombol(ui, "Pilih folder") {
+                if let Some(fs) = rfd::FileDialog::new().pick_folders() {
+                    self.antrian.lock().unwrap().tambah(&fs, now);
+                }
+            }
+            if tema::tombol(ui, "Pilih gambar mentahan") {
+                let fs = pilih_gambar(true);
+                self.antrian.lock().unwrap().tambah(&fs, now);
+            }
+        });
+        ui.add_space(14.0);
+
+        // ---------- setelan + tombol proses
+        let (jalan, (sel, tot), ada_tunggu) = {
+            let a = self.antrian.lock().unwrap();
+            (a.jalan, a.hitung(), a.jobs.iter().any(|j| j.status == antrian::Status::Menunggu))
+        };
+        tema::kotak(ui, |ui| {
+            ui.set_width(lebar - 30.0);
+            ui.horizontal_wrapped(|ui| {
+                tema::label(ui, "Set pola");
+                egui::ComboBox::from_id_salt("antrian-set").width(240.0).selected_text(RichText::new(&self.antrian_set).font(tema::f_tebal(13.0))).show_ui(ui, |ui| {
+                    for s in &semua_set {
+                        ui.selectable_value(&mut self.antrian_set, s.clone(), s);
+                    }
+                });
+                ui.add_space(12.0);
+                tema::label(ui, "Ukuran");
+                for u in &ukuran {
+                    let v = self.antrian_ukuran.get(u).copied().unwrap_or(true);
+                    if tema::chip(ui, u, v) {
+                        self.antrian_ukuran.insert(u.clone(), !v);
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if tema::tombol_utama(ui, !jalan && ada_tunggu, if jalan { "Sedang jalan…" } else { "Proses semua" }) {
+                    let sizes: Vec<String> = ukuran.iter().filter(|u| self.antrian_ukuran.get(*u).copied().unwrap_or(true)).cloned().collect();
+                    proses_antrian(&self.antrian, &ctx, data.clone(), toko.clone(), self.antrian_set.clone(), sizes);
+                }
+                if tema::tombol(ui, "Bersihkan yang selesai") {
+                    self.antrian.lock().unwrap().jobs.retain(|j| !matches!(j.status, antrian::Status::Selesai));
+                }
+                if tot > 0 {
+                    tema::lencana(ui, &format!("{sel} / {tot} selesai"), if sel == tot { tema::HIJAU } else { tema::UNGU_MUDA });
+                }
+                if tema::tombol(ui, "Buka folder hasil") {
+                    let _ = std::process::Command::new("explorer").arg(toko.folder_hasil(&data)).spawn();
+                }
+            });
+        });
+        ui.add_space(14.0);
+
+        // ---------- kartu job
+        let jobs = self.antrian.lock().unwrap().jobs.clone();
+        if jobs.is_empty() {
+            ui.label(RichText::new("Antrian kosong. Seret folder job ke kotak di atas.").color(tema::REDUP));
+        }
+        let mut hapus = None;
+        for j in &jobs {
+            let e = mulus(((now - j.muncul) / 0.38) as f32);
+            if e <= 0.0 {
+                continue;
+            }
+            ui.scope(|ui| {
+                ui.multiply_opacity(e);
+                ui.horizontal(|ui| {
+                    ui.add_space((1.0 - e) * 60.0);
+                    let warna = match &j.status {
+                        antrian::Status::Menunggu => tema::UNGU_MUDA,
+                        antrian::Status::Jalan => tema::STABILO,
+                        antrian::Status::Selesai => tema::HIJAU,
+                        antrian::Status::Gagal(_) => tema::PINK,
+                    };
+                    egui::Frame::new()
+                        .fill(tema::PUTIH)
+                        .stroke(Stroke::new(tema::TEBAL, tema::HITAM))
+                        .shadow(egui::Shadow { offset: [tema::GESER, tema::GESER], blur: 0, spread: 0, color: tema::HITAM })
+                        .inner_margin(egui::Margin { left: 0, right: 14, top: 0, bottom: 0 })
+                        .show(ui, |ui| {
+                            ui.set_width(lebar - 80.0);
+                            ui.horizontal(|ui| {
+                                // pita status di kiri
+                                let (pita, _) = ui.allocate_exact_size(Vec2::new(14.0, 58.0), Sense::hover());
+                                ui.painter().rect_filled(pita, 0.0, warna);
+                                if j.status == antrian::Status::Jalan {
+                                    let y = pita.top() + (pita.height() - 12.0) * (0.5 + 0.5 * (now as f32 * 5.0).sin());
+                                    ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(pita.left(), y), Vec2::new(14.0, 12.0)), 0.0, tema::HITAM);
+                                }
+                                ui.add_space(8.0);
+                                ui.vertical(|ui| {
+                                    ui.add_space(8.0);
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new(&j.kode).font(tema::f_judul(22.0)).color(tema::HITAM));
+                                        let acuan = |ui: &mut egui::Ui, ada: bool, t: &str| {
+                                            tema::lencana(ui, t, if ada { tema::HIJAU } else { tema::LATAR });
+                                        };
+                                        acuan(ui, j.depan.is_some(), if j.depan.is_some() { "Acuan depan" } else { "Tanpa acuan depan" });
+                                        acuan(ui, j.belakang.is_some(), if j.belakang.is_some() { "Acuan belakang" } else { "Tanpa acuan belakang" });
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if j.status != antrian::Status::Jalan && tema::tombol(ui, "Hapus") {
+                                                hapus = Some(j.id);
+                                            }
+                                            let st = match &j.status {
+                                                antrian::Status::Menunggu => "Menunggu".to_string(),
+                                                antrian::Status::Jalan => format!("{:.0}%", j.progres * 100.0),
+                                                antrian::Status::Selesai => "Selesai".to_string(),
+                                                antrian::Status::Gagal(_) => "Gagal".to_string(),
+                                            };
+                                            ui.label(RichText::new(st).font(tema::f_tebal(13.0)).color(tema::HITAM));
+                                        });
+                                    });
+                                    match &j.status {
+                                        antrian::Status::Jalan => tema::progres(ui, j.progres, &j.langkah),
+                                        antrian::Status::Gagal(e) => {
+                                            ui.label(RichText::new(e).color(tema::MERAH));
+                                        }
+                                        _ => {
+                                            ui.label(RichText::new(j.mentahan.display().to_string()).small().color(tema::REDUP));
+                                        }
+                                    }
+                                    ui.add_space(8.0);
+                                });
+                            });
+                        });
+                });
+            });
+            ui.add_space(10.0);
+        }
+        if let Some(id) = hapus {
+            self.antrian.lock().unwrap().jobs.retain(|j| j.id != id);
+        }
+        let log = self.antrian.lock().unwrap().log.clone();
+        if !log.is_empty() {
+            ui.add_space(6.0);
+            egui::CollapsingHeader::new(RichText::new("Catatan proses").font(tema::f_tebal(13.0))).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(220.0).stick_to_bottom(true).show(ui, |ui| {
+                    for l in &log {
+                        let w = if l.contains("GAGAL") { tema::MERAH } else { tema::HITAM };
+                        ui.label(RichText::new(l).monospace().color(w));
+                    }
+                });
+            });
+        }
+    }
+}
+
+/// Kerjakan semua job "Menunggu" satu per satu di latar belakang.
+fn proses_antrian(aq: &Arc<Mutex<antrian::Antrian>>, ctx: &egui::Context, data: PathBuf, toko: Toko, set: String, sizes: Vec<String>) {
+    {
+        let mut a = aq.lock().unwrap();
+        if a.jalan {
+            return;
+        }
+        a.jalan = true;
+    }
+    let (aq, ctx) = (aq.clone(), ctx.clone());
+    std::thread::spawn(move || loop {
+        let job = {
+            let mut a = aq.lock().unwrap();
+            match a.jobs.iter_mut().find(|j| j.status == antrian::Status::Menunggu) {
+                Some(j) => {
+                    j.status = antrian::Status::Jalan;
+                    j.progres = 0.0;
+                    j.clone()
+                }
+                None => {
+                    a.jalan = false;
+                    ctx.request_repaint();
+                    break;
+                }
+            }
+        };
+        let id = job.id;
+        let ubah = |f: &dyn Fn(&mut antrian::Job)| {
+            let mut a = aq.lock().unwrap();
+            if let Some(j) = a.jobs.iter_mut().find(|j| j.id == id) {
+                f(j);
+            }
+            ctx.request_repaint();
+        };
+        let kode = job.kode.clone();
+        let log = |s: String| {
+            let mut a = aq.lock().unwrap();
+            a.log.push(format!("[{kode}] {s}"));
+            if let Some(j) = a.jobs.iter_mut().find(|j| j.id == id) {
+                j.langkah = s.trim().chars().take(70).collect();
+            }
+        };
+        let (aq2, ctx2) = (aq.clone(), ctx.clone());
+        let prog = move |f: f32| {
+            if let Some(j) = aq2.lock().unwrap().jobs.iter_mut().find(|j| j.id == id) {
+                j.progres = f;
+            }
+            ctx2.request_repaint();
+        };
+        let hasil = kerjakan_job(&data, &toko, &set, &sizes, &job, &log, &prog);
+        match hasil {
+            Ok(_) => {
+                log("Selesai.".into());
+                ubah(&|j| {
+                    j.status = antrian::Status::Selesai;
+                    j.progres = 1.0;
+                });
+            }
+            Err(e) => {
+                log(format!("GAGAL: {e:#}"));
+                let pesan = format!("{e:#}");
+                ubah(&|j| j.status = antrian::Status::Gagal(pesan.clone()));
+            }
+        }
+    });
+}
+
+/// Satu job antrian: buka mentahan, petakan dari mockup acuan (kalau ada), lalu ekspor.
+pub fn kerjakan_job(
+    data: &Path,
+    toko: &Toko,
+    set: &str,
+    sizes: &[String],
+    job: &antrian::Job,
+    log: &dyn Fn(String),
+    prog: &(dyn Fn(f32) + Sync),
+) -> anyhow::Result<()> {
+    log("Membuka mentahan…".into());
+    let m = layout::muat_mentahan(&job.mentahan)?;
+    let mut atur = atur_untuk(data, toko, set, &m.nama);
+    if job.depan.is_some() || job.belakang.is_some() {
+        log("Memetakan dari mockup acuan…".into());
+        atur = atur_dari_acuan(data, toko, set, &m, job.depan.as_deref(), job.belakang.as_deref(), atur, log)?;
+        // simpan supaya bisa dibuka dan dirapikan di halaman Layout
+        let f = file_atur(&toko.folder_hasil(data), &m.nama);
+        if let Some(p) = f.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        let _ = std::fs::write(f, serde_json::to_string_pretty(&atur).unwrap_or_default());
+    } else {
+        log("Tanpa mockup acuan: motif menutup panel dengan rasio pas.".into());
+    }
+    ekspor_satu(data, toko, set, sizes, &m, &atur, log, prog)
+}
+
+/// Setelan panel dari mockup acuan: satu skala untuk semua panel, geser badan depan & belakang,
+/// belakang cermin / polos mengikuti foto. Angka disimpan di arah ukuran acuan set tampilan.
+#[allow(clippy::too_many_arguments)]
+fn atur_dari_acuan(
+    data: &Path,
+    toko: &Toko,
+    set: &str,
+    m: &Mentahan,
+    depan: Option<&Path>,
+    belakang: Option<&Path>,
+    dasar: HashMap<String, AturPanel>,
+    log: &dyn Fn(String),
+) -> anyhow::Result<HashMap<String, AturPanel>> {
+    use crate::cocok;
+    let cek = |p: Option<&Path>, nama: &str| -> Option<cocok::Hasil> {
+        let p = p?;
+        match cocok::cocokkan(&m.rgb, m.w, m.h, p) {
+            Ok(h) => {
+                let v = if h.polos { "polos" } else if h.yakin { "cocok" } else { "kurang yakin" };
+                log(format!("Acuan {nama}: {v}. {}", h.alasan));
+                Some(h)
+            }
+            Err(e) => {
+                log(format!("Acuan {nama} gagal dibaca: {e:#}"));
+                None
+            }
+        }
+    };
+    let hd = cek(depan, "depan");
+    let hb = cek(belakang, "belakang");
+
+    let tampil = layout::set_tampilan(data, set).unwrap_or_else(|| set.to_string());
+    let u = layout::ukuran_acuan(&data.join("pola").join(&tampil)).ok_or_else(|| anyhow::anyhow!("set {tampil} tidak punya ukuran"))?;
+    let pola = Pola::baca(&layout::jalur_pola(data, &tampil, &u))?;
+    let config = baca_config(data, toko)?;
+    let (cfg, _) = layout::siapkan_set(data, &tampil, &toko.set_pola, &config, &pola, &u)?;
+    let mut hasil = dasar;
+    let mut semua = hasil.get(SEMUA).cloned().unwrap_or_default();
+    let sus = layout::susun(&layout::Masukan {
+        pola: &pola,
+        cfg: &cfg,
+        atur: &semua,
+        src_w: m.w,
+        src_h: m.h,
+        dpi: 10.0,
+        kode: "",
+        acuan: None,
+    })?;
+    let cari = |n: &str| sus.tempel.iter().find(|t| t.nama == n);
+    // ukuran badan di kain = panel belakang di arah gambar
+    let (wb, hb_) = cari("<BELAKANG>").map(|t| if t.mm[0].abs() > 0.5 { t.ukuran } else { (t.ukuran.1, t.ukuran.0) }).unwrap_or((61.0, 79.0));
+
+    if let Some(h) = &hb {
+        if let Some(e) = cari("<BELAKANG>").map(|_| semua.entry("<BELAKANG>".to_string()).or_default()) {
+            e.polos = h.polos;
+            if h.polos {
+                log("Belakang polos di mockup: panel belakang diisi warna latar.".into());
+            }
+        }
+    }
+    let pilih = [hd.as_ref(), hb.as_ref()].into_iter().flatten().filter(|h| h.yakin).max_by(|a, b| (a.skor - a.skor_lain).total_cmp(&(b.skor - b.skor_lain)));
+    let Some(acuan) = pilih else {
+        log("Mockup acuan tidak bisa dipakai untuk posisi: dipakai posisi bawaan.".into());
+        hasil.insert(SEMUA.to_string(), semua);
+        return Ok(hasil);
+    };
+    let k = acuan.lebar_kanvas * wb / sus.seni.0;
+    log(format!("Skala motif {:.2}x (lebar kanvas di kain {:.1} cm).", k, acuan.lebar_kanvas * wb));
+    let mut nama: Vec<String> = sus.tempel.iter().map(|t| t.nama.clone()).collect();
+    nama.dedup();
+    for n in &nama {
+        semua.entry(n.clone()).or_default().skala = k;
+    }
+    let geser = |g: [f64; 4], p: (f64, f64)| (g[0] * p.0 + g[1] * p.1, g[2] * p.0 + g[3] * p.1);
+    if let Some(h) = hd.as_ref().filter(|h| h.yakin) {
+        let p = (h.pusat_x * wb, (0.5 - h.pusat_y) * hb_);
+        for n in ["<DEPAN_KANAN>", "<DEPAN_KIRI>", "<DEPAN>"] {
+            if let Some(t) = cari(n) {
+                let (dx, dy) = geser(t.mm, p);
+                let e = semua.entry(n.to_string()).or_default();
+                e.dx = dx;
+                e.dy = dy;
+            }
+        }
+        if h.cermin && h.cermin_pasti {
+            log("Catatan: foto depan tampak tercermin; badan depan tidak dicermin.".into());
+        }
+    }
+    if let Some(h) = hb.as_ref().filter(|h| h.yakin && !h.polos) {
+        if let Some(t) = cari("<BELAKANG>") {
+            let mut mm = t.mm;
+            let sekarang = mm[0] * mm[3] - mm[1] * mm[2] < 0.0;
+            let mau = if h.cermin_pasti { h.cermin } else { sekarang };
+            let e = semua.entry("<BELAKANG>".to_string()).or_default();
+            if mau != sekarang {
+                e.balik_h = !e.balik_h;
+                mm[0] = -mm[0];
+                mm[1] = -mm[1];
+            }
+            // kain -> halaman: gambar dicermin dulu bila foto menampilkan cerminan
+            let g = if mau { [-mm[0], mm[1], -mm[2], mm[3]] } else { mm };
+            let (dx, dy) = geser(g, (h.pusat_x * wb, (0.5 - h.pusat_y) * hb_));
+            e.dx = dx;
+            e.dy = dy;
+            log(format!("Belakang {}.", if mau { "dicermin" } else { "tidak dicermin" }));
+        }
+    }
+    hasil.insert(SEMUA.to_string(), semua);
+    Ok(hasil)
 }

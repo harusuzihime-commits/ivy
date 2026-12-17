@@ -2,7 +2,9 @@
 #![allow(dead_code)]
 
 mod alat;
+mod antrian;
 mod app;
+mod cocok;
 mod data;
 mod layout;
 mod mockup;
@@ -33,6 +35,36 @@ fn main() -> eframe::Result {
             let dir = PathBuf::from(args.get(2).map(|s| s.as_str()).unwrap_or("assets"));
             if let Err(e) = buat_ikon(&dir) {
                 eprintln!("GAGAL: {e:#}");
+            }
+            return Ok(());
+        }
+        Some("--cocok") => {
+            // ivy --cocok <mentahan> <mockup>   -> hasil pencocokan
+            let t = std::time::Instant::now();
+            let m = layout::muat_mentahan(std::path::Path::new(&args[2])).expect("mentahan");
+            match cocok::cocokkan(&m.rgb, m.w, m.h, std::path::Path::new(&args[3])) {
+                Ok(h) => println!("{h:?}\n{:.1} dtk", t.elapsed().as_secs_f32()),
+                Err(e) => eprintln!("GAGAL: {e:#}"),
+            }
+            return Ok(());
+        }
+        Some("--antrian") => {
+            // ivy --antrian <folder/gambar> [set] [ukuran,..]   -> kerjakan seperti halaman Antrian
+            let data = data::folder_data();
+            let st = data::Setelan::muat(&data);
+            let toko = st.toko().clone();
+            let set = args.get(3).cloned().unwrap_or_else(|| toko.set_pola.clone());
+            let sizes: Vec<String> = args.get(4).map(|s| s.split(',').map(String::from).collect()).unwrap_or_else(|| vec!["L".into()]);
+            let mut a = antrian::Antrian::default();
+            a.tambah(&[PathBuf::from(&args[2])], 0.0);
+            for j in &a.jobs {
+                println!("JOB {} | mentahan {} | depan {:?} | belakang {:?}", j.kode, j.mentahan.display(), j.depan, j.belakang);
+                let t = std::time::Instant::now();
+                let log = |s: String| println!("  {s}");
+                match app::kerjakan_job(&data, &toko, &set, &sizes, j, &log, &|_| {}) {
+                    Ok(_) => println!("  OK {:.1} dtk", t.elapsed().as_secs_f32()),
+                    Err(e) => println!("  GAGAL: {e:#}"),
+                }
             }
             return Ok(());
         }
@@ -112,10 +144,10 @@ fn uji_layout(a: &[String]) -> anyhow::Result<()> {
     let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(data.join("layout_config.json"))?)?;
     let pola = layout::Pola::baca(&layout::jalur_pola(&data, set, &size))?;
     let (cfg, acuan) = layout::siapkan_set(&data, set, "default", &config, &pola, &size)?;
-    let acuan = match acuan { Some(u) => Some(layout::Pola::baca(&layout::jalur_pola(&data, set, &u))?), None => None };
+    let acuan = match acuan { Some((s, u)) => Some(layout::Pola::baca(&layout::jalur_pola(&data, &s, &u))?), None => None };
     // setelan panel: file argumen ke-6, kalau tidak ada pakai atur_bawaan.json set pola.
     // Format sama dengan simpanan Ivy: {"*": {...}, "<SIZE>": {...}}
-    let jalur_atur = a.get(5).map(PathBuf::from).unwrap_or_else(|| data.join("pola").join(set).join("atur_bawaan.json"));
+    let jalur_atur = a.get(5).map(PathBuf::from).unwrap_or_else(|| data.join("pola").join(layout::set_tampilan(&data, set).unwrap_or_else(|| set.to_string())).join("atur_bawaan.json"));
     let atur_file: Option<layout::AturPanel> = std::fs::read_to_string(&jalur_atur)
         .ok()
         .and_then(|t| serde_json::from_str::<std::collections::HashMap<String, layout::AturPanel>>(&t).ok())
