@@ -1,0 +1,9 @@
+{
+  "name": "ivy-promo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "remotion studio",
+    "render": "remotion render IvyPromo out/ivy-promo.mp4"
+  }
+}

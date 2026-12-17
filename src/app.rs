@@ -229,6 +229,8 @@ impl App {
             ("GAMBAR", vec![(Hal::Vector, "Vector"), (Hal::Upscale, "Upscale"), (Hal::Konversi, "Konversi & nama")]),
             ("PENGATURAN", vec![(Hal::Toko, "Toko"), (Hal::Tentang, "Tentang & update")]),
         ];
+        let sisa = (ui.available_height() - if self.antrian.lock().unwrap().jalan { 110.0 } else { 70.0 }).max(120.0);
+        egui::ScrollArea::vertical().id_salt("menu-samping").max_height(sisa).auto_shrink([false, true]).show(ui, |ui| {
         for (judul, isi) in grup {
             if ciut < 0.5 {
                 ui.label(RichText::new(judul).font(tema::f_tebal(11.0)).color(abu.gamma_multiply(tampak)));
@@ -244,6 +246,7 @@ impl App {
             }
             ui.add_space(10.0);
         }
+        });
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(12.0);
             let (jalan, (sel, tot)) = {
@@ -449,7 +452,7 @@ impl eframe::App for App {
             ui.add_space((1.0 - e) * 26.0);
             match self.hal {
             Hal::Asisten => {
-                egui::ScrollArea::vertical().show(ui, |ui| self.hal_asisten(ui));
+                egui::ScrollArea::vertical().id_salt("beranda").auto_shrink([false, false]).show(ui, |ui| self.hal_asisten(ui));
             }
             Hal::Antrian => {
                 egui::ScrollArea::vertical().show(ui, |ui| self.hal_antrian(ui));

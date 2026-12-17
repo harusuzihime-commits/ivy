@@ -1,0 +1,5 @@
+job-contoh/
+rekaman/
+video/node_modules
+video/out/
+*.wav
