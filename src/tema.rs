@@ -283,6 +283,7 @@ pub enum Ikon {
     Info,
     Folder,
     Gambar,
+    Pesan,
 }
 
 pub fn ikon(p: &egui::Painter, r: egui::Rect, ik: Ikon, warna: Color32, tebal: f32) {
@@ -297,6 +298,11 @@ pub fn ikon(p: &egui::Painter, r: egui::Rect, ik: Ikon, warna: Color32, tebal: f
         p.rect_stroke(egui::Rect::from_min_max(t(x0, y0), t(x1, y1)), 0.0, st, egui::StrokeKind::Middle)
     };
     match ik {
+        Ikon::Pesan => {
+            tutup(vec![t(3.0, 4.0), t(21.0, 4.0), t(21.0, 16.0), t(11.0, 16.0), t(6.0, 20.5), t(6.0, 16.0), t(3.0, 16.0)]);
+            garis(vec![t(7.0, 8.5), t(17.0, 8.5)]);
+            garis(vec![t(7.0, 12.0), t(14.0, 12.0)]);
+        }
         Ikon::Beranda => {
             tutup(vec![t(3.0, 11.0), t(12.0, 3.5), t(21.0, 11.0), t(21.0, 21.0), t(3.0, 21.0)]);
             kotak(9.5, 14.0, 14.5, 21.0);

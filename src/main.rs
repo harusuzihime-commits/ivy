@@ -6,6 +6,7 @@ mod antrian;
 mod app;
 mod cocok;
 mod data;
+mod lapor;
 mod layout;
 mod mockup;
 mod psd;
@@ -122,6 +123,7 @@ fn main() -> eframe::Result {
         }
         _ => {}
     }
+    lapor::pasang_penangkap();
     let opsi = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Ivy")

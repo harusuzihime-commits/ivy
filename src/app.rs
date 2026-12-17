@@ -2,6 +2,7 @@
 
 use crate::alat;
 use crate::antrian;
+use crate::lapor;
 use crate::antrian::jenis_mockup;
 use crate::data::{self, Setelan, Toko};
 use crate::mockup;
@@ -47,7 +48,12 @@ fn mulai(t: &Tugas, ctx: &egui::Context, f: impl FnOnce(&Tugas) + Send + 'static
 }
 
 fn catat(t: &Tugas, s: impl Into<String>) {
-    t.lock().unwrap().log.push(s.into());
+    let s = s.into();
+    let k = s.to_lowercase();
+    if k.contains("gagal") || k.contains("error") || k.contains("galat") {
+        lapor::catat(&s);
+    }
+    t.lock().unwrap().log.push(s);
 }
 
 fn tampil_tugas(ui: &mut egui::Ui, t: &Tugas) {
@@ -82,6 +88,7 @@ enum Hal {
     Toko,
     Corel,
     Tentang,
+    Lapor,
 }
 
 pub struct App {
@@ -113,6 +120,22 @@ pub struct App {
     hal_terakhir: Hal,
     ciut: bool,
     isian_nama: String,
+    lapor: HalLapor,
+    /// keterangan crash sesi sebelumnya (ditawarkan untuk dilaporkan)
+    crash: Option<String>,
+    /// versi lama sebelum update -> tampilkan "apa yang baru"
+    apa_baru: Option<String>,
+}
+
+#[derive(Default)]
+struct HalLapor {
+    jenis: usize,
+    judul: String,
+    isi: String,
+    tanpa_log: bool,
+    hasil: Arc<Mutex<Option<Result<String, String>>>>,
+    jalan: bool,
+    selesai: Option<Result<String, String>>,
 }
 
 impl App {
@@ -147,7 +170,20 @@ impl App {
             hal_terakhir: Hal::Asisten,
             ciut: false,
             isian_nama: String::new(),
+            lapor: HalLapor::default(),
+            crash: lapor::ambil_crash(),
+            apa_baru: None,
         };
+        let mut app = app;
+        // habis update? tampilkan "apa yang baru" sekali (pemakai lama tanpa catatan versi juga)
+        let lama = app.setelan.versi_terakhir.clone();
+        if lama != update::VERSI {
+            if !app.setelan.pemakai.trim().is_empty() && (lama.is_empty() || update::lebih_baru(update::VERSI, &lama)) {
+                app.apa_baru = Some(lama);
+            }
+            app.setelan.versi_terakhir = update::VERSI.to_string();
+            let _ = app.setelan.simpan(&app.data);
+        }
         // cek versi baru sekali saat dibuka (versi rilis saja)
         if !cfg!(debug_assertions) {
             update::cek_latar(&app.update, &cc.egui_ctx);
@@ -227,7 +263,7 @@ impl App {
         let grup = [
             ("KERJA", vec![(Hal::Asisten, "Beranda"), (Hal::Antrian, "Antrian"), (Hal::Layout, "Layout pola"), (Hal::Mockup, "Mockup"), (Hal::Po, "Ganti PO")]),
             ("GAMBAR", vec![(Hal::Vector, "Vector"), (Hal::Upscale, "Upscale"), (Hal::Konversi, "Konversi & nama")]),
-            ("PENGATURAN", vec![(Hal::Toko, "Toko"), (Hal::Tentang, "Tentang & update")]),
+            ("PENGATURAN", vec![(Hal::Toko, "Toko"), (Hal::Lapor, "Lapor & saran"), (Hal::Tentang, "Tentang & update")]),
         ];
         let sisa = (ui.available_height() - if self.antrian.lock().unwrap().jalan { 110.0 } else { 70.0 }).max(120.0);
         egui::ScrollArea::vertical().id_salt("menu-samping").max_height(sisa).auto_shrink([false, true]).show(ui, |ui| {
@@ -398,6 +434,225 @@ impl App {
     }
 }
 
+impl App {
+    /// Halaman Lapor & saran: masuk ke GitHub Issues repo ivy.
+    fn hal_lapor(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        tema::kepala_ikon(
+            ui,
+            Some(ikon_hal(Hal::Lapor)),
+            "Lapor & saran",
+            "Laporan masuk ke daftar GitHub Issues repo ivy, yang bisa dilihat publik. Jangan tulis password, nomor rekening atau data pribadi pembeli.",
+        );
+        let selesai = self.lapor.hasil.lock().unwrap().take();
+        if let Some(r) = selesai {
+            self.lapor.jalan = false;
+            if r.is_ok() {
+                self.lapor.judul.clear();
+                self.lapor.isi.clear();
+            }
+            self.lapor.selesai = Some(r);
+        }
+        ui.set_max_width(760.0);
+        tema::kotak(ui, |ui| {
+            tema::sub(ui, "Jenis");
+            ui.horizontal(|ui| {
+                for (i, j) in ["Masalah / error", "Saran", "Minta fitur"].iter().enumerate() {
+                    if tema::chip(ui, j, self.lapor.jenis == i) {
+                        self.lapor.jenis = i;
+                    }
+                }
+            });
+            ui.add_space(10.0);
+            tema::label(ui, "Judul singkat");
+            ui.add(egui::TextEdit::singleline(&mut self.lapor.judul).desired_width(f32::INFINITY).hint_text(match self.lapor.jenis {
+                0 => "mis. Ekspor layout XL berhenti di 60%",
+                1 => "mis. Tombol ekspor sebaiknya di atas",
+                _ => "mis. Tambah pola koko",
+            }));
+            ui.add_space(8.0);
+            tema::label(ui, "Ceritakan");
+            ui.add(
+                egui::TextEdit::multiline(&mut self.lapor.isi)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(7)
+                    .hint_text("Apa yang kamu lakukan, apa yang terjadi, dan apa yang seharusnya terjadi."),
+            );
+            ui.add_space(8.0);
+            let log = lapor::ekor_log(60);
+            if self.lapor.jenis == 0 {
+                let mut lampir = !self.lapor.tanpa_log;
+                ui.checkbox(&mut lampir, "Lampirkan catatan error terakhir (nama pengguna Windows disamarkan)");
+                self.lapor.tanpa_log = !lampir;
+                if lampir {
+                    egui::CollapsingHeader::new("Lihat yang ikut terkirim").id_salt("lapor-log").show(ui, |ui| {
+                        egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                            ui.label(RichText::new(if log.trim().is_empty() { "(belum ada catatan)" } else { &log }).monospace().small());
+                        });
+                    });
+                }
+            }
+            ui.add_space(10.0);
+            let siap = !self.lapor.judul.trim().is_empty() && !self.lapor.jalan;
+            ui.horizontal(|ui| {
+                let label_kirim = if lapor::bisa_kirim_langsung() { "Kirim laporan" } else { "Kirim lewat GitHub" };
+                if tema::tombol_utama(ui, siap, label_kirim) {
+                    let jenis = ["Masalah", "Saran", "Fitur"][self.lapor.jenis];
+                    let judul = format!("[{jenis}] {}", self.lapor.judul.trim());
+                    let lampiran = (self.lapor.jenis == 0 && !self.lapor.tanpa_log).then_some(log.as_str());
+                    let isi = lapor::susun(jenis, &self.lapor.isi, &self.setelan.pemakai, &self.setelan.toko().nama, lampiran);
+                    if lapor::bisa_kirim_langsung() {
+                        self.lapor.jalan = true;
+                        self.lapor.selesai = None;
+                        let keluar = self.lapor.hasil.clone();
+                        let ctx2 = ctx.clone();
+                        std::thread::spawn(move || {
+                            let r = lapor::kirim(&judul, &isi).map_err(|e| format!("{e:#}"));
+                            if let Err(e) = &r {
+                                lapor::catat(format!("Kirim laporan gagal: {e}"));
+                            }
+                            *keluar.lock().unwrap() = Some(r);
+                            ctx2.request_repaint();
+                        });
+                    } else {
+                        // cadangan: buka halaman issue baru di browser (perlu masuk GitHub)
+                        lapor::buka_url(&lapor::alamat_manual(&judul, &isi));
+                        self.lapor.selesai = Some(Ok(String::new()));
+                    }
+                }
+                if self.lapor.jalan {
+                    ui.spinner();
+                    ui.label("Mengirim…");
+                }
+            });
+            match &self.lapor.selesai {
+                Some(Ok(u)) if !u.is_empty() => {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        tema::lencana(ui, "Terkirim", tema::HIJAU);
+                        ui.label("Terima kasih. Laporanmu sudah masuk.");
+                        if tema::tombol(ui, "Lihat laporan") {
+                            lapor::buka_url(u);
+                        }
+                    });
+                }
+                Some(Ok(_)) => {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Halaman GitHub terbuka di browser. Masuk ke GitHub lalu klik Submit new issue.").color(tema::REDUP));
+                }
+                Some(Err(e)) => {
+                    ui.add_space(6.0);
+                    ui.colored_label(tema::MERAH, format!("Belum terkirim: {e}. Coba lagi, atau cek internet."));
+                }
+                None => {}
+            }
+        });
+        ui.add_space(6.0);
+        tema::kotak(ui, |ui| {
+            ui.horizontal(|ui| {
+                tema::sub(ui, "Catatan error di PC ini");
+                tema::info(ui, "Ivy mencatat error dan crash sendiri. Catatan ini hanya ada di komputer ini sampai kamu mengirim laporan.");
+            });
+            let log = lapor::ekor_log(12);
+            if log.trim().is_empty() {
+                ui.label(RichText::new("Belum ada catatan.").color(tema::REDUP));
+            } else {
+                ui.label(RichText::new(log).monospace().small());
+            }
+            ui.add_space(4.0);
+            if tema::tombol(ui, "Buka folder catatan") {
+                let _ = std::fs::create_dir_all(lapor::folder_log());
+                data::buka_folder(&lapor::folder_log());
+            }
+        });
+    }
+
+    fn bingkai_popup(warna: Color32) -> egui::Frame {
+        egui::Frame::new()
+            .fill(warna)
+            .stroke(Stroke::new(tema::TEBAL, tema::HITAM))
+            .shadow(egui::Shadow { offset: [8, 8], blur: 0, spread: 0, color: tema::HITAM })
+            .inner_margin(26)
+    }
+
+    /// Sesi sebelumnya crash: tawarkan untuk melapor.
+    fn popup_crash(&mut self, ctx: &egui::Context) {
+        let Some(ket) = self.crash.clone() else { return };
+        let mut tutup = false;
+        egui::Modal::new(egui::Id::new("popup-crash")).frame(App::bingkai_popup(tema::PINK)).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.label(RichText::new("IVY TADI TERTUTUP MENDADAK").font(tema::f_judul(30.0)).color(tema::HITAM));
+            ui.label(RichText::new("Maaf. Kirim laporan supaya bisa diperbaiki? Catatan error ikut terlampir.").color(tema::HITAM));
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                if tema::tombol_warna(ui, true, "Laporkan", tema::PUTIH) {
+                    self.lapor.jenis = 0;
+                    self.lapor.tanpa_log = false;
+                    if self.lapor.judul.is_empty() {
+                        self.lapor.judul = "Ivy tertutup mendadak".into();
+                    }
+                    if self.lapor.isi.is_empty() {
+                        self.lapor.isi = format!("Ivy tertutup sendiri.\n\nKeterangan: {}\n\nSaat itu aku sedang: ", ket.trim());
+                    }
+                    self.hal = Hal::Lapor;
+                    tutup = true;
+                }
+                if tema::tombol(ui, "Nanti") {
+                    tutup = true;
+                }
+            });
+        });
+        if tutup {
+            self.crash = None;
+        }
+    }
+
+    /// Sekali setelah update: apa yang baru.
+    fn popup_apa_baru(&mut self, ctx: &egui::Context) {
+        if self.crash.is_some() {
+            return;
+        }
+        let Some(lama) = self.apa_baru.clone() else { return };
+        let mut tutup = false;
+        egui::Modal::new(egui::Id::new("popup-apa-baru")).frame(App::bingkai_popup(tema::STABILO)).show(ctx, |ui| {
+            ui.set_width(500.0);
+            ui.label(RichText::new(format!("APA YANG BARU DI {}", update::VERSI)).font(tema::f_judul(32.0)).color(tema::HITAM));
+            ui.add_space(6.0);
+            for (versi, isi) in lapor::APA_BARU {
+                // semua versi di antara versi lama dan sekarang
+                if update::lebih_baru(versi, update::VERSI) || (!lama.is_empty() && !update::lebih_baru(versi, &lama)) {
+                    continue;
+                }
+                if *versi != update::VERSI {
+                    ui.label(RichText::new(format!("Versi {versi}")).font(tema::f_tebal(12.0)).color(tema::HITAM));
+                }
+                for t in *isi {
+                    ui.horizontal_wrapped(|ui| {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                        ui.painter().rect_filled(r.translate(Vec2::new(0.0, 4.0)), 0.0, tema::HITAM);
+                        ui.label(RichText::new(*t).color(tema::HITAM));
+                    });
+                }
+                ui.add_space(4.0);
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if tema::tombol_warna(ui, true, "Mantap", tema::PUTIH) {
+                    tutup = true;
+                }
+                if tema::tombol(ui, "Kirim saran") {
+                    self.lapor.jenis = 1;
+                    self.hal = Hal::Lapor;
+                    tutup = true;
+                }
+            });
+        });
+        if tutup {
+            self.apa_baru = None;
+        }
+    }
+}
+
 fn mulus_io(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
@@ -492,9 +747,16 @@ impl eframe::App for App {
                 let ctx = ui.ctx().clone();
                 hal_tentang(ui, &self.update, &ctx);
             }
+            Hal::Lapor => {
+                egui::ScrollArea::vertical().id_salt("lapor").auto_shrink([false, false]).show(ui, |ui| self.hal_lapor(ui));
+            }
         }
         });
         self.kenalan(&ctx);
+        if self.cover_selesai && !self.setelan.pemakai.trim().is_empty() {
+            self.popup_crash(&ctx);
+            self.popup_apa_baru(&ctx);
+        }
         self.cover(&ctx, now);
     }
 }
@@ -507,6 +769,7 @@ fn mulai_update(st: &update::Bersama, ctx: &egui::Context, r: &update::Rilis) {
     std::thread::spawn(move || match update::unduh_dan_pasang(&r) {
         Ok(_) => ctx2.send_viewport_cmd(egui::ViewportCommand::Close),
         Err(e) => {
+            lapor::catat(format!("Cek update gagal: {e}"));
             *st2.lock().unwrap() = update::Status::Gagal(e.to_string());
             ctx2.request_repaint();
         }
@@ -641,6 +904,7 @@ fn ikon_hal(h: Hal) -> (tema::Ikon, Color32) {
         Hal::Toko => (Toko, tema::UNGU_MUDA),
         Hal::Corel => (Gir, tema::PINK),
         Hal::Tentang => (Info, tema::HIJAU),
+        Hal::Lapor => (Pesan, tema::PINK),
     }
 }
 
@@ -904,7 +1168,7 @@ impl HalLayout {
                 self.kotor = true;
                 self.galat.clear();
             }
-            Err(e) => self.galat = e.to_string(),
+            Err(e) => { lapor::catat(format!("Buka mentahan gagal: {e:#}")); self.galat = e.to_string() }
         }
     }
 
@@ -956,6 +1220,9 @@ impl HalLayout {
             }
             Err(e) => {
                 self.sus = None;
+                if self.galat != e.to_string() {
+                    lapor::catat(format!("Pratinjau layout gagal: {e:#}"));
+                }
                 self.galat = e.to_string();
             }
         }
@@ -1956,7 +2223,7 @@ impl HalPo {
                                 self.ranking = r;
                                 self.galat.clear();
                             }
-                            Err(e) => self.galat = e.to_string(),
+                            Err(e) => { lapor::catat(format!("Ganti PO gagal: {e:#}")); self.galat = e.to_string() }
                         }
                     }
                     if tema::tombol_utama(ui, !self.ranking.is_empty(), "Simpan hasil") {
@@ -3077,6 +3344,7 @@ fn proses_antrian(aq: &Arc<Mutex<antrian::Antrian>>, ctx: &egui::Context, data: 
             }
             Err(e) => {
                 log(format!("GAGAL: {e:#}"));
+                lapor::catat(format!("Antrian {} gagal: {e:#}", job.kode));
                 let pesan = format!("{e:#}");
                 ubah(&|j| j.status = antrian::Status::Gagal(pesan.clone()));
             }

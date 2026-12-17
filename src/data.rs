@@ -97,11 +97,14 @@ pub struct Setelan {
     pub pemakai: String,
     #[serde(default)]
     pub folder_po_terakhir: String,
+    /// versi Ivy terakhir yang dibuka di PC ini (untuk kartu "apa yang baru")
+    #[serde(default)]
+    pub versi_terakhir: String,
 }
 
 impl Default for Setelan {
     fn default() -> Self {
-        Setelan { toko: vec![Toko::bawaan()], toko_aktif: 0, pemakai: String::new(), folder_po_terakhir: String::new() }
+        Setelan { toko: vec![Toko::bawaan()], toko_aktif: 0, pemakai: String::new(), folder_po_terakhir: String::new(), versi_terakhir: String::new() }
     }
 }
 
