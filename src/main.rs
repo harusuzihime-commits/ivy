@@ -7,6 +7,7 @@ mod data;
 mod layout;
 mod po;
 mod tema;
+mod update;
 
 use std::path::PathBuf;
 

@@ -2,6 +2,7 @@
 
 use crate::alat;
 use crate::data::{self, Setelan, Toko};
+use crate::update;
 use crate::layout::{self, Atur, AturPanel, IsiTepi, Mentahan, Pelukis, Pola, Sumber, Susunan};
 use crate::po;
 use crate::tema;
@@ -89,6 +90,7 @@ pub struct App {
     set_upscale: alat::SetelanUpscale,
     set_konversi: alat::SetelanKonversi,
     pesan: String,
+    update: update::Bersama,
 }
 
 impl App {
@@ -96,7 +98,7 @@ impl App {
         tema::pasang(&cc.egui_ctx);
         let data = data::folder_data();
         let setelan = Setelan::muat(&data);
-        App {
+        let app = App {
             data,
             setelan,
             hal: Hal::Asisten,
@@ -109,7 +111,13 @@ impl App {
             set_upscale: Default::default(),
             set_konversi: Default::default(),
             pesan: String::new(),
+            update: Default::default(),
+        };
+        // cek versi baru sekali saat dibuka (versi rilis saja)
+        if !cfg!(debug_assertions) {
+            update::cek_latar(&app.update, &cc.egui_ctx);
         }
+        app
     }
 
     fn simpan_setelan(&mut self) {
@@ -169,6 +177,12 @@ impl App {
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(12.0);
             ui.label(RichText::new(format!("Versi {}", env!("CARGO_PKG_VERSION"))).small().color(Color32::from_rgb(0x8A, 0x8A, 0x8A)));
+            let st = self.update.lock().unwrap().clone();
+            if let update::Status::Ada(r) = st {
+                if tema::tombol_utama(ui, true, &format!("Update ke {}", r.versi)) {
+                    self.hal = Hal::Tentang;
+                }
+            }
             if !self.pesan.is_empty() {
                 ui.label(RichText::new(&self.pesan).small().color(tema::STABILO));
             }
@@ -221,16 +235,75 @@ impl eframe::App for App {
                 "Sementara ini pakai Layout pola. Bentuk pola yang dipakai diambil dari template Corel yang sama, \
                  jadi hasilnya mengikuti template itu.",
             ),
-            Hal::Tentang => hal_belum(
-                ui,
-                Hal::Tentang,
-                "Tentang & update",
-                "Installer Windows dan update otomatis dari GitHub: saat dibuka, Ivy mengecek versi baru, mengunduh, \
-                 lalu memasang ulang sendiri. Data pola dan setelan toko ikut diperbarui.",
-                "Versi ini masih versi uji, belum ada installer.",
-            ),
+            Hal::Tentang => {
+                let ctx = ui.ctx().clone();
+                hal_tentang(ui, &self.update, &ctx);
+            }
         });
     }
+}
+
+fn hal_tentang(ui: &mut egui::Ui, st: &update::Bersama, ctx: &egui::Context) {
+    tema::kepala_ikon(ui, Some(ikon_hal(Hal::Tentang)), "Tentang & update", "Ivy memperbarui dirinya sendiri dari GitHub.");
+    ui.set_max_width(720.0);
+    tema::kotak(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("IVY {}", update::VERSI)).font(tema::f_judul(30.0)));
+            tema::lencana(ui, "Gratis & terbuka", tema::HIJAU);
+        });
+        ui.label("Asisten tim marketing: layout pola tanpa Corel, ganti PO, upscale AI, vector, konversi.");
+        tema::jalur(ui, &format!("github.com/{}", update::REPO));
+    });
+    ui.add_space(8.0);
+    let status = st.lock().unwrap().clone();
+    let warna = match status {
+        update::Status::Ada(_) => tema::STABILO,
+        update::Status::Gagal(_) => tema::PINK,
+        _ => tema::PUTIH,
+    };
+    tema::kotak_warna(ui, warna, |ui| {
+        tema::sub(ui, "Update");
+        match &status {
+            update::Status::Belum => {
+                ui.label("Belum dicek.");
+            }
+            update::Status::Mengecek => {
+                ui.label("Mengecek versi terbaru…");
+            }
+            update::Status::Terbaru => {
+                ui.label("Ivy sudah versi terbaru.");
+            }
+            update::Status::Mengunduh => {
+                ui.label("Mengunduh dan memasang. Ivy akan tertutup lalu terbuka lagi sendiri.");
+            }
+            update::Status::Gagal(e) => {
+                ui.label(format!("Gagal mengecek: {e}"));
+            }
+            update::Status::Ada(r) => {
+                ui.label(RichText::new(format!("Versi {} tersedia.", r.versi)).font(tema::f_tebal(15.0)));
+                if !r.catatan.trim().is_empty() {
+                    ui.label(RichText::new(r.catatan.trim()).color(tema::HITAM));
+                }
+                ui.add_space(6.0);
+                if tema::tombol_utama(ui, true, "Update sekarang") {
+                    let r = r.clone();
+                    let (st2, ctx2) = (st.clone(), ctx.clone());
+                    *st.lock().unwrap() = update::Status::Mengunduh;
+                    std::thread::spawn(move || match update::unduh_dan_pasang(&r) {
+                        Ok(_) => ctx2.send_viewport_cmd(egui::ViewportCommand::Close),
+                        Err(e) => {
+                            *st2.lock().unwrap() = update::Status::Gagal(e.to_string());
+                            ctx2.request_repaint();
+                        }
+                    });
+                }
+            }
+        }
+        ui.add_space(6.0);
+        if !matches!(status, update::Status::Mengecek | update::Status::Mengunduh) && tema::tombol(ui, "Cek update") {
+            update::cek_latar(st, ctx);
+        }
+    });
 }
 
 fn hal_belum(ui: &mut egui::Ui, h: Hal, judul: &str, rencana: &str, sekarang: &str) {

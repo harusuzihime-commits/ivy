@@ -1,0 +1,16 @@
+[package]
+name = "ivy-setup"
+version = "0.1.0"
+edition = "2024"
+description = "Pemasang Ivy: pasang per pengguna (tanpa admin), update diam-diam, dan hapus"
+
+[dependencies]
+rfd = "0.18.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

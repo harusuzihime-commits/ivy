@@ -74,6 +74,12 @@ impl Toko {
 
     pub fn folder_hasil(&self, data: &Path) -> PathBuf {
         if self.folder_hasil.trim().is_empty() {
+            // terpasang di AppData: hasil ke Dokumen\Ivy supaya mudah dicari
+            if data.to_string_lossy().contains("AppData") {
+                if let Ok(u) = std::env::var("USERPROFILE") {
+                    return PathBuf::from(u).join("Documents").join("Ivy").join(&self.nama);
+                }
+            }
             data.parent().unwrap_or(data).join("hasil").join(&self.nama)
         } else {
             PathBuf::from(&self.folder_hasil)

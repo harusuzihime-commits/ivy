@@ -11,3 +11,5 @@ data/setelan.json
 
 # mesin AI (Real-ESRGAN) dibagikan lewat rilis/installer, bukan lewat git
 /ai
+/dist
+/installer/payload.zip
