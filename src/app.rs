@@ -180,11 +180,8 @@ impl App {
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(12.0);
             ui.label(RichText::new(format!("Versi {}", env!("CARGO_PKG_VERSION"))).small().color(Color32::from_rgb(0x8A, 0x8A, 0x8A)));
-            let st = self.update.lock().unwrap().clone();
-            if let update::Status::Ada(r) = st {
-                if tema::tombol_utama(ui, true, &format!("Update ke {}", r.versi)) {
-                    self.hal = Hal::Tentang;
-                }
+            if let update::Status::Ada(r) = &*self.update.lock().unwrap() {
+                ui.label(RichText::new(format!("Versi {} tersedia", r.versi)).small().color(tema::STABILO));
             }
             if !self.pesan.is_empty() {
                 ui.label(RichText::new(&self.pesan).small().color(tema::STABILO));
