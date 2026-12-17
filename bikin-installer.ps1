@@ -19,6 +19,7 @@ New-Item -ItemType Directory -Force $isi | Out-Null
 Copy-Item (Join-Path $target 'release\ivy.exe') $isi
 Copy-Item -Recurse data (Join-Path $isi 'data')
 Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\setelan.json')
+Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\log')
 if (Test-Path ai) { Copy-Item -Recurse ai (Join-Path $isi 'ai') } else { Write-Warning 'folder ai tidak ada: installer tanpa upscale AI' }
 
 Write-Host '3/4 zip...'
