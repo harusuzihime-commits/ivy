@@ -153,14 +153,27 @@ pub fn kepala_ikon(ui: &mut egui::Ui, ik: Option<(Ikon, Color32)>, judul: &str, 
             ubin_ikon(ui.painter(), r, ik, warna);
             ui.add_space(6.0);
         }
-        ui.vertical(|ui| {
-            ui.label(RichText::new(judul.to_uppercase()).font(f_judul(40.0)).color(HITAM));
-            if !penjelas.is_empty() {
-                ui.label(RichText::new(penjelas).color(REDUP));
-            }
-        });
+        ui.label(RichText::new(judul.to_uppercase()).font(f_judul(40.0)).color(HITAM));
+        if !penjelas.is_empty() {
+            info(ui, penjelas);
+        }
     });
     ui.add_space(14.0);
+}
+
+/// Tombol "i" kecil: arahkan kursor untuk membaca penjelasan.
+pub fn info(ui: &mut egui::Ui, teks: &str) {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+    let h = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.16);
+    let k = egui::Rect::from_center_size(r.center() - Vec2::splat(1.5 * h), Vec2::splat(22.0 + 2.0 * h));
+    let p = ui.painter();
+    p.rect_filled(egui::Rect::from_center_size(r.center() + Vec2::splat(2.0), Vec2::splat(22.0)), 11.0, HITAM);
+    p.rect(k, 12.0, PUTIH.lerp_to_gamma(STABILO, h), Stroke::new(TEBAL, HITAM), egui::StrokeKind::Inside);
+    p.text(k.center(), egui::Align2::CENTER_CENTER, "i", f_judul(15.0), HITAM);
+    resp.on_hover_ui(|ui| {
+        ui.set_max_width(340.0);
+        ui.label(RichText::new(teks).color(HITAM));
+    });
 }
 
 /// Judul kecil di dalam kotak.
@@ -176,18 +189,14 @@ pub fn tombol_warna(ui: &mut egui::Ui, aktif: bool, teks: &str, warna: Color32) 
     let (rect, resp) = ui.allocate_exact_size(ukuran + Vec2::splat(g), if aktif { Sense::click() } else { Sense::hover() });
     let badan = egui::Rect::from_min_size(rect.min, ukuran);
     let ditekan = resp.is_pointer_button_down_on();
-    let badan = if ditekan { badan.translate(Vec2::splat(g)) } else { badan };
+    let h = ui.ctx().animate_bool_with_time(resp.id, aktif && resp.hovered(), 0.14);
+    let t = ui.ctx().animate_bool_with_time(resp.id.with("t"), ditekan, 0.06);
+    // hover: badan naik sedikit, bayangan memanjang; tekan: badan turun menutup bayangan
+    let angkat = 2.0 * h * (1.0 - t);
+    let badan = badan.translate(Vec2::splat(g * t - angkat));
     let p = ui.painter();
-    if !ditekan {
-        p.rect_filled(badan.translate(Vec2::splat(g)), 2.0, HITAM);
-    }
-    let isi = if !aktif {
-        Color32::from_rgb(0xD0, 0xD0, 0xCB)
-    } else if resp.hovered() {
-        warna.gamma_multiply(0.9)
-    } else {
-        warna
-    };
+    p.rect_filled(egui::Rect::from_min_size(rect.min + Vec2::splat(g), ukuran), 2.0, HITAM);
+    let isi = if !aktif { Color32::from_rgb(0xD0, 0xD0, 0xCB) } else { warna.lerp_to_gamma(Color32::WHITE, 0.25 * h) };
     p.rect(badan, 2.0, isi, Stroke::new(TEBAL, HITAM), egui::StrokeKind::Inside);
     let warna_teks = if aktif { HITAM } else { REDUP };
     p.galley_with_override_text_color(badan.center() - galley.size() / 2.0, galley, warna_teks);
@@ -211,23 +220,42 @@ pub fn lencana(ui: &mut egui::Ui, teks: &str, warna: Color32) -> egui::Response 
 }
 
 /// Item menu di sidebar hitam.
-pub fn item_nav(ui: &mut egui::Ui, teks: &str, ik: Ikon, aktif: bool) -> bool {
+pub fn item_nav(ui: &mut egui::Ui, teks: &str, ik: Ikon, aktif: bool, ciut: f32) -> bool {
     let lebar = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(lebar, 34.0), Sense::click());
+    let ctx = ui.ctx().clone();
+    let h = ctx.animate_bool_with_time(resp.id, resp.hovered(), 0.16);
+    let a = ctx.animate_bool_with_time(resp.id.with("aktif"), aktif, 0.22);
     let p = ui.painter();
-    if aktif {
-        p.rect_filled(rect.translate(Vec2::splat(3.0)), 2.0, STABILO);
-        p.rect(rect, 2.0, UNGU, Stroke::new(TEBAL, HITAM), egui::StrokeKind::Inside);
-    } else if resp.hovered() {
-        p.rect_filled(rect, 2.0, ABU_GELAP);
+    // latar hover meluncur dari kiri
+    if h > 0.0 && a < 1.0 {
+        let mut r = rect;
+        r.set_width(rect.width() * h);
+        p.rect_filled(r, 2.0, ABU_GELAP.gamma_multiply(1.0 - a));
     }
-    let warna = if aktif || resp.hovered() { PUTIH } else { Color32::from_rgb(0xB0, 0xB0, 0xB0) };
-    let kotak = egui::Rect::from_center_size(egui::pos2(rect.min.x + 20.0, rect.center().y), Vec2::splat(18.0));
-    ikon(p, kotak, ik, if resp.hovered() && !aktif { STABILO } else { warna }, 1.8);
-    p.text(egui::pos2(rect.min.x + 40.0, rect.center().y), egui::Align2::LEFT_CENTER, teks.to_uppercase(), f_tebal(12.5), warna);
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    if a > 0.0 {
+        let r = rect.shrink2(Vec2::new(rect.width() * (1.0 - a) * 0.5, 0.0));
+        p.rect_filled(r.translate(Vec2::splat(3.0 * a)), 2.0, STABILO.gamma_multiply(a));
+        p.rect(r, 2.0, UNGU.gamma_multiply(a), Stroke::new(TEBAL, HITAM.gamma_multiply(a)), egui::StrokeKind::Inside);
     }
+    // penanda stabilo di kiri saat hover
+    if h > 0.0 && !aktif {
+        p.rect_filled(egui::Rect::from_min_size(rect.min, Vec2::new(4.0 * h, rect.height())), 0.0, STABILO);
+    }
+    let redup = Color32::from_rgb(0xB0, 0xB0, 0xB0);
+    let warna = redup.lerp_to_gamma(PUTIH, h.max(a));
+    let geser = 5.0 * h * (1.0 - a);
+    let x_ikon = if ciut > 0.5 { rect.center().x } else { rect.min.x + 20.0 + geser };
+    let kotak = egui::Rect::from_center_size(egui::pos2(x_ikon, rect.center().y), Vec2::splat(18.0));
+    ikon(p, kotak, ik, if !aktif { warna.lerp_to_gamma(STABILO, h) } else { PUTIH }, 1.8);
+    let alfa = (1.0 - ciut * 2.0).clamp(0.0, 1.0);
+    if alfa > 0.0 {
+        p.with_clip_rect(rect).text(egui::pos2(rect.min.x + 40.0 + geser, rect.center().y), egui::Align2::LEFT_CENTER, teks.to_uppercase(), f_tebal(12.5), warna.gamma_multiply(alfa));
+    }
+    if h > 0.0 {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let resp = if ciut > 0.5 { resp.on_hover_text(teks) } else { resp };
     resp.clicked()
 }
 
@@ -412,12 +440,13 @@ pub fn tombol(ui: &mut egui::Ui, teks: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(ukuran + Vec2::splat(3.0), Sense::click());
     let badan = egui::Rect::from_min_size(rect.min, ukuran);
     let ditekan = resp.is_pointer_button_down_on();
-    let badan = if ditekan { badan.translate(Vec2::splat(3.0)) } else { badan };
+    let h = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.14);
+    let t = ui.ctx().animate_bool_with_time(resp.id.with("t"), ditekan, 0.06);
+    let angkat = 1.5 * h * (1.0 - t);
+    let badan = badan.translate(Vec2::splat(3.0 * t - angkat));
     let p = ui.painter();
-    if !ditekan {
-        p.rect_filled(badan.translate(Vec2::splat(3.0)), 1.0, HITAM);
-    }
-    p.rect(badan, 1.0, if resp.hovered() { STABILO } else { PUTIH }, Stroke::new(TEBAL, HITAM), egui::StrokeKind::Inside);
+    p.rect_filled(egui::Rect::from_min_size(rect.min + Vec2::splat(3.0), ukuran), 1.0, HITAM);
+    p.rect(badan, 1.0, PUTIH.lerp_to_gamma(STABILO, h), Stroke::new(TEBAL, HITAM), egui::StrokeKind::Inside);
     p.galley(badan.center() - galley.size() / 2.0, galley, HITAM);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
