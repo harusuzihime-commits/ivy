@@ -91,6 +91,8 @@ pub struct App {
     set_konversi: alat::SetelanKonversi,
     pesan: String,
     update: update::Bersama,
+    /// popup update sudah ditutup ("Nanti") untuk sesi ini
+    popup_nanti: bool,
 }
 
 impl App {
@@ -112,6 +114,7 @@ impl App {
             set_konversi: Default::default(),
             pesan: String::new(),
             update: Default::default(),
+            popup_nanti: false,
         };
         // cek versi baru sekali saat dibuka (versi rilis saja)
         if !cfg!(debug_assertions) {
@@ -192,6 +195,7 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.popup_update(ui.ctx());
         egui::Panel::left("nav")
             .exact_size(236.0)
             .resizable(false)
@@ -243,6 +247,64 @@ impl eframe::App for App {
     }
 }
 
+/// Unduh dan pasang versi baru di latar belakang; Ivy menutup diri saat installer mulai.
+fn mulai_update(st: &update::Bersama, ctx: &egui::Context, r: &update::Rilis) {
+    let r = r.clone();
+    let (st2, ctx2) = (st.clone(), ctx.clone());
+    *st.lock().unwrap() = update::Status::Mengunduh;
+    std::thread::spawn(move || match update::unduh_dan_pasang(&r) {
+        Ok(_) => ctx2.send_viewport_cmd(egui::ViewportCommand::Close),
+        Err(e) => {
+            *st2.lock().unwrap() = update::Status::Gagal(e.to_string());
+            ctx2.request_repaint();
+        }
+    });
+}
+
+impl App {
+    /// Popup saat ada versi baru (sekali per sesi, bisa ditunda).
+    fn popup_update(&mut self, ctx: &egui::Context) {
+        let status = self.update.lock().unwrap().clone();
+        let (judul, isi, bisa) = match &status {
+            update::Status::Ada(r) if !self.popup_nanti => (format!("UPDATE {}", r.versi), r.catatan.clone(), true),
+            update::Status::Mengunduh => ("MENGUPDATE…".to_string(), "Mengunduh versi baru. Ivy akan tertutup lalu terbuka lagi sendiri.".to_string(), false),
+            _ => return,
+        };
+        egui::Modal::new(egui::Id::new("popup-update"))
+            .frame(
+                egui::Frame::new()
+                    .fill(tema::STABILO)
+                    .stroke(Stroke::new(tema::TEBAL, tema::HITAM))
+                    .shadow(egui::Shadow { offset: [6, 6], blur: 0, spread: 0, color: tema::HITAM })
+                    .inner_margin(24),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label(RichText::new(judul).font(tema::f_judul(34.0)).color(tema::HITAM));
+                ui.label(RichText::new(format!("Kamu memakai versi {}. Versi baru sudah tersedia.", update::VERSI)).color(tema::HITAM));
+                if !isi.trim().is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(isi.trim()).color(tema::HITAM));
+                }
+                ui.add_space(14.0);
+                if bisa {
+                    ui.horizontal(|ui| {
+                        if tema::tombol_warna(ui, true, "Update sekarang", tema::PUTIH) {
+                            if let update::Status::Ada(r) = &status {
+                                mulai_update(&self.update, ctx, r);
+                            }
+                        }
+                        if tema::tombol(ui, "Nanti") {
+                            self.popup_nanti = true;
+                        }
+                    });
+                } else {
+                    ui.spinner();
+                }
+            });
+    }
+}
+
 fn hal_tentang(ui: &mut egui::Ui, st: &update::Bersama, ctx: &egui::Context) {
     tema::kepala_ikon(ui, Some(ikon_hal(Hal::Tentang)), "Tentang & update", "Ivy memperbarui dirinya sendiri dari GitHub.");
     ui.set_max_width(720.0);
@@ -286,16 +348,7 @@ fn hal_tentang(ui: &mut egui::Ui, st: &update::Bersama, ctx: &egui::Context) {
                 }
                 ui.add_space(6.0);
                 if tema::tombol_utama(ui, true, "Update sekarang") {
-                    let r = r.clone();
-                    let (st2, ctx2) = (st.clone(), ctx.clone());
-                    *st.lock().unwrap() = update::Status::Mengunduh;
-                    std::thread::spawn(move || match update::unduh_dan_pasang(&r) {
-                        Ok(_) => ctx2.send_viewport_cmd(egui::ViewportCommand::Close),
-                        Err(e) => {
-                            *st2.lock().unwrap() = update::Status::Gagal(e.to_string());
-                            ctx2.request_repaint();
-                        }
-                    });
+                    mulai_update(st, ctx, r);
                 }
             }
         }
