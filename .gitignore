@@ -1,0 +1,13 @@
+/target
+/hasil
+data/setelan.json
+*.jpg.tmp
+# kunci / kredensial jangan pernah masuk repo
+*.env
+.env*
+*credentials*.json
+*admin-key*.json
+*kunci-rahasia*.json
+
+# mesin AI (Real-ESRGAN) dibagikan lewat rilis/installer, bukan lewat git
+/ai

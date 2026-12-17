@@ -1,0 +1,197 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![allow(dead_code)]
+
+mod alat;
+mod app;
+mod data;
+mod layout;
+mod po;
+mod tema;
+
+use std::path::PathBuf;
+
+fn main() -> eframe::Result {
+    if std::env::var("IVY_DEBUG").is_ok() { eprintln!("ivy: mulai"); }
+    let args: Vec<String> = std::env::args().collect();
+    // mode perintah (untuk uji cepat tanpa jendela)
+    match args.get(1).map(|s| s.as_str()) {
+        Some("--po") => {
+            let hari = po::baca_pilihan(&args[2]).expect("hari");
+            let files: Vec<PathBuf> = args[3..].iter().map(Into::into).collect();
+            let butir = po::muat(&files);
+            let out = PathBuf::from(&args[3]).parent().unwrap().join("HASIL_IVY");
+            for l in po::proses_massal(&butir, hari, &out) {
+                println!("{} -> {:?}: {}", l.label, l.hasil, l.pesan);
+            }
+            return Ok(());
+        }
+        Some("--ikon") => {
+            // ivy --ikon <folder>  -> ivy.ico, ivy.png, ivy.res
+            let dir = PathBuf::from(args.get(2).map(|s| s.as_str()).unwrap_or("assets"));
+            if let Err(e) = buat_ikon(&dir) {
+                eprintln!("GAGAL: {e:#}");
+            }
+            return Ok(());
+        }
+        Some("--alat") => {
+            // ivy --alat <vector|upscale|konversi> <gambar> <folder keluar>  (uji cepat, setelan bawaan)
+            let (jenis, masuk, keluar) = (args.get(2).cloned().unwrap_or_default(), PathBuf::from(args.get(3).cloned().unwrap_or_default()), PathBuf::from(args.get(4).cloned().unwrap_or_default()));
+            let t = std::time::Instant::now();
+            let _ = std::fs::create_dir_all(&keluar);
+            let r = match jenis.as_str() {
+                "vector" => alat::vectorkan(&masuk, &keluar, &alat::SetelanVector::default()),
+                "upscale" | "upscale-detail" | "upscale-biasa" => {
+                    let d = data::folder_data();
+                    let mesin = match jenis.as_str() { "upscale-detail" => "ai-detail", "upscale-biasa" => "biasa", _ => "ai" };
+                    let s = alat::SetelanUpscale { kali: 4, mesin: mesin.into(), folder_ai: d.parent().unwrap_or(&d).join("ai"), ..Default::default() };
+                    alat::upscale(&masuk, &keluar, &s)
+                }
+                _ => {
+                    let s = alat::SetelanKonversi { pola_nama: "PRODUK_{no}".into(), sisi_maks: 600, ..Default::default() };
+                    alat::konversi(&masuk, &keluar, &s, 1, 2)
+                }
+            };
+            match r {
+                Ok(p) => println!("OK {} ({:.1} dtk)", p.display(), t.elapsed().as_secs_f32()),
+                Err(e) => eprintln!("GAGAL: {e:#}"),
+            }
+            return Ok(());
+        }
+        Some("--layout") => {
+            // ivy --layout <gambar> <SIZE> <set_pola> <out.jpg> [dpi]
+            if let Err(e) = uji_layout(&args[2..]) {
+                eprintln!("GAGAL: {e:#}");
+            }
+            return Ok(());
+        }
+        _ => {}
+    }
+    let opsi = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("Ivy")
+            .with_inner_size([1280.0, 780.0])
+            .with_maximized(true)
+            .with_min_inner_size([960.0, 600.0])
+            .with_icon(eframe::egui::IconData { rgba: tema::ikon_app(64), width: 64, height: 64 }),
+        ..Default::default()
+    };
+    eframe::run_native("Ivy", opsi, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}
+
+fn uji_layout(a: &[String]) -> anyhow::Result<()> {
+    let data = data::folder_data();
+    let m = layout::muat_mentahan(std::path::Path::new(&a[0]))?;
+    let size = a[1].to_uppercase();
+    let set = &a[2];
+    let out = PathBuf::from(&a[3]);
+    let dpi: f64 = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(300.0);
+    let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(data.join("layout_config.json"))?)?;
+    let pola = layout::Pola::baca(&layout::jalur_pola(&data, set, &size))?;
+    let (cfg, acuan) = layout::siapkan_set(&data, set, "default", &config, &pola, &size)?;
+    let acuan = match acuan { Some(u) => Some(layout::Pola::baca(&layout::jalur_pola(&data, set, &u))?), None => None };
+    // setelan panel: file argumen ke-6, kalau tidak ada pakai atur_bawaan.json set pola.
+    // Format sama dengan simpanan Ivy: {"*": {...}, "<SIZE>": {...}}
+    let jalur_atur = a.get(5).map(PathBuf::from).unwrap_or_else(|| data.join("pola").join(set).join("atur_bawaan.json"));
+    let atur_file: Option<layout::AturPanel> = std::fs::read_to_string(&jalur_atur)
+        .ok()
+        .and_then(|t| serde_json::from_str::<std::collections::HashMap<String, layout::AturPanel>>(&t).ok())
+        .map(|m| {
+            let mut h = m.get("*").cloned().unwrap_or_default();
+            if let Some(k) = m.get(&size) {
+                h.extend(k.iter().map(|(n, x)| (n.clone(), *x)));
+            }
+            h
+        });
+    let warna = layout::Warna::baru(&data.join("profiles").join("JapanColor2001Coated.icc"))?;
+    let t = std::time::Instant::now();
+    let src = m.sumber_cmyk(&warna)?;
+    let kode = format!("{} - {size}", m.nama);
+    let atur = atur_file.unwrap_or_default();
+    let sus = layout::susun(&layout::Masukan { pola: &pola, cfg: &cfg, atur: &atur, src_w: src.w, src_h: src.h, dpi, kode: &kode, acuan: acuan.as_ref() })?;
+    for c in &sus.catatan {
+        println!("{c}");
+    }
+    let p = layout::Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Ulang, kubik: true };
+    layout::simpan_jpg_cmyk(&p, dpi as u16, &warna.icc, &out, &|_| {})?;
+    println!("OK {} dalam {:.1} dtk", out.display(), t.elapsed().as_secs_f32());
+    Ok(())
+}
+
+/// Tulis ikon aplikasi: .ico (banyak ukuran, isi PNG), .png 256 px, dan .res untuk ditempel ke exe.
+fn buat_ikon(dir: &std::path::Path) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let ukuran = [16u32, 24, 32, 48, 64, 128, 256];
+    let mut png: Vec<Vec<u8>> = Vec::new();
+    for &n in &ukuran {
+        let mut b = Vec::new();
+        image::RgbaImage::from_raw(n, n, tema::ikon_app(n))
+            .ok_or_else(|| anyhow::anyhow!("ikon {n}"))?
+            .write_to(&mut std::io::Cursor::new(&mut b), image::ImageFormat::Png)?;
+        if n == 256 {
+            std::fs::write(dir.join("ivy.png"), &b)?;
+        }
+        png.push(b);
+    }
+    let le16 = |v: &mut Vec<u8>, x: u16| v.extend_from_slice(&x.to_le_bytes());
+    let le32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
+    // .ico
+    let mut ico = Vec::new();
+    le16(&mut ico, 0);
+    le16(&mut ico, 1);
+    le16(&mut ico, ukuran.len() as u16);
+    let mut off = 6 + 16 * ukuran.len() as u32;
+    for (i, &n) in ukuran.iter().enumerate() {
+        ico.push((n % 256) as u8);
+        ico.push((n % 256) as u8);
+        ico.extend_from_slice(&[0, 0]);
+        le16(&mut ico, 1);
+        le16(&mut ico, 32);
+        le32(&mut ico, png[i].len() as u32);
+        le32(&mut ico, off);
+        off += png[i].len() as u32;
+    }
+    for b in &png {
+        ico.extend_from_slice(b);
+    }
+    std::fs::write(dir.join("ivy.ico"), &ico)?;
+    // .res (format resource Win32): satu entri kosong, RT_ICON per ukuran, lalu RT_GROUP_ICON
+    let mut res = Vec::new();
+    let mut entri = |res: &mut Vec<u8>, tipe: u16, nama: u16, flags: u16, data: &[u8]| {
+        le32(res, data.len() as u32);
+        le32(res, 32);
+        le16(res, 0xFFFF);
+        le16(res, tipe);
+        le16(res, 0xFFFF);
+        le16(res, nama);
+        le32(res, 0);
+        le16(res, flags);
+        le16(res, if tipe == 0 { 0 } else { 0x0409 });
+        le32(res, 0);
+        le32(res, 0);
+        res.extend_from_slice(data);
+        while res.len() % 4 != 0 {
+            res.push(0);
+        }
+    };
+    entri(&mut res, 0, 0, 0, &[]);
+    for (i, b) in png.iter().enumerate() {
+        entri(&mut res, 3, i as u16 + 1, 0x1010, b);
+    }
+    let mut grp = Vec::new();
+    le16(&mut grp, 0);
+    le16(&mut grp, 1);
+    le16(&mut grp, ukuran.len() as u16);
+    for (i, &n) in ukuran.iter().enumerate() {
+        grp.push((n % 256) as u8);
+        grp.push((n % 256) as u8);
+        grp.extend_from_slice(&[0, 0]);
+        le16(&mut grp, 1);
+        le16(&mut grp, 32);
+        le32(&mut grp, png[i].len() as u32);
+        le16(&mut grp, i as u16 + 1);
+    }
+    entri(&mut res, 14, 1, 0x1030, &grp);
+    std::fs::write(dir.join("ivy.res"), &res)?;
+    println!("OK {}", dir.display());
+    Ok(())
+}

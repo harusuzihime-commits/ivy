@@ -1,0 +1,380 @@
+{
+  "save_mode": "manual_check",
+  "rotation_default": 0,
+  "scale_mode": "uniform_box",
+  "uniform_width_cm": 60,
+  "uniform_height_cm": 100,
+  "shift_front_cm": 6,
+  "shift_front_target": "KANAN",
+  "export_pdf": false,
+  "size_profiles": {
+    "2XL": {
+      "pieces": {
+        "<BELAKANG>": {
+          "rotation": 0,
+          "mirror_horizontal": true
+        },
+        "<BELAKANG_ATAS>": {
+          "rotation": 0,
+          "shift_x": 0,
+          "shift_y": -44,
+          "mirror_vertical": true
+        },
+        "<DEPAN>": {
+          "rotation": 0,
+          "is_front_group": true
+        },
+        "<LENGAN_KANAN>": {
+          "rotation": 90,
+          "shift_x": -6,
+          "shift_y": -8
+        },
+        "<LENGAN_KIRI>": {
+          "rotation": -90,
+          "shift_x": 7,
+          "shift_y": 8,
+          "mirror_vertical": true
+        },
+        "<PELAPIS>": {
+          "rotation": 0
+        },
+        "<KERAH_1>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": false
+        },
+        "<KERAH_2>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": true
+        }
+      },
+      "uniform_height_cm": 90,
+      "uniform_width_cm": 76
+    },
+    "3XL": {
+      "pieces": {
+        "<BELAKANG>": {
+          "rotation": 0
+        },
+        "<BELAKANG_ATAS>": {
+          "rotation": 0,
+          "shift_x": 0,
+          "shift_y": -25,
+          "mirror_horizontal": true
+        },
+        "<DEPAN>": {
+          "rotation": 0,
+          "is_front_group": true
+        },
+        "<LENGAN_KANAN>": {
+          "rotation": -90,
+          "shift_x": -8,
+          "shift_y": -10
+        },
+        "<LENGAN_KIRI>": {
+          "rotation": 90,
+          "shift_x": 8,
+          "shift_y": 10,
+          "mirror_vertical": true
+        },
+        "<PELAPIS>": {
+          "rotation": 0
+        },
+        "<KERAH_1>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": false
+        },
+        "<KERAH_2>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": true
+        }
+      },
+      "uniform_height_cm": 95,
+      "uniform_width_cm": 77
+    },
+    "4XL": {
+      "pieces": {
+        "<BELAKANG>": {
+          "mirror_horizontal": true,
+          "rotation": 0
+        },
+        "<BELAKANG_ATAS>": {
+          "mirror_horizontal": true,
+          "mirror_vertical": true,
+          "rotation": 0,
+          "shift_x": 0,
+          "shift_y": 46
+        },
+        "<DEPAN>": {
+          "is_front_group": true,
+          "rotation": 0
+        },
+        "<LENGAN_KANAN>": {
+          "rotation": 0,
+          "shift_x": -7,
+          "shift_y": -8
+        },
+        "<LENGAN_KIRI>": {
+          "mirror_vertical": true,
+          "rotation": 0,
+          "shift_x": 7,
+          "shift_y": 8
+        },
+        "<PELAPIS>": {
+          "rotation": 0
+        },
+        "<KERAH_1>": {
+          "rotation": -90,
+          "shift_x": -7,
+          "shift_y": -15,
+          "mirror_vertical": false
+        },
+        "<KERAH_2>": {
+          "rotation": -90,
+          "shift_x": -7,
+          "shift_y": -15,
+          "mirror_vertical": true
+        }
+      },
+      "shift_front_cm": -6,
+      "uniform_height_cm": 105,
+      "uniform_width_cm": 75
+    },
+    "L": {
+      "pieces": {
+        "<BELAKANG>": {
+          "mirror_horizontal": true,
+          "rotation": 0
+        },
+        "<BELAKANG_ATAS>": {
+          "mirror_horizontal": true,
+          "mirror_vertical": true,
+          "rotation": 0,
+          "shift_x": 0,
+          "shift_y": -42
+        },
+        "<DEPAN>": {
+          "is_front_group": true,
+          "rotation": 0
+        },
+        "<LENGAN_KANAN>": {
+          "rotation": 0,
+          "shift_x": -7,
+          "shift_y": -8
+        },
+        "<LENGAN_KIRI>": {
+          "mirror_vertical": true,
+          "rotation": 0,
+          "shift_x": 7,
+          "shift_y": 8
+        },
+        "<PELAPIS>": {
+          "rotation": 0
+        },
+        "<KERAH_1>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": false
+        },
+        "<KERAH_2>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": true
+        }
+      },
+      "uniform_height_cm": 83,
+      "uniform_width_cm": 72
+    },
+    "M": {
+      "pieces": {
+        "<BELAKANG>": {
+          "mirror_horizontal": true,
+          "rotation": 0
+        },
+        "<BELAKANG_ATAS>": {
+          "mirror_horizontal": true,
+          "mirror_vertical": true,
+          "rotation": 0,
+          "shift_x": 0,
+          "shift_y": 60
+        },
+        "<DEPAN>": {
+          "is_front_group": true,
+          "rotation": 0
+        },
+        "<LENGAN_KANAN>": {
+          "rotation": 90,
+          "shift_x": -6,
+          "shift_y": -8
+        },
+        "<LENGAN_KIRI>": {
+          "rotation": -90,
+          "shift_x": 6,
+          "shift_y": -8
+        },
+        "<PELAPIS>": {
+          "rotation": 0
+        },
+        "<KERAH_1>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": false
+        },
+        "<KERAH_2>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": true
+        }
+      },
+      "uniform_height_cm": 80,
+      "uniform_width_cm": 60
+    },
+    "S": {
+      "pieces": {
+        "<BELAKANG>": {
+          "mirror_horizontal": true,
+          "rotation": 0
+        },
+        "<BELAKANG_ATAS>": {
+          "mirror_horizontal": true,
+          "rotation": 0,
+          "shift_x": 0,
+          "shift_y": 40
+        },
+        "<DEPAN>": {
+          "is_front_group": true,
+          "rotation": 0
+        },
+        "<LENGAN_KANAN>": {
+          "rotation": 0,
+          "shift_x": -5,
+          "shift_y": -10
+        },
+        "<LENGAN_KIRI>": {
+          "mirror_vertical": true,
+          "rotation": 0,
+          "shift_x": -5,
+          "shift_y": 10
+        },
+        "<PELAPIS>": {
+          "rotation": 0
+        },
+        "<KERAH_1>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": false
+        },
+        "<KERAH_2>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": true
+        }
+      },
+      "uniform_height_cm": 75,
+      "uniform_width_cm": 67
+    },
+    "XL": {
+      "pieces": {
+        "<BELAKANG>": {
+          "mirror_horizontal": true,
+          "rotation": 0
+        },
+        "<BELAKANG_ATAS>": {
+          "mirror_horizontal": true,
+          "mirror_vertical": true,
+          "rotation": 0,
+          "shift_x": 0,
+          "shift_y": 0
+        },
+        "<DEPAN>": {
+          "is_front_group": true,
+          "rotation": 0
+        },
+        "<LENGAN_KANAN>": {
+          "rotation": 0,
+          "shift_x": -7,
+          "shift_y": -8
+        },
+        "<LENGAN_KIRI>": {
+          "mirror_vertical": true,
+          "rotation": 0,
+          "shift_x": 7,
+          "shift_y": 8
+        },
+        "<PELAPIS>": {
+          "rotation": 0
+        },
+        "<KERAH_1>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": false
+        },
+        "<KERAH_2>": {
+          "rotation": -90,
+          "shift_x": 0,
+          "shift_y": -7,
+          "mirror_vertical": true
+        }
+      },
+      "uniform_height_cm": 85,
+      "uniform_width_cm": 74
+    }
+  },
+  "paths": {
+    "artwork_dir": "input_artworks",
+    "output_dir": "output_designs",
+    "template_dir": "templates"
+  },
+  "sizes": [
+    "S",
+    "M",
+    "L",
+    "XL",
+    "2XL",
+    "3XL",
+    "4XL"
+  ],
+  "pieces": {
+    "<BELAKANG>": {
+      "rotation": 0
+    },
+    "<BELAKANG_ATAS>": {
+      "rotation": 0
+    },
+    "<DEPAN>": {
+      "is_front_group": true,
+      "rotation": 0
+    },
+    "<LENGAN_KANAN>": {
+      "rotation": 0
+    },
+    "<LENGAN_KIRI>": {
+      "rotation": 0
+    },
+    "<PELAPIS>": {
+      "rotation": 0
+    },
+    "<KERAH_1>": {
+      "rotation": -90,
+      "mirror_vertical": false
+    },
+    "<KERAH_2>": {
+      "rotation": -90,
+      "mirror_vertical": true
+    }
+  }
+}

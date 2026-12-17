@@ -1,0 +1,1348 @@
+//! Mesin layout pola TANPA CorelDRAW.
+//!
+//! Port dari `D:\APLIKASI\COREL AUTOMATION\layout_engine.py`:
+//!   skala uniform box -> per pola: rotasi/mirror/geser -> potong sesuai bentuk pola
+//!   -> geser panel depan -> kotak label -> garis potong K100 -> teks <kode> -> JPG CMYK.
+//!
+//! Tambahan Ivy: setelan per panel dari layar (geser, putar, skala, cermin), dan render
+//! per potongan baris (strip) supaya lembar 300 DPI tidak perlu ditaruh utuh di RAM.
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+// ============================================================== pola (cache JSON)
+
+#[derive(Debug, Clone, Copy)]
+pub enum Seg {
+    L([f64; 2], [f64; 2]),
+    C([f64; 2], [f64; 2], [f64; 2], [f64; 2]),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Shape {
+    pub name: String,
+    pub typ: i64,
+    pub cx: f64,
+    pub cy: f64,
+    pub w: f64,
+    pub h: f64,
+    pub rotation: f64,
+    pub fill_type: i64,
+    pub outline_type: i64,
+    pub outline_w: f64,
+    pub segs: Vec<Seg>,
+    pub children: Vec<Shape>,
+    pub text: String,
+    pub font: String,
+    pub font_size_pt: f64,
+    pub bold: bool,
+    pub alignment: i64,
+}
+
+fn pt(v: &Value) -> Option<[f64; 2]> {
+    let a = v.as_array()?;
+    Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])
+}
+
+impl Shape {
+    fn from_json(v: &Value) -> Shape {
+        let f = |k: &str| v.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let i = |k: &str| v.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
+        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let mut segs = Vec::new();
+        if let Some(arr) = v.get("segs").and_then(|x| x.as_array()) {
+            for sg in arr {
+                let Some(a) = sg.as_array() else { continue };
+                match a.first().and_then(|x| x.as_str()) {
+                    Some("l") => {
+                        if let (Some(p0), Some(p1)) = (a.get(1).and_then(pt), a.get(2).and_then(pt)) {
+                            segs.push(Seg::L(p0, p1));
+                        }
+                    }
+                    Some("c") => {
+                        let p: Vec<[f64; 2]> = a[1..].iter().filter_map(pt).collect();
+                        if p.len() == 4 {
+                            segs.push(Seg::C(p[0], p[1], p[2], p[3]));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Shape {
+            name: s("name"),
+            typ: i("type"),
+            cx: f("cx"),
+            cy: f("cy"),
+            w: f("w"),
+            h: f("h"),
+            rotation: f("rotation"),
+            fill_type: i("fill_type"),
+            outline_type: i("outline_type"),
+            outline_w: f("outline_w"),
+            segs,
+            children: v
+                .get("children")
+                .and_then(|x| x.as_array())
+                .map(|a| a.iter().map(Shape::from_json).collect())
+                .unwrap_or_default(),
+            text: s("text"),
+            font: s("font"),
+            font_size_pt: f("font_size_pt"),
+            bold: v.get("bold").and_then(|x| x.as_bool()).unwrap_or(false),
+            alignment: v.get("alignment").and_then(|x| x.as_i64()).unwrap_or(1),
+        }
+    }
+
+    fn leaves<'a>(&'a self, out: &mut Vec<&'a Shape>) {
+        if self.children.is_empty() {
+            out.push(self);
+        } else {
+            for c in &self.children {
+                c.leaves(out);
+            }
+        }
+    }
+}
+
+pub struct Pola {
+    pub shapes: Vec<Shape>,
+}
+
+impl Pola {
+    pub fn baca(jalur: &Path) -> Result<Pola> {
+        let teks = std::fs::read_to_string(jalur).with_context(|| format!("Pola tidak ada: {}", jalur.display()))?;
+        let v: Value = serde_json::from_str(&teks)?;
+        let shapes = v
+            .get("shapes")
+            .and_then(|x| x.as_array())
+            .ok_or_else(|| anyhow!("File pola tidak berisi shapes"))?
+            .iter()
+            .map(Shape::from_json)
+            .collect();
+        Ok(Pola { shapes })
+    }
+}
+
+pub fn clean(name: &str) -> String {
+    let mut c: String = name.chars().filter(|c| *c != ' ' && *c != '_').collect::<String>().to_lowercase();
+    if !c.starts_with('<') {
+        c.insert(0, '<');
+    }
+    if !c.ends_with('>') {
+        c.push('>');
+    }
+    c
+}
+
+/// Satu wadah PowerClip: satu kurva, atau grup berisi beberapa kurva.
+#[derive(Clone)]
+struct Container<'a> {
+    leaves: Vec<&'a Shape>,
+    cx: f64,
+    cy: f64,
+}
+
+fn bbox(leaves: &[&Shape]) -> (f64, f64, f64, f64) {
+    let x0 = leaves.iter().map(|l| l.cx - l.w / 2.0).fold(f64::MAX, f64::min);
+    let x1 = leaves.iter().map(|l| l.cx + l.w / 2.0).fold(f64::MIN, f64::max);
+    let y0 = leaves.iter().map(|l| l.cy - l.h / 2.0).fold(f64::MAX, f64::min);
+    let y1 = leaves.iter().map(|l| l.cy + l.h / 2.0).fold(f64::MIN, f64::max);
+    (x0, y0, x1, y1)
+}
+
+impl<'a> Container<'a> {
+    fn new(leaves: Vec<&'a Shape>) -> Self {
+        let (x0, y0, x1, y1) = bbox(&leaves);
+        Container { leaves, cx: (x0 + x1) / 2.0, cy: (y0 + y1) / 2.0 }
+    }
+}
+
+fn find_containers<'a>(shapes: &'a [Shape], name: &str) -> Vec<Container<'a>> {
+    let target = clean(name);
+    let mut found = Vec::new();
+    fn walk<'a>(lst: &'a [Shape], target: &str, found: &mut Vec<Container<'a>>) {
+        for s in lst {
+            if s.typ != 6 && !s.name.is_empty() && clean(&s.name) == target {
+                let mut lv = Vec::new();
+                s.leaves(&mut lv);
+                lv.retain(|l| !l.segs.is_empty());
+                if !lv.is_empty() {
+                    found.push(Container::new(lv));
+                }
+            } else if !s.children.is_empty() {
+                walk(&s.children, target, found);
+            }
+        }
+    }
+    walk(shapes, &target, &mut found);
+    found
+}
+
+fn flatten(segs: &[Seg], steps: usize) -> Vec<Vec<[f64; 2]>> {
+    let mut subs = Vec::new();
+    let mut cur: Vec<[f64; 2]> = Vec::new();
+    for s in segs {
+        let p0 = match s {
+            Seg::L(a, _) | Seg::C(a, _, _, _) => *a,
+        };
+        if let Some(last) = cur.last() {
+            if (last[0] - p0[0]).abs() > 1e-4 || (last[1] - p0[1]).abs() > 1e-4 {
+                subs.push(std::mem::take(&mut cur));
+                cur.push(p0);
+            }
+        } else {
+            cur.push(p0);
+        }
+        match s {
+            Seg::L(_, b) => cur.push(*b),
+            Seg::C(a, b, c, d) => {
+                for k in 1..=steps {
+                    let t = k as f64 / steps as f64;
+                    let m = 1.0 - t;
+                    cur.push([
+                        m * m * m * a[0] + 3.0 * m * m * t * b[0] + 3.0 * m * t * t * c[0] + t * t * t * d[0],
+                        m * m * m * a[1] + 3.0 * m * m * t * b[1] + 3.0 * m * t * t * c[1] + t * t * t * d[1],
+                    ]);
+                }
+            }
+        }
+    }
+    if !cur.is_empty() {
+        subs.push(cur);
+    }
+    subs
+}
+
+// ============================================================== config
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PieceCfg {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f64>,
+    #[serde(default)]
+    pub shift_x: f64,
+    #[serde(default)]
+    pub shift_y: f64,
+    #[serde(default)]
+    pub mirror_horizontal: bool,
+    #[serde(default)]
+    pub mirror_vertical: bool,
+    #[serde(default)]
+    pub is_front_group: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct SizeCfg {
+    pub pieces: Vec<(String, PieceCfg)>,
+    pub rotation_default: f64,
+    pub uniform_w: f64,
+    pub uniform_h: f64,
+    pub shift_front_cm: f64,
+    pub shift_front_target: String,
+}
+
+fn merge(base: &mut serde_json::Map<String, Value>, over: &serde_json::Map<String, Value>) {
+    for (k, v) in over {
+        base.insert(k.clone(), v.clone());
+    }
+}
+
+/// Sama dengan penggabungan size_profiles di CorelAutomator.
+pub fn resolve_size_config(config: &Value, size: &str) -> SizeCfg {
+    let size = size.to_uppercase();
+    let profiles = config.get("size_profiles").and_then(|x| x.as_object());
+    let mut keys = vec![size.clone()];
+    if size == "XXL" {
+        keys.push("2XL".into());
+    } else if size == "2XL" {
+        keys.push("XXL".into());
+    }
+    let empty = serde_json::Map::new();
+    let sc = keys
+        .iter()
+        .find_map(|k| profiles.and_then(|p| p.get(k)).and_then(|x| x.as_object()))
+        .unwrap_or(&empty);
+    let mut pieces: Vec<(String, serde_json::Map<String, Value>)> = config
+        .get("pieces")
+        .and_then(|x| x.as_object())
+        .map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_object().cloned().unwrap_or_default())).collect())
+        .unwrap_or_default();
+    if let Some(sp) = sc.get("pieces").and_then(|x| x.as_object()) {
+        for (name, val) in sp {
+            let val = val.as_object().cloned().unwrap_or_default();
+            if let Some(p) = pieces.iter_mut().find(|p| &p.0 == name) {
+                merge(&mut p.1, &val);
+            } else {
+                pieces.push((name.clone(), val));
+            }
+        }
+    }
+    let num = |k: &str, d: f64| {
+        sc.get(k).and_then(|x| x.as_f64()).or_else(|| config.get(k).and_then(|x| x.as_f64())).unwrap_or(d)
+    };
+    let txt = |k: &str, d: &str| {
+        sc.get(k)
+            .and_then(|x| x.as_str())
+            .or_else(|| config.get(k).and_then(|x| x.as_str()))
+            .unwrap_or(d)
+            .to_string()
+    };
+    SizeCfg {
+        pieces: pieces
+            .into_iter()
+            .map(|(k, v)| (k, serde_json::from_value(Value::Object(v)).unwrap_or_default()))
+            .collect(),
+        rotation_default: num("rotation_default", 0.0),
+        uniform_w: num("uniform_width_cm", 60.0),
+        uniform_h: num("uniform_height_cm", 100.0),
+        shift_front_cm: num("shift_front_cm", 6.0),
+        shift_front_target: txt("shift_front_target", "KANAN"),
+    }
+}
+
+/// Setelan tambahan per panel dari layar Ivy (di luar config).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Atur {
+    /// geser di bidang halaman (cm), +x kanan, +y atas
+    pub dx: f64,
+    pub dy: f64,
+    /// tambahan putaran (derajat)
+    pub putar: f64,
+    /// pengali skala gambar di panel ini
+    pub skala: f64,
+    pub balik_h: bool,
+    pub balik_v: bool,
+}
+
+impl Default for Atur {
+    fn default() -> Self {
+        Atur { dx: 0.0, dy: 0.0, putar: 0.0, skala: 1.0, balik_h: false, balik_v: false }
+    }
+}
+
+pub type AturPanel = BTreeMap<String, Atur>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum IsiTepi {
+    /// bagian panel di luar gambar dibiarkan putih
+    Kosong,
+    /// gambar dicerminkan di tepi supaya tidak ada celah putih
+    Cermin,
+    /// gambar diulang (tile) kanan-kiri-atas-bawah: geser jadi seamless
+    #[default]
+    Ulang,
+}
+
+// ============================================================== warna
+
+pub struct Warna {
+    tr: std::sync::Arc<moxcms::Transform8BitExecutor>,
+    pub icc: Vec<u8>,
+}
+
+impl Warna {
+    pub fn baru(icc_cmyk: &Path) -> Result<Warna> {
+        let icc = std::fs::read(icc_cmyk).with_context(|| format!("Profil warna tidak ada: {}", icc_cmyk.display()))?;
+        let dst = moxcms::ColorProfile::new_from_slice(&icc).map_err(|e| anyhow!("Profil ICC rusak: {e:?}"))?;
+        let src = moxcms::ColorProfile::new_srgb();
+        let opt = moxcms::TransformOptions {
+            rendering_intent: moxcms::RenderingIntent::RelativeColorimetric,
+            ..Default::default()
+        };
+        let tr = src
+            .create_transform_8bit(moxcms::Layout::Rgb, &dst, moxcms::Layout::Rgba, opt)
+            .map_err(|e| anyhow!("Transform warna gagal: {e:?}"))?;
+        Ok(Warna { tr, icc })
+    }
+
+    /// RGB (3 kanal) -> CMYK (4 kanal), per baris supaya hemat memori.
+    pub fn rgb_ke_cmyk(&self, rgb: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
+        let mut out = vec![0u8; w * h * 4];
+        let rows = 256;
+        for y0 in (0..h).step_by(rows) {
+            let y1 = (y0 + rows).min(h);
+            self.tr
+                .transform(&rgb[y0 * w * 3..y1 * w * 3], &mut out[y0 * w * 4..y1 * w * 4])
+                .map_err(|e| anyhow!("Konversi CMYK gagal: {e:?}"))?;
+        }
+        Ok(out)
+    }
+}
+
+// ============================================================== susunan (geometri siap render)
+
+#[derive(Clone, Copy, Debug)]
+pub struct Affine {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub e: f64,
+    pub f: f64,
+}
+
+impl Affine {
+    fn apply(&self, x: f64, y: f64) -> (f64, f64) {
+        (self.a * x + self.b * y + self.c, self.d * x + self.e * y + self.f)
+    }
+    fn mul(&self, o: &Affine) -> Affine {
+        Affine {
+            a: self.a * o.a + self.b * o.d,
+            b: self.a * o.b + self.b * o.e,
+            c: self.a * o.c + self.b * o.f + self.c,
+            d: self.d * o.a + self.e * o.d,
+            e: self.d * o.b + self.e * o.e,
+            f: self.d * o.c + self.e * o.f + self.f,
+        }
+    }
+    fn inv(&self) -> Affine {
+        let det = self.a * self.e - self.b * self.d;
+        let (a, b, d, e) = (self.e / det, -self.b / det, -self.d / det, self.a / det);
+        Affine { a, b, c: -(a * self.c + b * self.f), d, e, f: -(d * self.c + e * self.f) }
+    }
+}
+
+/// Satu panel siap ditempel: poligon (px kanvas), invers peta kanvas->sumber.
+pub struct Tempel {
+    pub nama: String,
+    pub poly: Vec<Vec<(f64, f64)>>,
+    pub inv: Affine,
+    pub y0: i64,
+    pub y1: i64,
+    /// pusat panel (px kanvas) untuk pegangan geser di layar
+    pub pusat: (f64, f64),
+    /// putaran panel ini terhadap ukuran acuan (derajat, berlawanan jarum jam)
+    pub putar_acuan: f64,
+}
+
+struct Garis {
+    pts: Vec<(f64, f64)>,
+    tutup: bool,
+    hw: f64,
+}
+
+struct TeksKode {
+    x0: i64,
+    y0: i64,
+    w: usize,
+    h: usize,
+    alpha: Vec<u8>,
+}
+
+pub struct Susunan {
+    pub cw: usize,
+    pub ch: usize,
+    pub ppc: f64,
+    pub tempel: Vec<Tempel>,
+    label: Vec<(i64, i64, i64, i64)>,
+    garis: Vec<Garis>,
+    teks: Vec<TeksKode>,
+    pub src_w: usize,
+    pub src_h: usize,
+    pub catatan: Vec<String>,
+    /// cm halaman kiri & atas (untuk konversi layar <-> cm)
+    pub left: f64,
+    pub top: f64,
+}
+
+pub struct Masukan<'a> {
+    pub pola: &'a Pola,
+    pub cfg: &'a SizeCfg,
+    pub atur: &'a AturPanel,
+    pub src_w: usize,
+    pub src_h: usize,
+    pub dpi: f64,
+    pub kode: &'a str,
+    /// Pola ukuran acuan (biasanya L). Kalau ada, arah tiap panel dicocokkan ke acuan,
+    /// jadi setelan yang dibuat di ukuran acuan ikut benar di ukuran lain walau panelnya diputar.
+    pub acuan: Option<&'a Pola>,
+}
+
+/// Nama panel yang bisa diatur untuk pola + config ini.
+pub fn daftar_panel(pola: &Pola, cfg: &SizeCfg) -> Vec<String> {
+    let mut v = Vec::new();
+    let keys: Vec<&String> = cfg.pieces.iter().map(|p| &p.0).collect();
+    for (name, _) in &cfg.pieces {
+        if name == "<KERAH>" && keys.iter().any(|k| *k == "<KERAH_1>" || *k == "<KERAH_2>") {
+            continue;
+        }
+        let ada = !ambil_panel(&pola.shapes, name).is_empty();
+        if ada {
+            v.push(name.clone());
+        }
+    }
+    v
+}
+
+/// Cari panel bernama `name` di pola, termasuk nama gabungan:
+/// <DEPAN> = <DEPAN_KANAN> + <DEPAN_KIRI>, <KERAH_1>/<KERAH_2> = <KERAH> ke-1/ke-2.
+fn ambil_panel<'a>(shapes: &'a [Shape], name: &str) -> Vec<Container<'a>> {
+    if name == "<KERAH_1>" || name == "<KERAH_2>" {
+        let c = find_containers(shapes, name);
+        if !c.is_empty() {
+            return c;
+        }
+        let idx = if name == "<KERAH_1>" { 0 } else { 1 };
+        return find_containers(shapes, "<KERAH>").into_iter().nth(idx).into_iter().collect();
+    }
+    if name == "<DEPAN>" {
+        let c = find_containers(shapes, "<DEPAN>");
+        if !c.is_empty() {
+            return c;
+        }
+        let dk = find_containers(shapes, "<DEPAN_KANAN>");
+        let dki = find_containers(shapes, "<DEPAN_KIRI>");
+        if let (Some(a), Some(b)) = (dk.first(), dki.first()) {
+            let mut l = a.leaves.clone();
+            l.extend(b.leaves.iter().copied());
+            return vec![Container::new(l)];
+        }
+        return Vec::new();
+    }
+    find_containers(shapes, name)
+}
+
+/// Daun penentu arah sebuah panel: bagian "kanan" kalau ada, selain itu yang terbesar.
+fn daun_kunci<'a>(c: &Container<'a>) -> &'a Shape {
+    c.leaves
+        .iter()
+        .find(|l| clean(&l.name).contains("kanan"))
+        .or_else(|| c.leaves.iter().max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h))))
+        .copied()
+        .expect("panel tanpa daun")
+}
+
+fn titik_di_dalam(poly: &[Vec<[f64; 2]>], x: f64, y: f64) -> bool {
+    let mut dalam = false;
+    for sub in poly {
+        let n = sub.len();
+        for i in 0..n {
+            let (a, b) = (sub[i], sub[(i + 1) % n]);
+            if (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] {
+                dalam = !dalam;
+            }
+        }
+    }
+    dalam
+}
+
+/// Topeng bentuk panel di kisi N x N (koordinat dinormalkan), setelah diputar k x 90° dan/atau dicermin.
+fn topeng(s: &Shape, k: i32, cermin: bool) -> Vec<bool> {
+    const N: usize = 40;
+    let poly = flatten(&s.segs, 6);
+    let r = (s.w.max(s.h) / 2.0).max(1e-6);
+    let mut out = Vec::with_capacity(N * N);
+    for j in 0..N {
+        for i in 0..N {
+            let u = -1.05 + 2.1 * (i as f64 + 0.5) / N as f64;
+            let v = -1.05 + 2.1 * (j as f64 + 0.5) / N as f64;
+            // titik di bingkai yang sudah diputar -> bingkai asli (putar balik)
+            let (mut x, y) = match k.rem_euclid(4) {
+                0 => (u, v),
+                1 => (v, -u),
+                2 => (-u, -v),
+                _ => (-v, u),
+            };
+            if cermin {
+                x = -x;
+            }
+            out.push(titik_di_dalam(&poly, s.cx + x * r, s.cy + y * r));
+        }
+    }
+    out
+}
+
+/// Berapa derajat (kelipatan 90, berlawanan jarum jam) panel `ini` diputar dibanding panel `acuan`.
+fn putaran_relatif(ini: &Shape, acuan: &Shape) -> f64 {
+    if std::ptr::eq(ini, acuan) {
+        return 0.0;
+    }
+    let t = topeng(ini, 0, false);
+    let mut terbaik = (f64::MIN, 0);
+    for cermin in [false, true] {
+        for k in 0..4 {
+            let r = topeng(acuan, k, cermin);
+            let (mut irisan, mut gabung) = (0usize, 0usize);
+            for (a, b) in t.iter().zip(&r) {
+                irisan += (*a && *b) as usize;
+                gabung += (*a || *b) as usize;
+            }
+            // utamakan cocok tanpa cermin bila sama baiknya
+            let skor = irisan as f64 / gabung.max(1) as f64 - if cermin { 0.02 } else { 0.0 };
+            if skor > terbaik.0 {
+                terbaik = (skor, k);
+            }
+        }
+    }
+    terbaik.1 as f64 * 90.0
+}
+
+/// Config otomatis untuk set pola yang tidak punya config sendiri: semua panel bernama, tanpa putaran bawaan.
+pub fn config_otomatis(pola: &Pola, dasar: &Value) -> SizeCfg {
+    let mut cfg = resolve_size_config(&serde_json::json!({}), "");
+    for k in ["uniform_width_cm", "uniform_height_cm", "shift_front_cm"] {
+        if let Some(v) = dasar.get(k).and_then(|x| x.as_f64()) {
+            match k {
+                "uniform_width_cm" => cfg.uniform_w = v,
+                "uniform_height_cm" => cfg.uniform_h = v,
+                _ => cfg.shift_front_cm = v,
+            }
+        }
+    }
+    let mut nama: Vec<String> = Vec::new();
+    fn kumpul(lst: &[Shape], nama: &mut Vec<String>) {
+        for s in lst {
+            let n = s.name.trim();
+            if s.typ != 6 && n.starts_with('<') && n.ends_with('>') && !clean(n).contains("kode") {
+                if !nama.iter().any(|x| clean(x) == clean(n)) {
+                    nama.push(n.to_uppercase());
+                }
+            } else {
+                kumpul(&s.children, nama);
+            }
+        }
+    }
+    kumpul(&pola.shapes, &mut nama);
+    // depan kanan & kiri diatur terpisah: di pola hemat letaknya berjauhan
+    let mut pieces = Vec::new();
+    let urut = ["<BELAKANG>", "<DEPAN_KANAN>", "<DEPAN_KIRI>", "<LENGAN_KANAN>", "<LENGAN_KIRI>", "<PELAPIS>", "<KERAH>"];
+    nama.sort_by_key(|n| urut.iter().position(|u| clean(u) == clean(n)).unwrap_or(99));
+    for n in nama {
+        let pc = PieceCfg::default();
+        pieces.push((n, pc));
+    }
+    cfg.pieces = pieces;
+    cfg
+}
+
+/// Config untuk satu set + ukuran, dan ukuran acuan bila set ini memakai mode otomatis.
+/// - set punya `config.json` sendiri di foldernya -> pakai itu (atau mode otomatis bila berisi "otomatis": true);
+/// - set milik toko -> pakai config toko;
+/// - set lain -> mode otomatis: arah panel dicocokkan ke ukuran acuan (L).
+pub fn siapkan_set(data: &Path, set: &str, set_toko: &str, config_toko: &Value, pola: &Pola, size: &str) -> Result<(SizeCfg, Option<String>)> {
+    let folder = data.join("pola").join(set);
+    let sendiri = folder.join("config.json");
+    if sendiri.exists() {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&sendiri)?)?;
+        // {"otomatis": true} = arah panel dicocokkan ke ukuran acuan, angka lain dari config ini/toko
+        if v.get("otomatis").and_then(|x| x.as_bool()).unwrap_or(false) {
+            let mut dasar = config_toko.clone();
+            if let (Some(d), Some(o)) = (dasar.as_object_mut(), v.as_object()) {
+                for (k, x) in o {
+                    d.insert(k.clone(), x.clone());
+                }
+            }
+            return Ok((config_otomatis(pola, &dasar), ukuran_acuan(&folder)));
+        }
+        return Ok((resolve_size_config(&v, size), None));
+    }
+    if set == set_toko {
+        return Ok((resolve_size_config(config_toko, size), None));
+    }
+    Ok((config_otomatis(pola, config_toko), ukuran_acuan(&folder)))
+}
+
+/// Ukuran acuan sebuah set pola: L kalau ada, selain itu ukuran pertama.
+pub fn ukuran_acuan(folder_pola: &Path) -> Option<String> {
+    let u = ukuran_tersedia(folder_pola);
+    if u.iter().any(|x| x == "L") { Some("L".into()) } else { u.first().cloned() }
+}
+
+pub fn susun(m: &Masukan) -> Result<Susunan> {
+    let shapes = &m.pola.shapes;
+    let sc = m.cfg;
+    let (w, h) = (m.src_w as f64, m.src_h as f64);
+    let scale = (sc.uniform_w / w).max(sc.uniform_h / h);
+    let (art_w, art_h) = (w * scale, h * scale);
+    let mut catatan = vec![format!(
+        "Gambar {}x{} px -> {:.1} x {:.1} cm (~{:.0} DPI efektif)",
+        m.src_w,
+        m.src_h,
+        art_w,
+        art_h,
+        w / art_w * 2.54
+    )];
+
+    let keys: Vec<String> = sc.pieces.iter().map(|p| p.0.clone()).collect();
+    let belakang = find_containers(shapes, "<BELAKANG>").into_iter().next();
+    // (leaf, nama panel, matriks seni 2x2 [a b; c d], pusat, skala tambahan)
+    struct Job<'a> {
+        leaf: &'a Shape,
+        nama: String,
+        m: [f64; 4],
+        center: [f64; 2],
+        k: f64,
+        rel: f64,
+    }
+    let mut jobs: Vec<Job> = Vec::new();
+    let mut moves: Vec<(*const Shape, f64, f64)> = Vec::new();
+
+    for (name, pc) in &sc.pieces {
+        if name == "<KERAH>" && keys.iter().any(|k| k == "<KERAH_1>" || k == "<KERAH_2>") {
+            continue;
+        }
+        let conts = ambil_panel(shapes, name);
+        let acuan_conts = m.acuan.map(|p| ambil_panel(&p.shapes, name)).unwrap_or_default();
+        if conts.is_empty() {
+            if name != "<BELAKANG_ATAS>" {
+                catatan.push(format!("Peringatan: pola {name} tidak ditemukan."));
+            }
+            continue;
+        }
+        let at = m.atur.get(name).copied().unwrap_or_default();
+        let (lsx, lsy) = (pc.shift_x, pc.shift_y);
+        for cont in &conts {
+            // putaran panel ini terhadap panel yang sama di ukuran acuan
+            let rel = acuan_conts.first().map(|r| putaran_relatif(daun_kunci(cont), daun_kunci(r))).unwrap_or(0.0);
+            let angle = pc.rotation.unwrap_or(sc.rotation_default) + at.putar + rel;
+            let rad = angle.to_radians();
+            let (cs, sn) = (rad.cos(), rad.sin());
+            let fh = if pc.mirror_horizontal ^ at.balik_h { -1.0 } else { 1.0 };
+            let fv = if pc.mirror_vertical ^ at.balik_v { -1.0 } else { 1.0 };
+            // M = F @ R
+            let mm = [fh * cs, -fh * sn, fv * sn, fv * cs];
+            let (rc, rs) = (rel.to_radians().cos(), rel.to_radians().sin());
+            let yoke = name == "<BELAKANG_ATAS>" && belakang.is_some();
+            let align = [cont.cx, if yoke { belakang.as_ref().unwrap().cy } else { cont.cy }];
+            let shift = if name == "<BELAKANG_ATAS>" { [lsx, lsy] } else { [cs * lsx - sn * lsy, sn * lsx + cs * lsy] };
+            let mut center = align;
+            if yoke && angle != 0.0 {
+                let (ax, ay) = (align[0] - cont.cx, align[1] - cont.cy);
+                center = [cont.cx + cs * ax - sn * ay, cont.cy + sn * ax + cs * ay];
+            }
+            if shift[0] != 0.0 || shift[1] != 0.0 {
+                center = [align[0] + shift[0], align[1] + shift[1]];
+            }
+            // geseran dari layar ada di arah ukuran acuan: putar ikut panelnya
+            center[0] += rc * at.dx - rs * at.dy;
+            center[1] += rs * at.dx + rc * at.dy;
+            for leaf in &cont.leaves {
+                jobs.push(Job { leaf, nama: name.clone(), m: mm, center, k: at.skala.max(0.05), rel });
+            }
+            if pc.is_front_group {
+                let kan = cont.leaves.iter().find(|l| clean(&l.name) == "<depankanan>");
+                let kir = cont.leaves.iter().find(|l| clean(&l.name) == "<depankiri>");
+                if let (Some(kan), Some(kir)) = (kan, kir) {
+                    let tgt = sc.shift_front_target.to_uppercase();
+                    let (mv, lain) = if tgt.contains("KIRI") {
+                        (*kir, *kan)
+                    } else if tgt.contains("KANAN") {
+                        (*kan, *kir)
+                    } else if kan.cy > kir.cy {
+                        (*kir, *kan)
+                    } else {
+                        (*kan, *kir)
+                    };
+                    // arah menjauhi panel satunya, di sumbu yang dominan (aman untuk pola diputar 90°)
+                    let (dx, dy) = (mv.cx - lain.cx, mv.cy - lain.cy);
+                    let s = sc.shift_front_cm;
+                    let geser = if dx.abs() >= dy.abs() {
+                        (if dx >= 0.0 { s } else { -s }, 0.0)
+                    } else {
+                        (0.0, if dy >= 0.0 { s } else { -s })
+                    };
+                    moves.push((mv as *const Shape, geser.0, geser.1));
+                }
+            }
+        }
+    }
+    let moved = |leaf: &Shape| -> (f64, f64) {
+        moves.iter().find(|(p, _, _)| std::ptr::eq(*p, leaf)).map(|(_, x, y)| (*x, *y)).unwrap_or((0.0, 0.0))
+    };
+
+    // objek statis: kotak label putih, bingkai, teks <kode>
+    let (mut labels, mut frames, mut texts) = (Vec::new(), Vec::new(), Vec::new());
+    for s in shapes {
+        if s.typ == 6 && clean(if s.name.is_empty() { &s.text } else { &s.name }).contains("kode") {
+            texts.push(s);
+        } else if s.typ == 1 && s.fill_type == 1 && !s.segs.is_empty() {
+            labels.push(s);
+        } else if s.typ == 1 && !s.segs.is_empty() && s.outline_type != 0 && s.name.is_empty() {
+            frames.push(s);
+        }
+    }
+
+    // kanvas = kotak pembatas semua pola (+ tebal garis)
+    let hw_of = |s: &Shape| if s.outline_type != 0 { s.outline_w / 2.0 } else { 0.0 };
+    let mut ext: Vec<(f64, f64, f64, f64)> = Vec::new();
+    for j in &jobs {
+        let (dx, dy) = moved(j.leaf);
+        let hw = hw_of(j.leaf);
+        let l = j.leaf;
+        ext.push((l.cx - l.w / 2.0 + dx - hw, l.cy - l.h / 2.0 + dy - hw, l.cx + l.w / 2.0 + dx + hw, l.cy + l.h / 2.0 + dy + hw));
+    }
+    for s in labels.iter().chain(frames.iter()) {
+        let hw = hw_of(s);
+        ext.push((s.cx - s.w / 2.0 - hw, s.cy - s.h / 2.0 - hw, s.cx + s.w / 2.0 + hw, s.cy + s.h / 2.0 + hw));
+    }
+    if ext.is_empty() {
+        bail!("Tidak ada pola yang cocok dengan config. Cek nama pola di template.");
+    }
+    let left = ext.iter().map(|e| e.0).fold(f64::MAX, f64::min);
+    let bottom = ext.iter().map(|e| e.1).fold(f64::MAX, f64::min);
+    let right = ext.iter().map(|e| e.2).fold(f64::MIN, f64::max);
+    let top = ext.iter().map(|e| e.3).fold(f64::MIN, f64::max);
+    let ppc = m.dpi / 2.54;
+    let cw = ((right - left) * ppc).ceil() as usize;
+    let ch = ((top - bottom) * ppc).ceil() as usize;
+    catatan.push(format!("Kanvas {:.1} x {:.1} cm = {cw} x {ch} px @ {} DPI", right - left, top - bottom, m.dpi));
+    let to_px = |x: f64, y: f64, dx: f64, dy: f64| ((x + dx - left) * ppc, (top - y - dy) * ppc);
+
+    // peta sumber -> kanvas: P2D · L2P · S2L   (koordinat kontinu, pusat piksel di i+0.5)
+    let p2d = Affine { a: ppc, b: 0.0, c: -left * ppc, d: 0.0, e: -ppc, f: top * ppc };
+    let mut tempel = Vec::new();
+    for j in &jobs {
+        let (dx, dy) = moved(j.leaf);
+        let (aw, ah) = (art_w * j.k, art_h * j.k);
+        let s2l = Affine { a: aw / w, b: 0.0, c: -aw / 2.0, d: 0.0, e: -ah / h, f: ah / 2.0 };
+        let l2p = Affine { a: j.m[0], b: j.m[1], c: j.center[0] + dx, d: j.m[2], e: j.m[3], f: j.center[1] + dy };
+        let fwd = p2d.mul(&l2p).mul(&s2l);
+        let poly: Vec<Vec<(f64, f64)>> = flatten(&j.leaf.segs, 24)
+            .into_iter()
+            .map(|sub| sub.iter().map(|p| to_px(p[0], p[1], dx, dy)).collect())
+            .collect();
+        let ys = poly.iter().flatten().map(|p| p.1);
+        let y0 = ys.clone().fold(f64::MAX, f64::min).floor() as i64 - 1;
+        let y1 = ys.fold(f64::MIN, f64::max).ceil() as i64 + 1;
+        let pc = to_px(j.leaf.cx, j.leaf.cy, dx, dy);
+        // peringatan celah putih: sudut pola yang jatuh di luar gambar
+        if m.atur.get(&j.nama).is_none() {
+            let inv = fwd.inv();
+            let luar = poly.iter().flatten().any(|p| {
+                let (u, v) = inv.apply(p.0, p.1);
+                u < -1.0 || v < -1.0 || u > w + 1.0 || v > h + 1.0
+            });
+            if luar && !catatan.iter().any(|c| c.contains(&j.nama)) {
+                catatan.push(format!("Celah: gambar tidak menutup penuh {}.", j.nama));
+            }
+        }
+        tempel.push(Tempel { nama: j.nama.clone(), poly, inv: fwd.inv(), y0, y1, pusat: pc, putar_acuan: j.rel });
+    }
+
+    let mut label = Vec::new();
+    for s in &labels {
+        let (xa, ya) = to_px(s.cx - s.w / 2.0, s.cy + s.h / 2.0, 0.0, 0.0);
+        let (xb, yb) = to_px(s.cx + s.w / 2.0, s.cy - s.h / 2.0, 0.0, 0.0);
+        label.push((xa.round() as i64, ya.round() as i64, xb.round() as i64, yb.round() as i64));
+    }
+
+    let mut garis = Vec::new();
+    let mut tambah_garis = |s: &Shape, dx: f64, dy: f64| {
+        if s.outline_type == 0 || s.outline_w <= 0.0 {
+            return;
+        }
+        for sub in flatten(&s.segs, 48) {
+            let pts: Vec<(f64, f64)> = sub.iter().map(|p| to_px(p[0], p[1], dx, dy)).collect();
+            let tutup = pts.len() > 2 && {
+                let (a, b) = (pts[0], pts[pts.len() - 1]);
+                (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.05
+            };
+            garis.push(Garis { pts, tutup, hw: s.outline_w * ppc / 2.0 });
+        }
+    };
+    for j in &jobs {
+        let (dx, dy) = moved(j.leaf);
+        tambah_garis(j.leaf, dx, dy);
+    }
+    for s in labels.iter().chain(frames.iter()) {
+        tambah_garis(s, 0.0, 0.0);
+    }
+
+    let mut teks = Vec::new();
+    for t in &texts {
+        if let Some(tk) = render_kode(t, m.kode, ppc, &to_px) {
+            teks.push(tk);
+        }
+    }
+
+    Ok(Susunan {
+        cw,
+        ch,
+        ppc,
+        tempel,
+        label,
+        garis,
+        teks,
+        src_w: m.src_w,
+        src_h: m.src_h,
+        catatan,
+        left,
+        top,
+    })
+}
+
+fn render_kode(t: &Shape, text: &str, ppc: f64, to_px: &dyn Fn(f64, f64, f64, f64) -> (f64, f64)) -> Option<TeksKode> {
+    use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
+    let size_px = ((if t.font_size_pt > 0.0 { t.font_size_pt } else { 28.0 }) / 72.0 * 2.54 * ppc).round().max(4.0);
+    let fonts = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()) + r"\Fonts\";
+    let file = match t.font.to_lowercase().as_str() {
+        "arial black" => "ariblk.ttf",
+        "arial" if !t.bold => "arial.ttf",
+        _ => "arialbd.ttf",
+    };
+    let data = std::fs::read(fonts.clone() + file).or_else(|_| std::fs::read(fonts + "arial.ttf")).ok()?;
+    let font = FontVec::try_from_vec(data).ok()?;
+    let sf = font.as_scaled(PxScale::from(size_px as f32));
+    // tata huruf mendatar
+    let mut x = 0.0f32;
+    let mut glyphs = Vec::new();
+    let mut prev = None;
+    for c in text.chars() {
+        let id = sf.glyph_id(c);
+        if let Some(p) = prev {
+            x += sf.kern(p, id);
+        }
+        glyphs.push(id.with_scale_and_position(sf.scale(), ab_glyph::point(x, sf.ascent())));
+        x += sf.h_advance(id);
+        prev = Some(id);
+    }
+    let gw = x.ceil() as usize + 4;
+    let gh = (sf.ascent() - sf.descent()).ceil() as usize + 4;
+    let mut flat = vec![0f32; gw * gh];
+    for g in glyphs {
+        if let Some(o) = font.outline_glyph(g) {
+            let b = o.px_bounds();
+            o.draw(|px, py, cov| {
+                let xx = b.min.x as i64 + px as i64 + 2;
+                let yy = b.min.y as i64 + py as i64 + 2;
+                if xx >= 0 && yy >= 0 && (xx as usize) < gw && (yy as usize) < gh {
+                    let i = yy as usize * gw + xx as usize;
+                    flat[i] = (flat[i] + cov).min(1.0);
+                }
+            });
+        }
+    }
+    // putar (berlawanan jarum jam, seperti Corel) dengan sampling terbalik
+    let rot = t.rotation.rem_euclid(360.0);
+    let rad = rot.to_radians();
+    let (cs, sn) = (rad.cos(), rad.sin());
+    let (fw, fh) = (gw as f64, gh as f64);
+    let corners = [(-fw / 2.0, -fh / 2.0), (fw / 2.0, -fh / 2.0), (fw / 2.0, fh / 2.0), (-fw / 2.0, fh / 2.0)];
+    // di koordinat layar (y ke bawah) putar CCW visual: x' = x cos + y sin, y' = -x sin + y cos
+    let rc: Vec<(f64, f64)> = corners.iter().map(|(x, y)| (x * cs + y * sn, -x * sn + y * cs)).collect();
+    let minx = rc.iter().map(|p| p.0).fold(f64::MAX, f64::min);
+    let maxx = rc.iter().map(|p| p.0).fold(f64::MIN, f64::max);
+    let miny = rc.iter().map(|p| p.1).fold(f64::MAX, f64::min);
+    let maxy = rc.iter().map(|p| p.1).fold(f64::MIN, f64::max);
+    let (rw, rh) = ((maxx - minx).ceil() as usize + 1, (maxy - miny).ceil() as usize + 1);
+    let mut alpha = vec![0u8; rw * rh];
+    let (mut bx0, mut by0, mut bx1, mut by1) = (rw, rh, 0usize, 0usize);
+    for yy in 0..rh {
+        for xx in 0..rw {
+            let (px, py) = (xx as f64 + minx + 0.5, yy as f64 + miny + 0.5);
+            // invers putaran
+            let (sx, sy) = (px * cs - py * sn + fw / 2.0, px * sn + py * cs + fh / 2.0);
+            let (ix, iy) = (sx.floor() as i64, sy.floor() as i64);
+            if ix >= 0 && iy >= 0 && (ix as usize) < gw && (iy as usize) < gh {
+                let v = flat[iy as usize * gw + ix as usize];
+                if v > 0.0 {
+                    alpha[yy * rw + xx] = (v * 255.0).round() as u8;
+                    bx0 = bx0.min(xx);
+                    by0 = by0.min(yy);
+                    bx1 = bx1.max(xx + 1);
+                    by1 = by1.max(yy + 1);
+                }
+            }
+        }
+    }
+    if bx1 <= bx0 || by1 <= by0 {
+        return None;
+    }
+    let (nw, nh) = (bx1 - bx0, by1 - by0);
+    let mut crop = vec![0u8; nw * nh];
+    for yy in 0..nh {
+        crop[yy * nw..(yy + 1) * nw].copy_from_slice(&alpha[(yy + by0) * rw + bx0..(yy + by0) * rw + bx1]);
+    }
+    let c = to_px(t.cx, t.cy, 0.0, 0.0);
+    let (half_w, half_h) = (t.w / 2.0 * ppc, t.h / 2.0 * ppc);
+    let (nwf, nhf) = (nw as f64, nh as f64);
+    let (mut x0, mut y0) = (c.0 - nwf / 2.0, c.1 - nhf / 2.0);
+    if t.alignment != 3 {
+        let kanan = t.alignment == 2;
+        if (45.0..135.0).contains(&rot) {
+            y0 = if kanan { c.1 - half_h } else { c.1 + half_h - nhf };
+        } else if (225.0..315.0).contains(&rot) {
+            y0 = if kanan { c.1 + half_h - nhf } else { c.1 - half_h };
+        } else if (135.0..225.0).contains(&rot) {
+            x0 = if kanan { c.0 - half_w } else { c.0 + half_w - nwf };
+        } else {
+            x0 = if kanan { c.0 + half_w - nwf } else { c.0 - half_w };
+        }
+    }
+    Some(TeksKode { x0: x0.round() as i64, y0: y0.round() as i64, w: nw, h: nh, alpha: crop })
+}
+
+// ============================================================== render per strip
+
+/// Gambar sumber, 4 kanal per piksel (CMYK untuk cetak, RGBA untuk pratinjau).
+pub struct Sumber {
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<u8>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Tinta {
+    pub kertas: [u8; 4],
+    pub garis: [u8; 4],
+    pub teks: [u8; 4],
+}
+
+pub const TINTA_CMYK: Tinta = Tinta { kertas: [0, 0, 0, 0], garis: [0, 0, 0, 255], teks: [255, 255, 255, 255] };
+pub const TINTA_RGB: Tinta = Tinta { kertas: [255, 255, 255, 255], garis: [0, 0, 0, 255], teks: [0, 0, 0, 255] };
+
+fn cerminkan(i: i64, n: i64) -> i64 {
+    if n == 1 {
+        return 0;
+    }
+    let p = 2 * (n - 1);
+    let m = i.rem_euclid(p);
+    if m < n { m } else { p - m }
+}
+
+#[inline]
+fn cubic_w(t: f64) -> [f64; 4] {
+    // Catmull-Rom (a = -0.5)
+    let t2 = t * t;
+    let t3 = t2 * t;
+    [
+        -0.5 * t3 + t2 - 0.5 * t,
+        1.5 * t3 - 2.5 * t2 + 1.0,
+        -1.5 * t3 + 2.0 * t2 + 0.5 * t,
+        0.5 * t3 - 0.5 * t2,
+    ]
+}
+
+fn sample(src: &Sumber, u: f64, v: f64, tepi: IsiTepi, kertas: [u8; 4], kubik: bool) -> [u8; 4] {
+    let (w, h) = (src.w as i64, src.h as i64);
+    let x = u - 0.5;
+    let y = v - 0.5;
+    if tepi == IsiTepi::Kosong && (x < -0.5 || y < -0.5 || x > w as f64 - 0.5 || y > h as f64 - 0.5) {
+        return kertas;
+    }
+    let fetch = |ix: i64, iy: i64| -> &[u8] {
+        let (ix, iy) = if tepi == IsiTepi::Ulang { (ix.rem_euclid(w), iy.rem_euclid(h)) } else { (cerminkan(ix, w), cerminkan(iy, h)) };
+        let o = (iy as usize * src.w + ix as usize) * 4;
+        &src.px[o..o + 4]
+    };
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let (ix, iy) = (x0 as i64, y0 as i64);
+    let mut acc = [0f64; 4];
+    if kubik {
+        let wx = cubic_w(fx);
+        let wy = cubic_w(fy);
+        for (j, wyj) in wy.iter().enumerate() {
+            for (i, wxi) in wx.iter().enumerate() {
+                let p = fetch(ix - 1 + i as i64, iy - 1 + j as i64);
+                let k = wxi * wyj;
+                for c in 0..4 {
+                    acc[c] += p[c] as f64 * k;
+                }
+            }
+        }
+    } else {
+        let ws = [((1.0 - fx) * (1.0 - fy), 0, 0), (fx * (1.0 - fy), 1, 0), ((1.0 - fx) * fy, 0, 1), (fx * fy, 1, 1)];
+        for (k, dx, dy) in ws {
+            let p = fetch(ix + dx, iy + dy);
+            for c in 0..4 {
+                acc[c] += p[c] as f64 * k;
+            }
+        }
+    }
+    [
+        acc[0].round().clamp(0.0, 255.0) as u8,
+        acc[1].round().clamp(0.0, 255.0) as u8,
+        acc[2].round().clamp(0.0, 255.0) as u8,
+        acc[3].round().clamp(0.0, 255.0) as u8,
+    ]
+}
+
+/// Rentang x (piksel) yang terisi poligon pada baris y (aturan genap-ganjil).
+fn spans(poly: &[Vec<(f64, f64)>], yc: f64, xs: &mut Vec<f64>) {
+    xs.clear();
+    for sub in poly {
+        let n = sub.len();
+        if n < 2 {
+            continue;
+        }
+        for i in 0..n {
+            let (a, b) = (sub[i], sub[(i + 1) % n]);
+            if (a.1 <= yc && b.1 > yc) || (b.1 <= yc && a.1 > yc) {
+                xs.push(a.0 + (yc - a.1) / (b.1 - a.1) * (b.0 - a.0));
+            }
+        }
+    }
+    xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+}
+
+pub struct Pelukis<'a> {
+    pub sus: &'a Susunan,
+    pub src: &'a Sumber,
+    pub tinta: Tinta,
+    pub tepi: IsiTepi,
+    pub kubik: bool,
+}
+
+impl Pelukis<'_> {
+    /// Lukis baris [y0, y1) ke `buf` (lebar cw, 4 kanal).
+    pub fn lukis(&self, y0: usize, y1: usize, buf: &mut [u8]) {
+        let s = self.sus;
+        let cw = s.cw;
+        for px in buf.chunks_exact_mut(4) {
+            px.copy_from_slice(&self.tinta.kertas);
+        }
+        // 1) gambar per panel (dibagi ke beberapa thread per baris)
+        let n_thr = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
+        let rows = y1 - y0;
+        let per = rows.div_ceil(n_thr).max(1);
+        std::thread::scope(|sc| {
+            for (ti, chunk) in buf.chunks_mut(per * cw * 4).enumerate() {
+                let ry0 = y0 + ti * per;
+                sc.spawn(move || {
+                    let mut xs = Vec::new();
+                    let nrow = chunk.len() / (cw * 4);
+                    for r in 0..nrow {
+                        let y = ry0 + r;
+                        let yc = y as f64 + 0.5;
+                        let row = &mut chunk[r * cw * 4..(r + 1) * cw * 4];
+                        for t in &s.tempel {
+                            if (y as i64) < t.y0 || (y as i64) > t.y1 {
+                                continue;
+                            }
+                            spans(&t.poly, yc, &mut xs);
+                            for pair in xs.chunks_exact(2) {
+                                let xa = (pair[0] - 0.5).ceil().max(0.0) as usize;
+                                let xb = ((pair[1] - 0.5).ceil().max(0.0) as usize).min(cw);
+                                for x in xa..xb {
+                                    let (u, v) = t.inv.apply(x as f64 + 0.5, yc);
+                                    let p = sample(self.src, u, v, self.tepi, self.tinta.kertas, self.kubik);
+                                    row[x * 4..x * 4 + 4].copy_from_slice(&p);
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        // 2) kotak label putih
+        for &(xa, ya, xb, yb) in &s.label {
+            let (ya, yb) = (ya.max(y0 as i64), yb.min(y1 as i64));
+            let (xa, xb) = (xa.max(0) as usize, (xb.max(0) as usize).min(cw));
+            for y in ya..yb {
+                let o = (y as usize - y0) * cw * 4;
+                for x in xa..xb {
+                    buf[o + x * 4..o + x * 4 + 4].copy_from_slice(&self.tinta.kertas);
+                }
+            }
+        }
+        // 3) garis potong (anti-alias, jarak ke segmen)
+        let mut ink = vec![0f32; rows * cw];
+        for g in &s.garis {
+            let n = g.pts.len();
+            let segs = if g.tutup { n } else { n.saturating_sub(1) };
+            let r = g.hw + 1.0;
+            for i in 0..segs {
+                let (a, b) = (g.pts[i], g.pts[(i + 1) % n]);
+                let sy0 = (a.1.min(b.1) - r).floor().max(y0 as f64) as i64;
+                let sy1 = (a.1.max(b.1) + r).ceil().min(y1 as f64) as i64;
+                if sy1 <= sy0 {
+                    continue;
+                }
+                let sx0 = (a.0.min(b.0) - r).floor().max(0.0) as i64;
+                let sx1 = (a.0.max(b.0) + r).ceil().min(cw as f64) as i64;
+                let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+                let ll = vx * vx + vy * vy;
+                for y in sy0..sy1 {
+                    let py = y as f64 + 0.5;
+                    for x in sx0..sx1 {
+                        let px = x as f64 + 0.5;
+                        let t = if ll > 0.0 { (((px - a.0) * vx + (py - a.1) * vy) / ll).clamp(0.0, 1.0) } else { 0.0 };
+                        let (qx, qy) = (a.0 + t * vx - px, a.1 + t * vy - py);
+                        let d = (qx * qx + qy * qy).sqrt();
+                        let cov = (g.hw + 0.5 - d).clamp(0.0, 1.0) as f32;
+                        if cov > 0.0 {
+                            let i = (y as usize - y0) * cw + x as usize;
+                            if cov > ink[i] {
+                                ink[i] = cov;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let gc = self.tinta.garis;
+        for (i, &a) in ink.iter().enumerate() {
+            if a > 0.0 {
+                let p = &mut buf[i * 4..i * 4 + 4];
+                for c in 0..4 {
+                    p[c] = (p[c] as f32 * (1.0 - a) + gc[c] as f32 * a).round() as u8;
+                }
+            }
+        }
+        // 4) teks <kode>
+        let tc = self.tinta.teks;
+        for t in &s.teks {
+            for ty in 0..t.h {
+                let y = t.y0 + ty as i64;
+                if y < y0 as i64 || y >= y1 as i64 {
+                    continue;
+                }
+                for tx in 0..t.w {
+                    let x = t.x0 + tx as i64;
+                    if x < 0 || x >= cw as i64 {
+                        continue;
+                    }
+                    let a = t.alpha[ty * t.w + tx] as f32 / 255.0;
+                    if a > 0.0 {
+                        let o = ((y as usize - y0) * cw + x as usize) * 4;
+                        for c in 0..4 {
+                            buf[o + c] = (buf[o + c] as f32 * (1.0 - a) + tc[c] as f32 * a).round() as u8;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================== simpan JPG CMYK (streaming)
+
+struct StripCmyk<'a> {
+    p: &'a Pelukis<'a>,
+    tinggi: usize,
+    cache: RefCell<(usize, usize, Vec<u8>)>,
+    progres: &'a dyn Fn(f32),
+}
+
+impl jpeg_encoder::ImageBuffer for StripCmyk<'_> {
+    fn get_jpeg_color_type(&self) -> jpeg_encoder::JpegColorType {
+        jpeg_encoder::JpegColorType::Cmyk
+    }
+    fn width(&self) -> u16 {
+        self.p.sus.cw as u16
+    }
+    fn height(&self) -> u16 {
+        self.p.sus.ch as u16
+    }
+    fn fill_buffers(&self, y: u16, buffers: &mut [Vec<u8>; 4]) {
+        let y = y as usize;
+        let cw = self.p.sus.cw;
+        let mut c = self.cache.borrow_mut();
+        if y < c.0 || y >= c.1 {
+            let y0 = y;
+            let y1 = (y + self.tinggi).min(self.p.sus.ch);
+            c.2.resize((y1 - y0) * cw * 4, 0);
+            self.p.lukis(y0, y1, &mut c.2);
+            c.0 = y0;
+            c.1 = y1;
+            (self.progres)(y1 as f32 / self.p.sus.ch as f32);
+        }
+        let o = (y - c.0) * cw * 4;
+        for px in c.2[o..o + cw * 4].chunks_exact(4) {
+            buffers[0].push(255 - px[0]);
+            buffers[1].push(255 - px[1]);
+            buffers[2].push(255 - px[2]);
+            buffers[3].push(255 - px[3]);
+        }
+    }
+}
+
+pub fn simpan_jpg_cmyk(p: &Pelukis, dpi: u16, icc: &[u8], out: &Path, progres: &dyn Fn(f32)) -> Result<()> {
+    if p.sus.cw > 65535 || p.sus.ch > 65535 {
+        bail!("Kanvas terlalu besar untuk JPG ({} x {} px).", p.sus.cw, p.sus.ch);
+    }
+    if let Some(d) = out.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = out.with_extension("jpg.tmp");
+    {
+        let f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        let mut enc = jpeg_encoder::Encoder::new(f, 100);
+        enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi));
+        enc.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1);
+        enc.add_icc_profile(icc).map_err(|e| anyhow!("ICC: {e}"))?;
+        let img = StripCmyk { p, tinggi: 256, cache: RefCell::new((0, 0, Vec::new())), progres };
+        enc.encode_image(img).map_err(|e| anyhow!("Gagal menulis JPG: {e}"))?;
+    }
+    std::fs::rename(&tmp, out)?;
+    Ok(())
+}
+
+/// Render utuh (untuk pratinjau resolusi rendah). Hasil RGBA.
+pub fn render_utuh(p: &Pelukis) -> Vec<u8> {
+    let mut buf = vec![0u8; p.sus.cw * p.sus.ch * 4];
+    p.lukis(0, p.sus.ch, &mut buf);
+    buf
+}
+
+// ============================================================== muat gambar
+
+pub struct Mentahan {
+    pub nama: String,
+    pub rgb: Vec<u8>,
+    pub w: usize,
+    pub h: usize,
+}
+
+pub fn muat_mentahan(jalur: &Path) -> Result<Mentahan> {
+    let img = image::ImageReader::open(jalur)?.with_guessed_format()?.decode().with_context(|| {
+        format!("Gambar tidak bisa dibuka: {}", jalur.display())
+    })?;
+    let rgb = img.to_rgb8();
+    let (w, h) = (rgb.width() as usize, rgb.height() as usize);
+    Ok(Mentahan {
+        nama: jalur.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+        rgb: rgb.into_raw(),
+        w,
+        h,
+    })
+}
+
+impl Mentahan {
+    pub fn sumber_rgba(&self, maks: usize) -> Sumber {
+        // perkecil dulu untuk pratinjau supaya cepat
+        let f = (maks as f64 / self.w.max(self.h) as f64).min(1.0);
+        let (w, h) = (((self.w as f64) * f).round().max(1.0) as usize, ((self.h as f64) * f).round().max(1.0) as usize);
+        let img = image::RgbImage::from_raw(self.w as u32, self.h as u32, self.rgb.clone()).unwrap();
+        let img = if f < 1.0 {
+            image::imageops::resize(&img, w as u32, h as u32, image::imageops::FilterType::Triangle)
+        } else {
+            img
+        };
+        let mut px = Vec::with_capacity(w * h * 4);
+        for p in img.pixels() {
+            px.extend_from_slice(&[p[0], p[1], p[2], 255]);
+        }
+        Sumber { w, h, px }
+    }
+
+    pub fn sumber_cmyk(&self, warna: &Warna) -> Result<Sumber> {
+        Ok(Sumber { w: self.w, h: self.h, px: warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)? })
+    }
+}
+
+/// Ukuran yang tersedia di satu set pola, urut S..4XL.
+pub fn ukuran_tersedia(folder_pola: &Path) -> Vec<String> {
+    const URUT: [&str; 8] = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL"];
+    let mut v: Vec<String> = std::fs::read_dir(folder_pola)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let p = e.path();
+            if p.extension()?.to_str()? == "json" { Some(p.file_stem()?.to_string_lossy().to_uppercase()) } else { None }
+        })
+        .collect();
+    v.sort_by_key(|s| URUT.iter().position(|u| u == s).unwrap_or(99));
+    v
+}
+
+pub fn jalur_pola(data: &Path, set: &str, size: &str) -> PathBuf {
+    data.join("pola").join(set).join(format!("{size}.json"))
+}

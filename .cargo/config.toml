@@ -1,0 +1,12 @@
+[build]
+# Toolchain GNU di PC ini tidak punya assembler, jadi dlltool bawaan tidak jalan.
+# - dlltool: llvm-dlltool (salinan llvm-ar dari komponen rustup llvm-tools)
+# - linker : rust-lld lewat D:/Rust/tools/lldwrap.exe (pembungkus yang menerjemahkan -Wl,...).
+#            GNU ld + pustaka impor llvm-dlltool menghasilkan exe yang crash saat start.
+# Hasil build di luar folder ber-spasi.
+target-dir = "D:/Rust/target-ivy"
+rustflags = ["-C", "dlltool=D:/Rust/tools/llvm-dlltool.exe", "-C", "link-arg=-Wl,--stack,16777216",
+             "-C", "linker-flavor=ld.lld", "-C", "link-self-contained=yes"]
+
+[target.x86_64-pc-windows-gnu]
+linker = "D:/Rust/tools/lldwrap.exe"

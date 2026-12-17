@@ -1,0 +1,149 @@
+//! Data lokal Ivy: folder data, profil toko, setelan per orang.
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Folder `data`: di samping ivy.exe kalau ada, kalau tidak cari ke atas (mode pengembangan),
+/// terakhir pakai folder proyek.
+pub fn folder_data() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        let mut d = exe.parent().map(Path::to_path_buf);
+        while let Some(dir) = d {
+            let c = dir.join("data");
+            if c.join("pola").is_dir() {
+                return c;
+            }
+            d = dir.parent().map(Path::to_path_buf);
+        }
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data");
+    if dev.is_dir() {
+        return dev;
+    }
+    std::env::current_dir().unwrap_or_default().join("data")
+}
+
+/// Profil satu toko: pola, setelan layout dan gaya mockup bisa berbeda per toko.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Toko {
+    pub nama: String,
+    /// nama folder di data/pola
+    pub set_pola: String,
+    /// file config layout di folder data (format config.json CorelAutomator)
+    pub config: String,
+    /// ukuran yang diproses (kosong = semua yang ada di set pola)
+    #[serde(default)]
+    pub ukuran: Vec<String>,
+    /// tempat hasil layout
+    #[serde(default)]
+    pub folder_hasil: String,
+    /// isi tepi panel saat gambar tidak menutup: "cermin" atau "kosong"
+    #[serde(default = "cermin")]
+    pub isi_tepi: String,
+    /// contoh mockup depan & belakang toko ini (untuk pencocokan mockup, tahap berikutnya)
+    #[serde(default)]
+    pub mockup_depan: String,
+    #[serde(default)]
+    pub mockup_belakang: String,
+    #[serde(default)]
+    pub catatan: String,
+}
+
+fn cermin() -> String {
+    "ulang".into()
+}
+
+/// Set pola bawaan untuk gambar mentahan: kemeja lebar mode hemat.
+pub const SET_BAWAAN: &str = "KEMEJA LEBAR REVISI HEMAT";
+
+impl Toko {
+    pub fn bawaan() -> Toko {
+        Toko {
+            nama: "Umum".into(),
+            set_pola: SET_BAWAAN.into(),
+            config: "layout_config.json".into(),
+            ukuran: vec![],
+            folder_hasil: String::new(),
+            isi_tepi: cermin(),
+            mockup_depan: String::new(),
+            mockup_belakang: String::new(),
+            catatan: String::new(),
+        }
+    }
+
+    pub fn folder_hasil(&self, data: &Path) -> PathBuf {
+        if self.folder_hasil.trim().is_empty() {
+            data.parent().unwrap_or(data).join("hasil").join(&self.nama)
+        } else {
+            PathBuf::from(&self.folder_hasil)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Setelan {
+    pub toko: Vec<Toko>,
+    #[serde(default)]
+    pub toko_aktif: usize,
+    /// nama pemakai di PC ini (pemetaan per orang)
+    #[serde(default)]
+    pub pemakai: String,
+    #[serde(default)]
+    pub folder_po_terakhir: String,
+}
+
+impl Default for Setelan {
+    fn default() -> Self {
+        Setelan { toko: vec![Toko::bawaan()], toko_aktif: 0, pemakai: String::new(), folder_po_terakhir: String::new() }
+    }
+}
+
+impl Setelan {
+    pub fn muat(data: &Path) -> Setelan {
+        std::fs::read_to_string(data.join("setelan.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Setelan>(&t).ok())
+            .filter(|s| !s.toko.is_empty())
+            .unwrap_or_default()
+    }
+
+    pub fn simpan(&self, data: &Path) -> Result<()> {
+        std::fs::create_dir_all(data)?;
+        std::fs::write(data.join("setelan.json"), serde_json::to_string_pretty(self)?)?;
+        Ok(())
+    }
+
+    pub fn toko(&self) -> &Toko {
+        &self.toko[self.toko_aktif.min(self.toko.len() - 1)]
+    }
+}
+
+pub fn set_pola_tersedia(data: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(data.join("pola"))
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+pub fn config_tersedia(data: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(data)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with(".json") && n != "setelan.json")
+        .collect();
+    v.sort();
+    v
+}
+
+pub fn buka_folder(p: &Path) {
+    let _ = std::fs::create_dir_all(p);
+    let _ = std::process::Command::new("explorer").arg(p).spawn();
+}
