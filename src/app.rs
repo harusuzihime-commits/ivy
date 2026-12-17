@@ -817,6 +817,8 @@ struct HalLayout {
     peta: Arc<Mutex<Option<Result<HashMap<String, AturPanel>, String>>>>,
     peta_log: Arc<Mutex<Vec<String>>>,
     peta_jalan: bool,
+    peta_terakhir: Option<String>,
+    peta_galat: Option<String>,
 }
 
 fn baca_config(data: &Path, toko: &Toko) -> anyhow::Result<serde_json::Value> {
@@ -1091,17 +1093,19 @@ impl HalLayout {
         let kanan = egui::Rect::from_min_max(egui::pos2(area.max.x - lebar_kanan, area.min.y), egui::pos2(area.max.x - g, area.max.y - g));
         let kolom_kiri = egui::Rect::from_min_max(area.min, egui::pos2(area.min.x + lebar_kiri - g, area.max.y - g));
         let kiri = egui::Rect::from_min_max(egui::pos2(kolom_kiri.max.x + g + 18.0, area.min.y), egui::pos2(kanan.min.x - 18.0, area.max.y));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(kolom_kiri), |ui| self.kolom_kiri(ui, data, toko, &semua_set, kolom_kiri));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(kanan), |ui| {
-            egui::Frame::new()
-                .fill(tema::PUTIH)
-                .stroke(Stroke::new(tema::TEBAL, tema::HITAM))
-                .shadow(egui::Shadow { offset: [tema::GESER, tema::GESER], blur: 0, spread: 0, color: tema::HITAM })
-                .inner_margin(16)
-                .show(ui, |ui| {
-                    ui.set_min_size(Vec2::new(kanan.width() - 32.0, kanan.height() - 32.0));
-                    egui::ScrollArea::vertical().id_salt("kolom-kanan-layout").auto_shrink([false, false]).show(ui, |ui| self.panel_kanan(ui, data, toko, &ukuran));
-                });
+        ui.scope_builder(egui::UiBuilder::new().id_salt("layout-kiri").max_rect(kolom_kiri), |ui| self.kolom_kiri(ui, data, toko, &semua_set, kolom_kiri));
+        {
+            let p = ui.painter();
+            p.rect_filled(kanan.translate(Vec2::splat(g)), 2.0, tema::HITAM);
+            p.rect(kanan, 2.0, tema::PUTIH, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+        }
+        let dalam_kanan = egui::Rect::from_min_max(kanan.min + Vec2::splat(16.0), kanan.max - Vec2::new(6.0, 10.0));
+        ui.scope_builder(egui::UiBuilder::new().id_salt("layout-kanan").max_rect(dalam_kanan), |ui| {
+            egui::ScrollArea::vertical().id_salt("kolom-kanan-layout").auto_shrink([false, false]).max_height(dalam_kanan.height()).show(ui, |ui| {
+                ui.set_width(dalam_kanan.width() - 14.0);
+                self.panel_kanan(ui, data, toko, &ukuran);
+                ui.add_space(10.0);
+            });
         });
         ui.scope_builder(egui::UiBuilder::new().max_rect(kiri), |ui| {
 
@@ -1402,7 +1406,7 @@ impl HalLayout {
             // ---------- mockup acuan
             ui.horizontal(|ui| {
                 tema::sub(ui, "Mockup acuan");
-                tema::info(ui, "Tidak wajib. Kalau ada, Ivy mencocokkan skala, posisi motif dan cermin belakang dengan foto mockup. Mockup di folder yang sama (nama berisi DEPAN / BELAKANG) terpasang sendiri. Bisa juga diseret ke halaman ini.");
+                tema::info(ui, "Tidak wajib. Begitu dipasang, Ivy langsung mencocokkan skala, posisi motif dan cermin belakang dengan foto mockup. Mockup di folder yang sama (nama berisi DEPAN / BELAKANG) terpasang sendiri. Bisa juga diseret ke halaman ini.");
             });
             let lebar_slot = (ui.available_width() - 10.0) / 2.0;
             let mut ganti: Option<usize> = None;
@@ -1478,12 +1482,17 @@ impl HalLayout {
                     Ok(a) => {
                         self.atur = a;
                         self.kotor = true;
-                        self.peta_log.lock().unwrap().push("Selesai. Geser panel kalau masih perlu dirapikan.".into());
+                        self.peta_galat = None;
                     }
-                    Err(e) => self.peta_log.lock().unwrap().push(format!("Gagal: {e}")),
+                    Err(e) => self.peta_galat = Some(format!("Mockup tidak bisa dipetakan: {e}")),
                 }
             }
-            let bisa = self.mentahan.is_some() && self.acuan.iter().any(|a| a.is_some()) && !self.peta_jalan;
+            // petakan otomatis setiap mentahan / mockup acuan berganti
+            let kunci_peta = self.mentahan.as_ref().map(|m| format!("{}|{:?}|{}", m.nama, self.acuan, self.set));
+            if self.mentahan.is_some() && self.acuan.iter().any(|a| a.is_some()) && !self.peta_jalan && kunci_peta != self.peta_terakhir {
+                self.peta_terakhir = kunci_peta;
+                self.mulai_peta(&ctx, data, toko);
+            }
             if self.peta_jalan {
                 let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::hover());
                 let pp = ui.painter();
@@ -1493,11 +1502,8 @@ impl HalLayout {
                 pp.with_clip_rect(r).rect_filled(egui::Rect::from_min_size(egui::pos2(x, r.min.y), Vec2::new(60.0, r.height())), 0.0, tema::UNGU);
                 pp.text(r.center(), egui::Align2::CENTER_CENTER, "MENCOCOKKAN…", tema::f_tebal(12.0), tema::STABILO);
                 ctx.request_repaint();
-            } else if tema::tombol_warna(ui, bisa, "Petakan dari mockup", tema::STABILO) {
-                self.mulai_peta(&ctx, data, toko);
-            }
-            for baris in self.peta_log.lock().unwrap().iter().rev().take(4).collect::<Vec<_>>().into_iter().rev() {
-                ui.label(RichText::new(baris.trim()).small().color(tema::REDUP));
+            } else if let Some(e) = self.peta_galat.clone() {
+                ui.colored_label(tema::MERAH, e);
             }
             ui.add_space(14.0);
             tema::sub(ui, "Set pola");
