@@ -653,6 +653,43 @@ impl App {
     }
 }
 
+/// Tampilan editorial menyatukan depan kanan & kiri: perubahan salah satu ikut ke pasangannya
+/// (geser ditambahkan selisihnya, skala/putar/cermin/polos disalin).
+fn samakan_depan(atur: &mut HashMap<String, layout::AturPanel>, sebelum: &HashMap<String, layout::AturPanel>) {
+    const PASANG: [(&str, &str); 2] = [("<DEPAN_KANAN>", "<DEPAN_KIRI>"), ("<DEPAN_KIRI>", "<DEPAN_KANAN>")];
+    let kunci: Vec<String> = atur.keys().chain(sebelum.keys()).cloned().collect();
+    for k in kunci {
+        for (a, b) in PASANG {
+            let lama = sebelum.get(&k).and_then(|m| m.get(a)).copied();
+            let baru = atur.get(&k).and_then(|m| m.get(a)).copied();
+            let lama_b = sebelum.get(&k).and_then(|m| m.get(b)).copied();
+            let baru_b = atur.get(&k).and_then(|m| m.get(b)).copied();
+            if lama == baru || lama_b != baru_b {
+                continue; // a tidak berubah, atau b sudah ikut diubah
+            }
+            let m = atur.entry(k.clone()).or_default();
+            match baru {
+                None => {
+                    m.remove(b);
+                }
+                Some(n) => {
+                    let o = lama.unwrap_or_default();
+                    let mut p = lama_b.unwrap_or_default();
+                    p.dx += n.dx - o.dx;
+                    p.dy += n.dy - o.dy;
+                    p.skala = n.skala;
+                    p.putar = n.putar;
+                    p.balik_h = n.balik_h;
+                    p.balik_v = n.balik_v;
+                    p.polos = n.polos;
+                    m.insert(b.to_string(), p);
+                }
+            }
+            break;
+        }
+    }
+}
+
 fn mulus_io(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
@@ -1378,7 +1415,12 @@ impl HalLayout {
         ui.scope_builder(egui::UiBuilder::new().id_salt("layout-kanan").max_rect(dalam_kanan), |ui| {
             egui::ScrollArea::vertical().id_salt("kolom-kanan-layout").auto_shrink([false, false]).max_height(dalam_kanan.height()).show(ui, |ui| {
                 ui.set_width(dalam_kanan.width() - 14.0);
+                let sebelum = self.atur.clone();
                 self.panel_kanan(ui, data, toko, &ukuran);
+                if !self.tampil_cetak && self.atur != sebelum {
+                    samakan_depan(&mut self.atur, &sebelum);
+                    self.kotor = true;
+                }
                 ui.add_space(10.0);
             });
         });

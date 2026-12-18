@@ -1543,7 +1543,8 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
             // depan kanan diletakkan dulu; depan kiri ditaruh supaya motifnya menyambung persis
             geser[a] = (x - bag[a].bb.0, 0.0);
             let ((ma, ta), (mb, tb)) = (peta(a), peta(b));
-            let sama = ma.iter().zip(mb.iter()).all(|(u, v)| (u - v).abs() < 1e-6 * (1.0 + u.abs()));
+            let norma = ma.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+            let sama = ma.iter().zip(mb.iter()).all(|(u, v)| (u - v).abs() <= 1e-3 * norma);
             let det = ma[0] * ma[3] - ma[1] * ma[2];
             if sama && det.abs() > 1e-12 {
                 // ga = gb dengan M gb = M ga + tb - ta
