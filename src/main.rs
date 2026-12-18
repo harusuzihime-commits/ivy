@@ -77,6 +77,14 @@ fn main() -> eframe::Result {
                 let mut m = mockup::Mockup::buka(&psd)?;
                 println!("buka {:.1} dtk, {}x{}, slot motif {} x{}", t.elapsed().as_secs_f32(), m.ukuran().0, m.ukuran().1, &m.uid_motif[..8.min(m.uid_motif.len())], m.jumlah_slot());
                 for p in &m.peringatan { println!("  ! {p}"); }
+                if std::env::var("IVY_DEBUG").is_ok() {
+                    let sisi = if psd.to_string_lossy().to_lowercase().contains("belakang") { mockup::Sisi::Belakang } else { mockup::Sisi::Depan };
+                    for b in m.bagian(sisi)? {
+                        println!("  {} layer {:?} x {:.0}-{:.0} y {:.0}-{:.0} luas {:.0}", b.nama, b.layer, b.kotak[0], b.kotak[2], b.kotak[1], b.kotak[3], b.luas);
+                        let (cx, cy) = ((b.kotak[0] + b.kotak[2]) / 2.0, (b.kotak[1] + b.kotak[3]) / 2.0);
+                        println!("    kena tengah {}", b.kena(cx, cy));
+                    }
+                }
                 if args[3] == "--tanpa" {
                     // render tanpa ganti motif + gabungan Photoshop, untuk dibandingkan
                     let h = m.render(None)?;

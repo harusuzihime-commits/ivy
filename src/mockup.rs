@@ -106,6 +106,33 @@ pub struct Mockup {
     pohon: Vec<Simpul>,
     pub uid_motif: String,
     pub peringatan: Vec<String>,
+    /// geser tambahan per layer smart object (bagian: badan, lengan, kerah…)
+    pub geser_layer: HashMap<usize, Penempatan>,
+}
+
+/// Satu bagian baju di mockup (gabungan layer smart object yang areanya sama), dikenali dari bentuk & letaknya.
+#[derive(Clone, Debug)]
+pub struct Bagian {
+    pub nama: String,
+    pub layer: Vec<usize>,
+    /// 0 = motif depan, 1 = motif belakang
+    pub motif: usize,
+    /// kotak area terlihat (px PSD)
+    pub kotak: [f64; 4],
+    /// lebar & tinggi kanvas smart object di halaman (px PSD), untuk mengubah geseran layar jadi pecahan
+    pub ukuran_slot: (f64, f64),
+    peta: Vec<bool>,
+    pw: usize,
+    ph: usize,
+    langkah: f64,
+    pub luas: f64,
+}
+
+impl Bagian {
+    pub fn kena(&self, x: f64, y: f64) -> bool {
+        let (i, j) = ((x / self.langkah) as i64, (y / self.langkah) as i64);
+        i >= 0 && j >= 0 && (i as usize) < self.pw && (j as usize) < self.ph && self.peta[j as usize * self.pw + i as usize]
+    }
 }
 
 impl Mockup {
@@ -163,7 +190,232 @@ impl Mockup {
                 peringatan.push(format!("Layer \"{}\": mode blend {} dianggap Normal", ly.nama, String::from_utf8_lossy(&ly.blend)));
             }
         }
-        Ok(Mockup { doc, pohon, uid_motif, peringatan })
+        Ok(Mockup { doc, pohon, uid_motif, peringatan, geser_layer: HashMap::new() })
+    }
+
+    /// Layer smart object yang bisa diganti motif: (indeks layer, nama, kotak x0 y0 x1 y1).
+    pub fn daftar_bagian(&self) -> Vec<(usize, String, [f64; 4])> {
+        self.doc
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| !l.sembunyi)
+            .filter_map(|(i, l)| {
+                let q = l.slot.as_ref()?.quad;
+                let xs = [q[0], q[2], q[4], q[6]];
+                let ys = [q[1], q[3], q[5], q[7]];
+                let k = [
+                    xs.iter().cloned().fold(f64::MAX, f64::min),
+                    ys.iter().cloned().fold(f64::MAX, f64::min),
+                    xs.iter().cloned().fold(f64::MIN, f64::max),
+                    ys.iter().cloned().fold(f64::MIN, f64::max),
+                ];
+                Some((i, l.nama.clone(), k))
+            })
+            .collect()
+    }
+
+    /// Bagian-bagian baju untuk satu sisi, dikenali dari bentuk area terlihat (mask x quad), bukan nama layer.
+    pub fn bagian(&self, sisi: Sisi) -> Result<Vec<Bagian>> {
+        let (cw, ch) = (self.doc.w as f64, self.doc.h as f64);
+        let langkah = (cw.max(ch) / 256.0).max(1.0);
+        let (pw, ph) = ((cw / langkah).ceil() as usize, (ch / langkah).ceil() as usize);
+        // uid -> motif
+        let gab = if sisi == Sisi::Gabungan { self.slot_gabungan() } else { None };
+        let motif_uid = |uid: &str| -> Option<usize> {
+            match (&gab, sisi) {
+                (Some((ki, ka, _)), _) => {
+                    if uid == ki {
+                        Some(0)
+                    } else if uid == ka {
+                        Some(1)
+                    } else {
+                        None
+                    }
+                }
+                (None, Sisi::Belakang) => (uid == self.uid_motif).then_some(1),
+                _ => (uid == self.uid_motif).then_some(0),
+            }
+        };
+        struct Calon {
+            layer: Vec<usize>,
+            motif: usize,
+            peta: Vec<bool>,
+            luas: usize,
+            ukuran_slot: (f64, f64),
+        }
+        let mut calon: Vec<Calon> = Vec::new();
+        for (i, ly) in self.doc.layers.iter().enumerate() {
+            if ly.sembunyi {
+                continue;
+            }
+            let Some(s) = &ly.slot else { continue };
+            let Some(motif) = motif_uid(&s.uid) else { continue };
+            let q = s.quad;
+            let mk = self.mask(ly)?;
+            let di_quad = |x: f64, y: f64| {
+                let mut tanda = 0i32;
+                for k in 0..4 {
+                    let (ax, ay, bx, by) = (q[2 * k], q[2 * k + 1], q[(2 * k + 2) % 8], q[(2 * k + 3) % 8]);
+                    let c = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+                    tanda += if c >= 0.0 { 1 } else { -1 };
+                }
+                tanda.abs() == 4
+            };
+            let mut peta = vec![false; pw * ph];
+            let mut luas = 0;
+            for j in 0..ph {
+                for ii in 0..pw {
+                    let (x, y) = ((ii as f64 + 0.5) * langkah, (j as f64 + 0.5) * langkah);
+                    let m = mk.as_ref().map(|m| nilai_mask(m, x as i32, y as i32)).unwrap_or(1.0);
+                    if m >= 0.5 && di_quad(x, y) {
+                        peta[j * pw + ii] = true;
+                        luas += 1;
+                    }
+                }
+            }
+            if luas < 20 {
+                continue;
+            }
+            let ukuran_slot = (
+                ((q[2] - q[0]).hypot(q[3] - q[1])).max(1.0),
+                ((q[6] - q[0]).hypot(q[7] - q[1])).max(1.0),
+            );
+            // layer dengan area hampir sama = satu bagian
+            let sama = calon.iter_mut().find(|c| {
+                c.motif == motif && {
+                    let (mut a, mut b) = (0usize, 0usize);
+                    for (u, v) in c.peta.iter().zip(&peta) {
+                        a += (*u && *v) as usize;
+                        b += (*u || *v) as usize;
+                    }
+                    a as f64 / b.max(1) as f64 > 0.6
+                }
+            });
+            match sama {
+                Some(c) => {
+                    c.layer.push(i);
+                    for (u, v) in c.peta.iter_mut().zip(&peta) {
+                        *u |= *v;
+                    }
+                }
+                None => calon.push(Calon { layer: vec![i], motif, peta, luas, ukuran_slot }),
+            }
+        }
+        let kotak_peta = |p: &[bool]| {
+            let mut k = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+            for (n, v) in p.iter().enumerate() {
+                if *v {
+                    let (x, y) = ((n % pw) as f64 * langkah, (n / pw) as f64 * langkah);
+                    k = [k[0].min(x), k[1].min(y), k[2].max(x + langkah), k[3].max(y + langkah)];
+                }
+            }
+            k
+        };
+        let mut hasil: Vec<Bagian> = calon
+            .into_iter()
+            .map(|c| Bagian {
+                nama: String::new(),
+                kotak: kotak_peta(&c.peta),
+                layer: c.layer,
+                motif: c.motif,
+                ukuran_slot: c.ukuran_slot,
+                luas: c.luas as f64,
+                peta: c.peta,
+                pw,
+                ph,
+                langkah,
+            })
+            .collect();
+        // beri nama dari ukuran & letak (bukan nama layer), per motif, lalu satukan yang namanya sama
+        let mut akhir_list: Vec<Bagian> = Vec::new();
+        for mi in 0..2 {
+            let idx: Vec<usize> = (0..hasil.len()).filter(|&i| hasil[i].motif == mi).collect();
+            if idx.is_empty() {
+                continue;
+            }
+            let belakang = mi == 1;
+            let akhiran = match (sisi, mi) {
+                (Sisi::Gabungan, 0) => " (depan)",
+                (Sisi::Gabungan, _) => " (belakang)",
+                _ => "",
+            };
+            // kotak seluruh baju
+            let mut u = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+            for &i in &idx {
+                let k = hasil[i].kotak;
+                u = [u[0].min(k[0]), u[1].min(k[1]), u[2].max(k[2]), u[3].max(k[3])];
+            }
+            let (uw, uh, ucx) = (u[2] - u[0], u[3] - u[1], (u[0] + u[2]) / 2.0);
+            let terbesar = idx.iter().cloned().max_by(|&a, &b| hasil[a].luas.total_cmp(&hasil[b].luas)).unwrap();
+            let kt = hasil[terbesar].kotak;
+            // layer dasar yang menutupi seluruh baju (ada potongan lain yang cukup besar di dalamnya)
+            let dasar = (kt[2] - kt[0]) >= 0.9 * uw
+                && (kt[3] - kt[1]) >= 0.9 * uh
+                && idx.iter().any(|&i| i != terbesar && hasil[i].luas > 0.2 * hasil[terbesar].luas);
+            let acuan_luas = if dasar {
+                idx.iter().filter(|&&i| i != terbesar).map(|&i| hasil[i].luas).fold(0.0, f64::max)
+            } else {
+                hasil[terbesar].luas
+            };
+            let mut nama_dari: Vec<(usize, String)> = Vec::new();
+            let mut lain = 0;
+            for &i in &idx {
+                let k = hasil[i].kotak;
+                let (cx, cy, w, h) = ((k[0] + k[2]) / 2.0, (k[1] + k[3]) / 2.0, k[2] - k[0], k[3] - k[1]);
+                let kiri_gambar = cx < ucx;
+                let n = if dasar && i == terbesar {
+                    "Seluruh baju".to_string()
+                } else if hasil[i].luas >= 0.35 * acuan_luas && (cx - ucx).abs() < 0.3 * uw {
+                    if belakang {
+                        "Badan".into()
+                    } else if (cx - ucx).abs() < 0.08 * uw && w > 0.6 * uw {
+                        "Badan depan".into()
+                    } else if kiri_gambar {
+                        // di mockup depan, sisi kiri gambar = sisi kanan pemakai
+                        "Depan kanan".into()
+                    } else {
+                        "Depan kiri".into()
+                    }
+                } else if (cx - ucx).abs() > 0.3 * uw {
+                    if kiri_gambar != belakang { "Lengan kanan".into() } else { "Lengan kiri".into() }
+                } else if cy < u[1] + 0.35 * uh {
+                    "Kerah".into()
+                } else if cy > u[1] + 0.85 * uh && h < 0.1 * uh {
+                    "Kelim bawah".into()
+                } else {
+                    lain += 1;
+                    format!("Bagian {lain}")
+                };
+                nama_dari.push((i, format!("{n}{akhiran}")));
+            }
+            // satukan bagian bernama sama
+            for (i, n) in nama_dari {
+                let b = &hasil[i];
+                match akhir_list.iter_mut().find(|x| x.nama == n) {
+                    Some(x) => {
+                        x.layer.extend(&b.layer);
+                        for (p, q) in x.peta.iter_mut().zip(&b.peta) {
+                            *p |= *q;
+                        }
+                        x.kotak = [x.kotak[0].min(b.kotak[0]), x.kotak[1].min(b.kotak[1]), x.kotak[2].max(b.kotak[2]), x.kotak[3].max(b.kotak[3])];
+                        x.luas += b.luas;
+                        if b.ukuran_slot.0 * b.ukuran_slot.1 > x.ukuran_slot.0 * x.ukuran_slot.1 {
+                            x.ukuran_slot = b.ukuran_slot;
+                        }
+                    }
+                    None => {
+                        let mut b = b.clone();
+                        b.nama = n;
+                        akhir_list.push(b);
+                    }
+                }
+            }
+        }
+        let mut hasil = akhir_list;
+        // bagian kecil dulu supaya klik di kerah tidak tertangkap badan
+        hasil.sort_by(|a, b| a.motif.cmp(&b.motif).then(b.luas.total_cmp(&a.luas)));
+        Ok(hasil)
     }
 
     /// gabungan bawaan Photoshop (RGB), kalau ada
@@ -372,7 +624,10 @@ impl Mockup {
         let mut b = Buf::baru(x0, y0, x1 - x0, y1 - y0, [0.0; 4]);
         if ganti {
             let s = ly.slot.as_ref().unwrap();
-            let (mt, pn) = pasang.unwrap();
+            let (mt, mut pn) = pasang.unwrap();
+            if let Some(g) = self.geser_layer.get(&idx) {
+                pn = Penempatan { dx: pn.dx + g.dx, dy: pn.dy + g.dy, skala: pn.skala * g.skala };
+            }
             isi_slot(&mut b, mt, s.quad, s.ukuran, pn);
         } else if let Some(c) = ly.warna {
             b.d.iter_mut().for_each(|p| *p = [c[0], c[1], c[2], 1.0]);
