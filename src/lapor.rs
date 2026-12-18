@@ -13,6 +13,16 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "0.1.9",
+        &[
+            "Pelapis di hasil ekspor sekarang sama dengan yang tampil di layar.",
+            "Kerah kanan dan kiri bisa diatur terpisah.",
+            "Panel polos bisa diberi warna: ambil dari gambar, roda warna, atau kode hex.",
+            "Tulisan KANAN / KIRI di ujung bawah lengan.",
+            "Lapor & saran sudah bisa terkirim; catatan error bisa dikirim otomatis (dengan izinmu).",
+        ],
+    ),
+    (
         "0.1.8",
         &[
             "Editorial: depan kanan dan kiri tidak tertukar lagi setelah skala diubah.",
