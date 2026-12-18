@@ -13,6 +13,14 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.3",
+        &[
+            "Layout Pola: 14 pola baru, yaitu Kemeja Lebar, Kemeja Lebar Lekuk, Kemeja Slim Fit, Slim Fit dan Koko, untuk dewasa dan anak, lengan pendek dan panjang, plus versi hemat.",
+            "Pilih pola cukup dengan ketuk: Model, Usia, Lengan, Versi. Pilihan yang tidak tersedia tampil pudar.",
+            "Pola lama Templates Lookcool, Templates Exelpe, Pola 120 dan Default dihapus.",
+        ],
+    ),
+    (
         "1.2.2",
         &[
             "Layout Pola: tombol Ekspor sekarang memasukkan layout ke antrian dan langsung bisa dipakai lagi, jadi bisa lanjut ke motif berikutnya tanpa menunggu.",

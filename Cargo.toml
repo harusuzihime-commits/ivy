@@ -1,6 +1,6 @@
 [package]
 name = "ivy"
-version = "1.2.2"
+version = "1.2.3"
 edition = "2024"
 description = "Ivy - asisten tim marketing (layout pola, PO, vector, upscale, konversi)"
 
