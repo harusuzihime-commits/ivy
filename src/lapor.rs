@@ -13,6 +13,13 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.2",
+        &[
+            "Layout Pola: tombol Ekspor sekarang memasukkan layout ke antrian dan langsung bisa dipakai lagi, jadi bisa lanjut ke motif berikutnya tanpa menunggu.",
+            "Antrian dikerjakan satu per satu di latar; progresnya tampil di bawah tombol Ekspor dan di halaman Antrian.",
+        ],
+    ),
+    (
         "1.2.1",
         &[
             "Mockup: lengan, kerah atau bagian lain bisa diblok satu warna polos (misalnya lengan hitam), lipatan kain tetap ada.",
