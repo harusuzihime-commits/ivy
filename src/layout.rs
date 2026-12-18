@@ -1788,18 +1788,12 @@ impl Mentahan {
     }
 
     pub fn sumber_cmyk(&self, warna: &Warna) -> Result<Sumber> {
-        // mentahan JPG CMYK: pakai nilai tinta aslinya apa adanya (hitam 100/100/100/100 tetap)
+        // mentahan JPG CMYK: pakai nilai tinta aslinya apa adanya, tidak diubah sama sekali
         if let Some(px) = baca_jpg_cmyk(&self.jalur, self.w, self.h) {
             return Ok(Sumber { w: self.w, h: self.h, px });
         }
-        let mut px = warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)?;
-        // mentahan RGB: hitam pekat jadi hitam penuh CMYK 100/100/100/100
-        for (o, i) in px.chunks_exact_mut(4).zip(self.rgb.chunks_exact(3)) {
-            if i[0].max(i[1]).max(i[2]) <= 6 {
-                o.copy_from_slice(&[255, 255, 255, 255]);
-            }
-        }
-        Ok(Sumber { w: self.w, h: self.h, px })
+        // mentahan RGB: konversi biasa lewat profil warna, tanpa aturan khusus
+        Ok(Sumber { w: self.w, h: self.h, px: warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)? })
     }
 }
 

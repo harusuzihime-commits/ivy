@@ -13,6 +13,14 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.1.0",
+        &[
+            "Hasil ekspor sekarang sama persis dengan yang kamu atur di layar, semua ukuran.",
+            "Warna mentahan CMYK dipakai apa adanya, termasuk hitamnya, tidak diubah lagi.",
+            "Ukuran 4XL diperbaiki.",
+        ],
+    ),
+    (
         "0.1.9",
         &[
             "Pelapis di hasil ekspor sekarang sama dengan yang tampil di layar.",
