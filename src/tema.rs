@@ -548,3 +548,78 @@ pub fn progres(ui: &mut egui::Ui, f: f32, teks: &str) {
     p.text(rect.center(), egui::Align2::CENTER_CENTER, tulisan.to_uppercase(), f_tebal(12.5), HITAM);
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
 }
+
+/// Roda warna: sudut = warna, jarak dari tengah = kepekatan; bilah di bawah = terang-gelap; kode hex.
+pub fn roda_warna(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
+    use egui::ecolor::Hsva;
+    let mut ubah = false;
+    let mut hsv = Hsva::from_srgb(*rgb);
+    let d = 168.0;
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click_and_drag());
+    let c = r.center();
+    let rad = d / 2.0 - 4.0;
+    let p = ui.painter();
+    // cakram: kipas segitiga, tengah putih -> tepi warna penuh (pada terang saat ini)
+    let n = 96;
+    let mut mesh = egui::Mesh::default();
+    let tengah: Color32 = Hsva::new(0.0, 0.0, hsv.v, 1.0).into();
+    mesh.colored_vertex(c, tengah);
+    for i in 0..=n {
+        let h = i as f32 / n as f32;
+        let a = h * std::f32::consts::TAU;
+        let col: Color32 = Hsva::new(h, 1.0, hsv.v, 1.0).into();
+        mesh.colored_vertex(c + Vec2::new(a.cos(), -a.sin()) * rad, col);
+    }
+    for i in 0..n as u32 {
+        mesh.add_triangle(0, 1 + i, 2 + i);
+    }
+    p.add(egui::Shape::mesh(mesh));
+    p.circle_stroke(c, rad, Stroke::new(TEBAL, HITAM));
+    if let Some(pos) = resp.interact_pointer_pos() {
+        if resp.dragged() || resp.clicked() {
+            let v = pos - c;
+            let mut h = (-v.y).atan2(v.x) / std::f32::consts::TAU;
+            if h < 0.0 {
+                h += 1.0;
+            }
+            hsv.h = h;
+            hsv.s = (v.length() / rad).clamp(0.0, 1.0);
+            if hsv.v < 0.05 {
+                hsv.v = 1.0;
+            }
+            ubah = true;
+        }
+    }
+    // penanda posisi
+    let a = hsv.h * std::f32::consts::TAU;
+    let titik = c + Vec2::new(a.cos(), -a.sin()) * rad * hsv.s;
+    p.circle(titik, 7.0, Color32::from(hsv), Stroke::new(2.5, HITAM));
+    p.circle_stroke(titik, 9.0, Stroke::new(1.5, PUTIH));
+    ui.horizontal(|ui| {
+        ui.label("Terang");
+        if ui.add(egui::Slider::new(&mut hsv.v, 0.0..=1.0).show_value(false)).changed() {
+            ubah = true;
+        }
+    });
+    if ubah {
+        let s = hsv.to_srgb();
+        *rgb = [s[0], s[1], s[2]];
+    }
+    ui.horizontal(|ui| {
+        let (sw, _) = ui.allocate_exact_size(Vec2::new(34.0, 22.0), Sense::hover());
+        ui.painter().rect(sw, 0.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]), Stroke::new(1.5, HITAM), egui::StrokeKind::Inside);
+        let mut hex = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+        let lama = hex.clone();
+        ui.add(egui::TextEdit::singleline(&mut hex).desired_width(86.0).font(egui::TextStyle::Monospace));
+        if hex != lama {
+            let t = hex.trim().trim_start_matches('#');
+            if t.len() == 6 {
+                if let Ok(v) = u32::from_str_radix(t, 16) {
+                    *rgb = [(v >> 16) as u8, (v >> 8) as u8, v as u8];
+                    ubah = true;
+                }
+            }
+        }
+    });
+    ubah
+}

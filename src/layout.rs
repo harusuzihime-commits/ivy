@@ -320,11 +320,14 @@ pub struct Atur {
     /// panel polos: diisi warna latar mentahan, tanpa motif (mis. belakang polos di mockup)
     #[serde(default)]
     pub polos: bool,
+    /// warna isi panel polos (RGB); kosong = warna latar mentahan
+    #[serde(default)]
+    pub warna: Option<[u8; 3]>,
 }
 
 impl Default for Atur {
     fn default() -> Self {
-        Atur { dx: 0.0, dy: 0.0, putar: 0.0, skala: 1.0, balik_h: false, balik_v: false, polos: false }
+        Atur { dx: 0.0, dy: 0.0, putar: 0.0, skala: 1.0, balik_h: false, balik_v: false, polos: false, warna: None }
     }
 }
 
@@ -426,6 +429,9 @@ pub struct Tempel {
     /// lebar & tinggi kotak daun di halaman (cm)
     pub ukuran: (f64, f64),
     pub polos: bool,
+    /// warna isi panel polos (RGB pilihan) dan versi tinta siap lukis (RGBA layar / CMYK cetak)
+    pub warna: Option<[u8; 3]>,
+    pub isi: Option<[u8; 4]>,
     /// tampilan editorial: matriks linear kanvas asli -> tampilan [a b; c d] (identitas kalau tidak ditata ulang)
     pub tampil: [f64; 4],
 }
@@ -620,9 +626,15 @@ pub fn config_otomatis(pola: &Pola, dasar: &Value) -> SizeCfg {
         }
     }
     kumpul(&pola.shapes, &mut nama);
+    // dua potong kerah diatur sendiri-sendiri (kanan & kiri)
+    if let Some(i) = nama.iter().position(|n| n == "<KERAH>") {
+        if find_containers(&pola.shapes, "<KERAH>").len() >= 2 {
+            nama.splice(i..=i, ["<KERAH_1>".to_string(), "<KERAH_2>".to_string()]);
+        }
+    }
     // depan kanan & kiri diatur terpisah: di pola hemat letaknya berjauhan
     let mut pieces = Vec::new();
-    let urut = ["<BELAKANG>", "<DEPAN_KANAN>", "<DEPAN_KIRI>", "<LENGAN_KANAN>", "<LENGAN_KIRI>", "<PELAPIS>", "<KERAH>"];
+    let urut = ["<BELAKANG>", "<DEPAN_KANAN>", "<DEPAN_KIRI>", "<LENGAN_KANAN>", "<LENGAN_KIRI>", "<PELAPIS>", "<KERAH>", "<KERAH_1>", "<KERAH_2>"];
     nama.sort_by_key(|n| urut.iter().position(|u| clean(u) == clean(n)).unwrap_or(99));
     for n in nama {
         let pc = PieceCfg::default();
@@ -703,6 +715,7 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         k: f64,
         rel: f64,
         polos: bool,
+        warna: Option<[u8; 3]>,
     }
     let mut jobs: Vec<Job> = Vec::new();
     let mut moves: Vec<(*const Shape, f64, f64)> = Vec::new();
@@ -719,7 +732,13 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             }
             continue;
         }
-        let at = m.atur.get(name).copied().unwrap_or_default();
+        // kerah yang dipisah memakai setelan lama <KERAH> selama belum diatur sendiri
+        let at = m
+            .atur
+            .get(name)
+            .or_else(|| if name.starts_with("<KERAH_") { m.atur.get("<KERAH>") } else { None })
+            .copied()
+            .unwrap_or_default();
         let (lsx, lsy) = (pc.shift_x, pc.shift_y);
         for cont in &conts {
             // putaran panel ini terhadap panel yang sama di ukuran acuan
@@ -758,7 +777,7 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             center[0] += rc * at.dx - rs * at.dy;
             center[1] += rs * at.dx + rc * at.dy;
             for leaf in &cont.leaves {
-                jobs.push(Job { leaf, nama: name.clone(), m: mm, center, k: at.skala.max(0.05), rel, polos: at.polos });
+                jobs.push(Job { leaf, nama: name.clone(), m: mm, center, k: at.skala.max(0.05), rel, polos: at.polos, warna: at.warna });
             }
             if pc.is_front_group {
                 let kan = cont.leaves.iter().find(|l| clean(&l.name) == "<depankanan>");
@@ -932,6 +951,8 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             mm: j.m,
             ukuran: (j.leaf.w, j.leaf.h),
             polos: j.polos,
+            warna: j.warna,
+            isi: j.warna.map(|w| [w[0], w[1], w[2], 255]),
             tampil: [1.0, 0.0, 0.0, 1.0],
         });
     }
@@ -1237,8 +1258,8 @@ impl Pelukis<'_> {
                                 let xa = (pair[0] - 0.5).ceil().max(0.0) as usize;
                                 let xb = ((pair[1] - 0.5).ceil().max(0.0) as usize).min(cw);
                                 if t.polos {
-                                    // warna latar mentahan (pojok kiri atas)
-                                    let p = sample(self.src, 1.5, 1.5, IsiTepi::Ulang, self.tinta.kertas, false);
+                                    // warna pilihan, atau warna latar mentahan (pojok kiri atas)
+                                    let p = t.isi.unwrap_or_else(|| sample(self.src, 1.5, 1.5, IsiTepi::Ulang, self.tinta.kertas, false));
                                     for x in xa..xb {
                                         row[x * 4..x * 4 + 4].copy_from_slice(&p);
                                     }
@@ -1674,6 +1695,8 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
             mm: t.mm,
             ukuran: t.ukuran,
             polos: t.polos,
+            warna: t.warna,
+            isi: t.isi,
             tampil: q,
         });
     }
@@ -1691,5 +1714,16 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
         seni: s.seni,
         left: s.left,
         top: s.top,
+    }
+}
+
+/// Ekspor cetak: ubah warna panel polos pilihan ke CMYK lewat profil yang sama dengan gambar.
+pub fn warna_ke_cmyk(sus: &mut Susunan, warna: &Warna) {
+    for t in &mut sus.tempel {
+        if let Some(w) = t.warna {
+            if let Ok(c) = warna.rgb_ke_cmyk(&w, 1, 1) {
+                t.isi = Some([c[0], c[1], c[2], c[3]]);
+            }
+        }
     }
 }

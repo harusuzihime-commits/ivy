@@ -220,3 +220,126 @@ pub fn alamat_manual(judul: &str, isi: &str) -> String {
 pub fn buka_url(url: &str) {
     let _ = diam(&mut Command::new("rundll32")).args(["url.dll,FileProtocolHandler", url]).spawn();
 }
+
+// ------------------------------------------------------------------ kirim otomatis (dengan izin)
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static IZIN: AtomicBool = AtomicBool::new(false);
+static PENGIRIM: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
+static HITUNG: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+/// Dipanggil aplikasi saat dibuka / setelan berubah.
+pub fn atur_kirim_otomatis(izin: bool, pemakai: &str, toko: &str) {
+    IZIN.store(izin && bisa_kirim_langsung(), Ordering::Relaxed);
+    *PENGIRIM.lock().unwrap() = (pemakai.to_string(), toko.to_string());
+}
+
+fn file_terkirim() -> PathBuf {
+    folder_log().join("terkirim.txt")
+}
+
+/// Kunci pengelompokan: pesan tanpa angka & jalur file, supaya error yang sama dikirim sekali.
+fn kunci(teks: &str) -> String {
+    let t: String = teks.chars().filter(|c| !c.is_ascii_digit()).collect();
+    let t = t.split([':', '\\', '/']).next().unwrap_or(&t).trim().to_string();
+    let k: String = format!("v{} {}", update::VERSI, t).chars().take(120).collect();
+    k
+}
+
+fn sudah_terkirim(k: &str) -> bool {
+    std::fs::read_to_string(file_terkirim()).map(|t| t.lines().any(|l| l == k)).unwrap_or(false)
+}
+
+fn tandai_terkirim(k: &str) {
+    let _ = std::fs::create_dir_all(folder_log());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file_terkirim()) {
+        let _ = writeln!(f, "{k}");
+    }
+}
+
+/// Kirim di latar (sekali per jenis masalah per versi), hanya kalau pemakai mengizinkan.
+pub fn kirim_otomatis(jenis: &str, ringkas: &str) {
+    if !IZIN.load(Ordering::Relaxed) {
+        return;
+    }
+    let k = kunci(ringkas);
+    if sudah_terkirim(&k) {
+        return;
+    }
+    tandai_terkirim(&k);
+    let (pemakai, toko) = PENGIRIM.lock().unwrap().clone();
+    let judul: String = format!("[Otomatis] {jenis}: {}", samarkan(ringkas)).chars().take(110).collect();
+    let isi = susun(&format!("Otomatis ({jenis})"), "Dikirim otomatis oleh Ivy.", &pemakai, &toko, Some(&ekor_log(30)));
+    std::thread::spawn(move || {
+        if let Err(e) = kirim(&judul, &isi) {
+            catat(format!("Kirim otomatis gagal: {e:#}"));
+            simpan_antre(&judul, &isi);
+        }
+    });
+}
+
+/// Catat error; kalau error yang sama muncul 3 kali di sesi ini, kirim otomatis.
+pub fn error(teks: impl AsRef<str>) {
+    let t = teks.as_ref();
+    catat(t);
+    let k = kunci(t);
+    let n = {
+        let mut g = HITUNG.lock().unwrap();
+        let m = g.get_or_insert_with(HashMap::new);
+        let n = m.entry(k).or_insert(0);
+        *n += 1;
+        *n
+    };
+    if n == 3 {
+        kirim_otomatis("Error berulang", t);
+    }
+}
+
+// ------------------------------------------------------------------ antrean laporan yang gagal terkirim
+
+fn file_antre() -> PathBuf {
+    folder_log().join("antre_laporan.json")
+}
+
+fn baca_antre() -> Vec<(String, String)> {
+    std::fs::read_to_string(file_antre()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Simpan laporan yang gagal dikirim, dicoba lagi saat Ivy dibuka berikutnya.
+pub fn simpan_antre(judul: &str, isi: &str) {
+    let mut v = baca_antre();
+    v.push((judul.to_string(), isi.to_string()));
+    let _ = std::fs::create_dir_all(folder_log());
+    let _ = std::fs::write(file_antre(), serde_json::to_string(&v).unwrap_or_default());
+}
+
+pub fn jumlah_antre() -> usize {
+    baca_antre().len()
+}
+
+/// Coba kirim ulang semua laporan yang tertunda (di latar).
+pub fn kirim_antre() {
+    if !bisa_kirim_langsung() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let v = baca_antre();
+        if v.is_empty() {
+            return;
+        }
+        let mut sisa = Vec::new();
+        for (j, i) in v {
+            match kirim(&j, &i) {
+                Ok(u) => catat(format!("Laporan tertunda terkirim: {u}")),
+                Err(e) => {
+                    catat(format!("Laporan tertunda belum terkirim: {e:#}"));
+                    sisa.push((j, i));
+                }
+            }
+        }
+        let _ = std::fs::write(file_antre(), serde_json::to_string(&sisa).unwrap_or_default());
+    });
+}

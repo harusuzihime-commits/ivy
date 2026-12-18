@@ -170,6 +170,8 @@ fn uji_layout(a: &[String]) -> anyhow::Result<()> {
     for c in &sus.catatan {
         println!("{c}");
     }
+    let mut sus = sus;
+    layout::warna_ke_cmyk(&mut sus, &warna);
     let p = layout::Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true };
     layout::simpan_jpg_cmyk(&p, dpi as u16, &warna.icc, &out, &|_| {})?;
     println!("OK {} dalam {:.1} dtk", out.display(), t.elapsed().as_secs_f32());

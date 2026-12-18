@@ -51,7 +51,7 @@ fn catat(t: &Tugas, s: impl Into<String>) {
     let s = s.into();
     let k = s.to_lowercase();
     if k.contains("gagal") || k.contains("error") || k.contains("galat") {
-        lapor::catat(&s);
+        lapor::error(&s);
     }
     t.lock().unwrap().log.push(s);
 }
@@ -125,6 +125,8 @@ pub struct App {
     crash: Option<String>,
     /// versi lama sebelum update -> tampilkan "apa yang baru"
     apa_baru: Option<String>,
+    /// popup izin kirim catatan error otomatis sedang tampil
+    izin_tanya: bool,
 }
 
 #[derive(Default)]
@@ -172,9 +174,18 @@ impl App {
             isian_nama: String::new(),
             lapor: HalLapor::default(),
             crash: lapor::ambil_crash(),
+            izin_tanya: false,
             apa_baru: None,
         };
         let mut app = app;
+        lapor::kirim_antre();
+        lapor::atur_kirim_otomatis(app.setelan.kirim_otomatis == Some(true), &app.setelan.pemakai, &app.setelan.toko().nama);
+        if let Some(ket) = &app.crash {
+            if app.setelan.kirim_otomatis == Some(true) {
+                lapor::kirim_otomatis("Crash", ket.trim());
+                app.crash = None;
+            }
+        }
         // habis update? tampilkan "apa yang baru" sekali (pemakai lama tanpa catatan versi juga)
         let lama = app.setelan.versi_terakhir.clone();
         if lama != update::VERSI {
@@ -510,6 +521,7 @@ impl App {
                             let r = lapor::kirim(&judul, &isi).map_err(|e| format!("{e:#}"));
                             if let Err(e) = &r {
                                 lapor::catat(format!("Kirim laporan gagal: {e}"));
+                                lapor::simpan_antre(&judul, &isi);
                             }
                             *keluar.lock().unwrap() = Some(r);
                             ctx2.request_repaint();
@@ -542,7 +554,7 @@ impl App {
                 }
                 Some(Err(e)) => {
                     ui.add_space(6.0);
-                    ui.colored_label(tema::MERAH, format!("Belum terkirim: {e}. Coba lagi, atau cek internet."));
+                    ui.colored_label(tema::MERAH, format!("Belum terkirim: {e}. Laporanmu disimpan dan dikirim ulang otomatis saat Ivy dibuka lagi."));
                 }
                 None => {}
             }
@@ -560,6 +572,13 @@ impl App {
                 ui.label(RichText::new(log).monospace().small());
             }
             ui.add_space(4.0);
+            if lapor::bisa_kirim_langsung() {
+                let mut izin = self.setelan.kirim_otomatis == Some(true);
+                if ui.checkbox(&mut izin, "Kirim catatan error otomatis (crash / error berulang)").changed() {
+                    self.setelan.kirim_otomatis = Some(izin);
+                    self.simpan_setelan();
+                }
+            }
             if tema::tombol(ui, "Buka folder catatan") {
                 let _ = std::fs::create_dir_all(lapor::folder_log());
                 data::buka_folder(&lapor::folder_log());
@@ -604,6 +623,36 @@ impl App {
         });
         if tutup {
             self.crash = None;
+        }
+    }
+
+    /// Sekali saja: izin kirim catatan error otomatis.
+    fn popup_izin(&mut self, ctx: &egui::Context) {
+        if self.setelan.kirim_otomatis.is_some() || !lapor::bisa_kirim_langsung() {
+            return;
+        }
+        let mut pilih = None;
+        egui::Modal::new(egui::Id::new("popup-izin")).frame(App::bingkai_popup(tema::PUTIH)).show(ctx, |ui| {
+            ui.set_width(480.0);
+            ui.label(RichText::new("KIRIM CATATAN ERROR OTOMATIS?").font(tema::f_judul(28.0)).color(tema::HITAM));
+            ui.label(RichText::new(
+                "Kalau Ivy tertutup mendadak atau error yang sama muncul berulang, catatannya dikirim sendiri supaya cepat diperbaiki. \
+                 Isinya versi Ivy, namamu, toko, dan catatan error (nama pengguna Windows disamarkan). \
+                 Laporan masuk ke GitHub Issues yang bisa dilihat publik. Bisa diubah kapan saja di Lapor & saran.",
+            ).color(tema::HITAM));
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                if tema::tombol_warna(ui, true, "Izinkan", tema::STABILO) {
+                    pilih = Some(true);
+                }
+                if tema::tombol(ui, "Jangan") {
+                    pilih = Some(false);
+                }
+            });
+        });
+        if let Some(p) = pilih {
+            self.setelan.kirim_otomatis = Some(p);
+            self.simpan_setelan();
         }
     }
 
@@ -653,6 +702,43 @@ impl App {
     }
 }
 
+/// Warna yang paling banyak di gambar (dikelompokkan kasar), terang ke gelap.
+fn palet_gambar(m: &Mentahan) -> Vec<[u8; 3]> {
+    let langkah = ((m.w * m.h) / 60_000).max(1);
+    let mut kotak: HashMap<(u8, u8, u8), (u64, u64, u64, u64)> = HashMap::new();
+    for i in (0..m.w * m.h).step_by(langkah) {
+        let (r, g, b) = (m.rgb[i * 3], m.rgb[i * 3 + 1], m.rgb[i * 3 + 2]);
+        let e = kotak.entry((r / 32, g / 32, b / 32)).or_default();
+        e.0 += r as u64;
+        e.1 += g as u64;
+        e.2 += b as u64;
+        e.3 += 1;
+    }
+    let mut v: Vec<_> = kotak.into_values().collect();
+    v.sort_by(|a, b| b.3.cmp(&a.3));
+    let mut hasil: Vec<[u8; 3]> = Vec::new();
+    for (r, g, b, n) in v {
+        let w = [(r / n) as u8, (g / n) as u8, (b / n) as u8];
+        // lewati yang terlalu mirip warna yang sudah ada
+        if hasil.iter().all(|h| h.iter().zip(w.iter()).map(|(x, y)| (*x as i32 - *y as i32).abs()).sum::<i32>() > 60) {
+            hasil.push(w);
+        }
+        if hasil.len() == 10 {
+            break;
+        }
+    }
+    hasil
+}
+
+/// Nama panel untuk layar: <KERAH_1> -> KERAH KANAN, <DEPAN_KIRI> -> DEPAN KIRI.
+fn nama_panel(n: &str) -> String {
+    match n {
+        "<KERAH_1>" => "KERAH KANAN".into(),
+        "<KERAH_2>" => "KERAH KIRI".into(),
+        _ => n.trim_matches(|c| c == '<' || c == '>').replace('_', " "),
+    }
+}
+
 /// Tampilan editorial menyatukan depan kanan & kiri: perubahan salah satu ikut ke pasangannya
 /// (geser ditambahkan selisihnya, skala/putar/cermin/polos disalin).
 fn samakan_depan(atur: &mut HashMap<String, layout::AturPanel>, sebelum: &HashMap<String, layout::AturPanel>) {
@@ -682,6 +768,7 @@ fn samakan_depan(atur: &mut HashMap<String, layout::AturPanel>, sebelum: &HashMa
                     p.balik_h = n.balik_h;
                     p.balik_v = n.balik_v;
                     p.polos = n.polos;
+                    p.warna = n.warna;
                     m.insert(b.to_string(), p);
                 }
             }
@@ -791,8 +878,12 @@ impl eframe::App for App {
         });
         self.kenalan(&ctx);
         if self.cover_selesai && !self.setelan.pemakai.trim().is_empty() {
+            lapor::atur_kirim_otomatis(self.setelan.kirim_otomatis == Some(true), &self.setelan.pemakai, &self.setelan.toko().nama);
             self.popup_crash(&ctx);
             self.popup_apa_baru(&ctx);
+            if self.crash.is_none() && self.apa_baru.is_none() {
+                self.popup_izin(&ctx);
+            }
         }
         self.cover(&ctx, now);
     }
@@ -1083,6 +1174,8 @@ const DPI_PRATINJAU: f64 = 18.0;
 
 #[derive(Default)]
 struct HalLayout {
+    /// warna dominan mentahan (kunci: nama|ukuran)
+    palet: Option<(String, Vec<[u8; 3]>)>,
     /// false = tampilan editorial (panel tegak & badan berjajar); true = persis seperti hasil cetak
     tampil_cetak: bool,
     jalur: Option<PathBuf>,
@@ -1207,7 +1300,7 @@ impl HalLayout {
                 self.kotor = true;
                 self.galat.clear();
             }
-            Err(e) => { lapor::catat(format!("Buka mentahan gagal: {e:#}")); self.galat = format!("{e:#}") }
+            Err(e) => { lapor::error(format!("Buka mentahan gagal: {e:#}")); self.galat = format!("{e:#}") }
         }
     }
 
@@ -1261,7 +1354,7 @@ impl HalLayout {
             Err(e) => {
                 self.sus = None;
                 if self.galat != e.to_string() {
-                    lapor::catat(format!("Pratinjau layout gagal: {e:#}"));
+                    lapor::error(format!("Pratinjau layout gagal: {e:#}"));
                 }
                 self.galat = e.to_string();
             }
@@ -1569,7 +1662,7 @@ impl HalLayout {
                         ctx2.set_cursor_icon(egui::CursorIcon::Grab);
                     }
                     let nama = t.nama.clone();
-                    resp.clone().on_hover_text(nama);
+                    resp.clone().on_hover_text(nama_panel(&nama));
                 }
             }
 
@@ -1900,7 +1993,7 @@ impl HalLayout {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
             for n in &panel_list {
-                let label = n.trim_matches(|c| c == '<' || c == '>').replace('_', " ");
+                let label = nama_panel(n);
                 if tema::chip(ui, &label, self.panel.as_deref() == Some(n)) {
                     self.panel = Some(n.clone());
                 }
@@ -1929,6 +2022,14 @@ impl HalLayout {
                 "Atur sekali, semua ukuran ikut. Ukuran yang punya setelan sendiri tidak ikut berubah.".to_string()
             }).small().color(tema::REDUP));
             let kunci = if khusus { size.clone() } else { SEMUA.to_string() };
+            // warna yang sering muncul di gambar, untuk panel polos
+            if let Some(m) = &self.mentahan {
+                let id = format!("{}|{}x{}", m.nama, m.w, m.h);
+                if self.palet.as_ref().map(|p| &p.0) != Some(&id) {
+                    self.palet = Some((id, palet_gambar(m)));
+                }
+            }
+            let palet = self.palet.as_ref().map(|p| p.1.clone()).unwrap_or_default();
             let peta = self.atur.entry(kunci).or_default();
             let mut a = peta.get(&nama).copied().unwrap_or_default();
             let lama = a;
@@ -1951,6 +2052,35 @@ impl HalLayout {
                 ui.checkbox(&mut a.balik_h, "Cermin kiri-kanan");
                 ui.checkbox(&mut a.balik_v, "atas-bawah");
             });
+            ui.checkbox(&mut a.polos, "Polos (tanpa motif, satu warna)");
+            if a.polos {
+                ui.add_space(4.0);
+                tema::label(ui, "Warna dari gambar");
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    // kotak pertama: warna latar mentahan (otomatis)
+                    let (r, rr) = ui.allocate_exact_size(Vec2::new(64.0, 28.0), Sense::click());
+                    ui.painter().rect(r, 0.0, tema::PUTIH, Stroke::new(if a.warna.is_none() { 3.0 } else { 1.5 }, tema::HITAM), egui::StrokeKind::Inside);
+                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Latar", tema::f_tebal(12.0), tema::HITAM);
+                    if rr.on_hover_text("Warna latar mentahan (pojok kiri atas)").clicked() {
+                        a.warna = None;
+                    }
+                    for w in &palet {
+                        let (r, rr) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                        let dipilih = a.warna == Some(*w);
+                        ui.painter().rect(r, 0.0, Color32::from_rgb(w[0], w[1], w[2]), Stroke::new(if dipilih { 3.0 } else { 1.5 }, tema::HITAM), egui::StrokeKind::Inside);
+                        if rr.on_hover_text(format!("#{:02X}{:02X}{:02X}", w[0], w[1], w[2])).clicked() {
+                            a.warna = Some(*w);
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                tema::label(ui, "Pilih sendiri");
+                let mut w = a.warna.unwrap_or_else(|| palet.first().copied().unwrap_or([255, 255, 255]));
+                if tema::roda_warna(ui, &mut w) {
+                    a.warna = Some(w);
+                }
+            }
             ui.horizontal(|ui| {
                 if tema::tombol(ui, "Putar 90°") {
                     a.putar = (a.putar + 90.0) % 360.0;
@@ -2097,6 +2227,8 @@ pub fn ekspor_satu(
             kode: &kode,
             acuan: acuan.as_ref(),
         })?;
+        let mut sus = sus;
+        layout::warna_ke_cmyk(&mut sus, &warna);
         let out = hasil.join(&m.nama).join(format!("{}_{size}.jpg", m.nama));
         let p = Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: isi_tepi(toko), kubik: true };
         let i0 = i as f32;
@@ -2310,7 +2442,7 @@ impl HalPo {
                                 self.ranking = r;
                                 self.galat.clear();
                             }
-                            Err(e) => { lapor::catat(format!("Ganti PO gagal: {e:#}")); self.galat = e.to_string() }
+                            Err(e) => { lapor::error(format!("Ganti PO gagal: {e:#}")); self.galat = e.to_string() }
                         }
                     }
                     if tema::tombol_utama(ui, !self.ranking.is_empty(), "Simpan hasil") {
@@ -3431,7 +3563,7 @@ fn proses_antrian(aq: &Arc<Mutex<antrian::Antrian>>, ctx: &egui::Context, data: 
             }
             Err(e) => {
                 log(format!("GAGAL: {e:#}"));
-                lapor::catat(format!("Antrian {} gagal: {e:#}", job.kode));
+                lapor::error(format!("Antrian {} gagal: {e:#}", job.kode));
                 let pesan = format!("{e:#}");
                 ubah(&|j| j.status = antrian::Status::Gagal(pesan.clone()));
             }
