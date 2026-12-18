@@ -1412,10 +1412,15 @@ pub struct Mentahan {
     pub h: usize,
 }
 
+/// Buka gambar tanpa batas ukuran bawaan (mentahan cetak bisa puluhan ribu piksel / di atas 50 MB).
+pub fn buka_gambar(p: &Path) -> Result<image::DynamicImage> {
+    let mut r = image::ImageReader::open(p)?.with_guessed_format()?;
+    r.no_limits();
+    Ok(r.decode()?)
+}
+
 pub fn muat_mentahan(jalur: &Path) -> Result<Mentahan> {
-    let img = image::ImageReader::open(jalur)?.with_guessed_format()?.decode().with_context(|| {
-        format!("Gambar tidak bisa dibuka: {}", jalur.display())
-    })?;
+    let img = buka_gambar(jalur).with_context(|| format!("Gambar tidak bisa dibuka: {}", jalur.display()))?;
     let rgb = img.to_rgb8();
     let (w, h) = (rgb.width() as usize, rgb.height() as usize);
     Ok(Mentahan {

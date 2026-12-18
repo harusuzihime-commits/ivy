@@ -1168,7 +1168,7 @@ impl HalLayout {
                 self.kotor = true;
                 self.galat.clear();
             }
-            Err(e) => { lapor::catat(format!("Buka mentahan gagal: {e:#}")); self.galat = e.to_string() }
+            Err(e) => { lapor::catat(format!("Buka mentahan gagal: {e:#}")); self.galat = format!("{e:#}") }
         }
     }
 
@@ -1689,7 +1689,7 @@ impl HalLayout {
                     let pp = ui.painter();
                     if self.tex_acuan[i].is_none() {
                         if let Some(f) = &self.acuan[i] {
-                            if let Ok(img) = image::open(f) {
+                            if let Ok(img) = crate::layout::buka_gambar(f) {
                                 let k = img.thumbnail(240, 240).to_rgba8();
                                 let ci = egui::ColorImage::from_rgba_unmultiplied([k.width() as usize, k.height() as usize], k.as_raw());
                                 self.tex_acuan[i] = Some(ctx.load_texture(format!("acuan{i}"), ci, egui::TextureOptions::LINEAR));

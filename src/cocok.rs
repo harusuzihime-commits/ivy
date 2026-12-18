@@ -451,7 +451,7 @@ struct Calon {
 
 /// Cocokkan mentahan (RGB, ukuran apa saja) ke foto mockup.
 pub fn cocokkan(ment_rgb: &[u8], mw: usize, mh: usize, mockup: &Path) -> Result<Hasil> {
-    let a = image::ImageReader::open(mockup)?.with_guessed_format()?.decode().with_context(|| format!("mockup tidak bisa dibuka: {}", mockup.display()))?;
+    let a = crate::layout::buka_gambar(mockup).with_context(|| format!("mockup tidak bisa dibuka: {}", mockup.display()))?;
     let a = if a.width().max(a.height()) > SISI_MOCKUP { a.resize(SISI_MOCKUP, SISI_MOCKUP, image::imageops::FilterType::Triangle) } else { a };
     let a = a.to_rgb8();
     let (w, h) = (a.width() as usize, a.height() as usize);

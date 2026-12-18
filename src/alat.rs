@@ -25,9 +25,7 @@ pub fn adalah_gambar(p: &Path) -> bool {
 }
 
 fn buka(p: &Path) -> Result<image::DynamicImage> {
-    image::ImageReader::open(p)?
-        .with_guessed_format()?
-        .decode()
+    crate::layout::buka_gambar(p)
         .with_context(|| format!("Gambar tidak bisa dibuka: {}", p.display()))
 }
 

@@ -36,7 +36,7 @@ pub struct Motif {
 
 impl Motif {
     pub fn dari_file(p: &Path) -> Result<Motif> {
-        let img = image::ImageReader::open(p)?.with_guessed_format()?.decode()?.to_rgb8();
+        let img = crate::layout::buka_gambar(p)?.to_rgb8();
         Ok(Motif { w: img.width() as usize, h: img.height() as usize, rgb: img.into_raw() })
     }
     fn kecilkan(&self, k: f64) -> Motif {
