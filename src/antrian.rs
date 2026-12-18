@@ -24,12 +24,28 @@ pub struct Job {
     /// waktu (detik, jam egui) saat masuk antrian: untuk animasi kartu
     pub muncul: f64,
     pub langkah: String,
+    /// job dari tombol Ekspor di Layout Pola: setelan panel & pilihan saat itu dipakai apa adanya
+    pub dari_layout: Option<Box<JobLayout>>,
+}
+
+/// Potret halaman Layout Pola saat Ekspor ditekan.
+#[derive(Clone, Debug)]
+pub struct JobLayout {
+    pub atur: std::collections::HashMap<String, crate::layout::AturPanel>,
+    pub mentahan2: Option<PathBuf>,
+    pub ukuran: Vec<String>,
+    pub set: String,
+    pub toko: crate::data::Toko,
 }
 
 #[derive(Default)]
 pub struct Antrian {
     pub jobs: Vec<Job>,
     pub jalan: bool,
+    /// "Proses semua" sudah ditekan: job biasa ikut dikerjakan (job dari Layout Pola selalu langsung jalan)
+    pub proses_semua: bool,
+    /// toko, set & ukuran pilihan halaman Antrian untuk job biasa
+    pub bawaan: Option<(crate::data::Toko, String, Vec<String>)>,
     pub log: Vec<String>,
     id_berikut: u64,
 }
@@ -156,10 +172,35 @@ impl Antrian {
                 // kartu muncul bergantian
                 muncul: waktu + i.min(12) as f64 * 0.06,
                 langkah: String::new(),
+                dari_layout: None,
             });
             n += 1;
         }
         n
+    }
+
+    /// Masukkan ekspor dari Layout Pola. Kalau mentahan yang sama masih menunggu, setelannya diganti yang terbaru.
+    /// Hasil: jumlah job yang menunggu/jalan di depannya.
+    pub fn tambah_layout(&mut self, kode: String, mentahan: PathBuf, isi: JobLayout, waktu: f64) -> usize {
+        let depan = self.jobs.iter().filter(|j| matches!(j.status, Status::Menunggu | Status::Jalan)).count();
+        if let Some(j) = self.jobs.iter_mut().find(|j| j.mentahan == mentahan && j.status == Status::Menunggu) {
+            j.dari_layout = Some(Box::new(isi));
+            return depan.saturating_sub(1);
+        }
+        self.id_berikut += 1;
+        self.jobs.push(Job {
+            id: self.id_berikut,
+            kode,
+            mentahan,
+            depan: None,
+            belakang: None,
+            status: Status::Menunggu,
+            progres: 0.0,
+            muncul: waktu,
+            langkah: "Dari Layout Pola".into(),
+            dari_layout: Some(Box::new(isi)),
+        });
+        depan
     }
 
     pub fn hitung(&self) -> (usize, usize) {

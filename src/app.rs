@@ -841,6 +841,7 @@ impl eframe::App for App {
             }
             Hal::Layout => {
                 let toko = self.setelan.toko().clone();
+                self.layout.aq = Some(self.antrian.clone());
                 self.layout.tampil(ui, &self.data, &toko)
             }
             Hal::Mockup => {
@@ -1189,6 +1190,9 @@ struct HalLayout {
     sumber_prev: Option<Sumber>,
     /// mentahan kedua (mis. motif belakang beda), dipakai panel yang memilih sumber 2
     mentahan2: Option<Arc<Mentahan>>,
+    /// antrian bersama (diisi App): tombol Ekspor memasukkan job ke sini
+    aq: Option<Arc<Mutex<antrian::Antrian>>>,
+    pesan_antrian: Option<(String, f64)>,
     sumber_prev2: Option<Sumber>,
     sumber_besar2: Arc<Mutex<Option<Arc<layout::Sumber>>>>,
     size: String,
@@ -2232,7 +2236,7 @@ impl HalLayout {
         tema::jalur(ui, &hasil.display().to_string());
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let siap = self.mentahan.is_some() && !self.tugas.lock().unwrap().jalan;
+            let siap = self.mentahan.is_some();
             if tema::tombol_utama(ui, siap, "Ekspor") {
                 self.ekspor(ui.ctx(), data, toko, ukuran);
             }
@@ -2241,31 +2245,60 @@ impl HalLayout {
             }
         });
         tampil_tugas(ui, &self.tugas);
+        // status antrian ekspor: langsung kelihatan tanpa pindah halaman
+        if let Some(aq) = &self.aq {
+            let a = aq.lock().unwrap();
+            let jalan = a.jobs.iter().find(|j| j.status == antrian::Status::Jalan).map(|j| (j.kode.clone(), j.progres, j.langkah.clone()));
+            let tunggu = a.jobs.iter().filter(|j| j.status == antrian::Status::Menunggu && j.dari_layout.is_some()).count();
+            let gagal: Vec<String> = a.jobs.iter().filter(|j| j.dari_layout.is_some()).filter_map(|j| match &j.status {
+                antrian::Status::Gagal(e) => Some(format!("{}: {e}", j.kode)),
+                _ => None,
+            }).collect();
+            drop(a);
+            if let Some((t, _)) = &self.pesan_antrian {
+                ui.add_space(6.0);
+                ui.label(RichText::new(t).color(tema::HITAM));
+            }
+            if let Some((kode, f, langkah)) = jalan {
+                ui.add_space(4.0);
+                tema::progres(ui, f, &format!("Antrian: {kode} · {langkah}"));
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
+            }
+            if tunggu > 0 {
+                ui.label(RichText::new(format!("{tunggu} layout lagi menunggu di antrian. Hasilnya masuk folder toko.")).small().color(tema::REDUP));
+            }
+            for g in gagal.iter().rev().take(3) {
+                ui.colored_label(tema::MERAH, format!("GAGAL {g}"));
+            }
+        }
     }
 
     fn ekspor(&mut self, ctx: &egui::Context, data: &Path, toko: &Toko, ukuran: &[String]) {
         let Some(m) = self.mentahan.clone() else { return };
-        let m2 = self.mentahan2.clone();
+        let Some(aq) = self.aq.clone() else { return };
         let sizes: Vec<String> = ukuran.iter().filter(|u| self.pilih.get(*u).copied().unwrap_or(false)).cloned().collect();
-        let atur = self.atur.clone();
-        let data = data.to_path_buf();
-        let toko = toko.clone();
-        let set = self.set.clone();
-        let hasil = toko.folder_hasil(&data);
+        let hasil = toko.folder_hasil(data);
         // simpan setelan panel supaya bisa dibuka lagi
         if let Some(p) = file_atur(&hasil, &m.nama).parent() {
             let _ = std::fs::create_dir_all(p);
         }
-        let _ = std::fs::write(file_atur(&hasil, &m.nama), serde_json::to_string_pretty(&atur).unwrap_or_default());
-        mulai(&self.tugas, ctx, move |t| {
-            let log = |x: String| catat(t, x);
-            let tt = t.clone();
-            let prog = move |f: f32| tt.lock().unwrap().progres = f;
-            match ekspor_satu(&data, &toko, &set, &sizes, &m, m2.as_deref(), &atur, &log, &prog) {
-                Err(e) => catat(t, format!("GAGAL: {e}")),
-                Ok(_) => catat(t, "Selesai."),
-            }
-        });
+        let _ = std::fs::write(file_atur(&hasil, &m.nama), serde_json::to_string_pretty(&self.atur).unwrap_or_default());
+        let isi = antrian::JobLayout {
+            atur: self.atur.clone(),
+            mentahan2: self.mentahan2.as_ref().map(|m2| m2.jalur.clone()),
+            ukuran: sizes,
+            set: self.set.clone(),
+            toko: toko.clone(),
+        };
+        let waktu = ctx.input(|i| i.time);
+        let depan = aq.lock().unwrap().tambah_layout(m.nama.clone(), m.jalur.clone(), isi, waktu);
+        mulai_antrian(&aq, ctx, data.to_path_buf(), None);
+        let teks = if depan == 0 {
+            format!("{} masuk antrian dan langsung dikerjakan. Silakan lanjut layout berikutnya.", m.nama)
+        } else {
+            format!("{} masuk antrian (ada {depan} di depannya). Silakan lanjut layout berikutnya.", m.nama)
+        };
+        self.pesan_antrian = Some((teks, waktu));
     }
 }
 
@@ -4109,10 +4142,19 @@ impl App {
     }
 }
 
-/// Kerjakan semua job "Menunggu" satu per satu di latar belakang.
+/// Kerjakan job "Menunggu" satu per satu di latar belakang. `semua` = tombol "Proses semua" (job biasa ikut);
+/// tanpa itu hanya job dari Layout Pola yang dikerjakan.
 fn proses_antrian(aq: &Arc<Mutex<antrian::Antrian>>, ctx: &egui::Context, data: PathBuf, toko: Toko, set: String, sizes: Vec<String>) {
+    mulai_antrian(aq, ctx, data, Some((toko, set, sizes)));
+}
+
+fn mulai_antrian(aq: &Arc<Mutex<antrian::Antrian>>, ctx: &egui::Context, data: PathBuf, semua: Option<(Toko, String, Vec<String>)>) {
     {
         let mut a = aq.lock().unwrap();
+        if let Some(b) = semua {
+            a.proses_semua = true;
+            a.bawaan = Some(b);
+        }
         if a.jalan {
             return;
         }
@@ -4120,16 +4162,19 @@ fn proses_antrian(aq: &Arc<Mutex<antrian::Antrian>>, ctx: &egui::Context, data: 
     }
     let (aq, ctx) = (aq.clone(), ctx.clone());
     std::thread::spawn(move || loop {
-        let job = {
+        let (job, bawaan) = {
             let mut a = aq.lock().unwrap();
-            match a.jobs.iter_mut().find(|j| j.status == antrian::Status::Menunggu) {
+            let semua = a.proses_semua;
+            let bawaan = a.bawaan.clone();
+            match a.jobs.iter_mut().find(|j| j.status == antrian::Status::Menunggu && (semua || j.dari_layout.is_some())) {
                 Some(j) => {
                     j.status = antrian::Status::Jalan;
                     j.progres = 0.0;
-                    j.clone()
+                    (j.clone(), bawaan)
                 }
                 None => {
                     a.jalan = false;
+                    a.proses_semua = false;
                     ctx.request_repaint();
                     break;
                 }
@@ -4158,7 +4203,11 @@ fn proses_antrian(aq: &Arc<Mutex<antrian::Antrian>>, ctx: &egui::Context, data: 
             }
             ctx2.request_repaint();
         };
-        let hasil = kerjakan_job(&data, &toko, &set, &sizes, &job, &log, &prog);
+        let hasil = match (&job.dari_layout, &bawaan) {
+            (Some(k), _) => kerjakan_dari_layout(&data, &job, k, &log, &prog),
+            (None, Some((toko, set, sizes))) => kerjakan_job(&data, toko, set, sizes, &job, &log, &prog),
+            (None, None) => Err(anyhow::anyhow!("setelan antrian belum ada, tekan Proses semua")),
+        };
         match hasil {
             Ok(_) => {
                 log("Selesai.".into());
@@ -4175,6 +4224,23 @@ fn proses_antrian(aq: &Arc<Mutex<antrian::Antrian>>, ctx: &egui::Context, data: 
             }
         }
     });
+}
+
+/// Job dari tombol Ekspor Layout Pola: setelan panel, ukuran & set yang dipilih saat itu.
+fn kerjakan_dari_layout(
+    data: &Path,
+    job: &antrian::Job,
+    k: &antrian::JobLayout,
+    log: &dyn Fn(String),
+    prog: &(dyn Fn(f32) + Sync),
+) -> anyhow::Result<()> {
+    log("Membuka mentahan…".into());
+    let m = layout::muat_mentahan(&job.mentahan)?;
+    let m2 = match &k.mentahan2 {
+        Some(p) => Some(layout::muat_mentahan(p)?),
+        None => None,
+    };
+    ekspor_satu(data, &k.toko, &k.set, &k.ukuran, &m, m2.as_ref(), &k.atur, log, prog)
 }
 
 /// Satu job antrian: buka mentahan, petakan dari mockup acuan (kalau ada), lalu ekspor.
