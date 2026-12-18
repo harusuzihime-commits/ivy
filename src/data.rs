@@ -46,6 +46,9 @@ pub struct Toko {
     pub mockup_depan: String,
     #[serde(default)]
     pub mockup_belakang: String,
+    /// PSD yang depan & belakangnya berdampingan dalam satu gambar
+    #[serde(default)]
+    pub mockup_gabungan: String,
     #[serde(default)]
     pub catatan: String,
 }
@@ -68,6 +71,7 @@ impl Toko {
             isi_tepi: cermin(),
             mockup_depan: String::new(),
             mockup_belakang: String::new(),
+            mockup_gabungan: String::new(),
             catatan: String::new(),
         }
     }

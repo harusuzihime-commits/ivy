@@ -105,6 +105,7 @@ pub struct App {
     upscale: HalAlat,
     mockup: HalAlat,
     mockup_toko: String,
+    mk: HalMockup,
     konversi: HalAlat,
     set_vector: alat::SetelanVector,
     set_upscale: alat::SetelanUpscale,
@@ -159,6 +160,7 @@ impl App {
             upscale: HalAlat::default(),
             mockup: HalAlat::default(),
             mockup_toko: String::new(),
+            mk: HalMockup::default(),
             konversi: HalAlat::default(),
             set_vector: Default::default(),
             set_upscale: Default::default(),
@@ -768,6 +770,7 @@ fn samakan_depan(atur: &mut HashMap<String, layout::AturPanel>, sebelum: &HashMa
                     p.balik_h = n.balik_h;
                     p.balik_v = n.balik_v;
                     p.polos = n.polos;
+                    p.sumber = n.sumber;
                     p.warna = n.warna;
                     m.insert(b.to_string(), p);
                 }
@@ -841,7 +844,10 @@ impl eframe::App for App {
                 self.layout.tampil(ui, &self.data, &toko)
             }
             Hal::Mockup => {
-                egui::ScrollArea::vertical().show(ui, |ui| self.hal_mockup(ui));
+                let toko = self.setelan.toko().clone();
+                if self.mk.tampil(ui, &self.data, &toko) {
+                    self.hal = Hal::Toko;
+                }
             }
             Hal::Po => {
                 egui::ScrollArea::vertical().show(ui, |ui| self.po.tampil(ui, &mut self.setelan, &self.data));
@@ -1181,6 +1187,10 @@ struct HalLayout {
     jalur: Option<PathBuf>,
     mentahan: Option<Arc<Mentahan>>,
     sumber_prev: Option<Sumber>,
+    /// mentahan kedua (mis. motif belakang beda), dipakai panel yang memilih sumber 2
+    mentahan2: Option<Arc<Mentahan>>,
+    sumber_prev2: Option<Sumber>,
+    sumber_besar2: Arc<Mutex<Option<Arc<layout::Sumber>>>>,
     size: String,
     pilih: BTreeMap<String, bool>,
     atur: HashMap<String, AturPanel>,
@@ -1296,11 +1306,37 @@ impl HalLayout {
                 }
                 self.atur = self.muat_atur(data, toko, &m.nama);
                 self.mentahan = Some(Arc::new(m));
+                self.mentahan2 = None;
+                self.sumber_prev2 = None;
+                *self.sumber_besar2.lock().unwrap() = None;
+                if let Some(p2) = cari_mentahan2(&p) {
+                    self.pasang_mentahan2(p2);
+                }
                 self.jalur = Some(p);
                 self.kotor = true;
                 self.galat.clear();
             }
             Err(e) => { lapor::error(format!("Buka mentahan gagal: {e:#}")); self.galat = format!("{e:#}") }
+        }
+    }
+
+    /// Pasang mentahan 2. Kalau belum ada panel yang memakainya, panel belakang otomatis memakai mentahan 2.
+    fn pasang_mentahan2(&mut self, p: PathBuf) {
+        match layout::muat_mentahan(&p) {
+            Ok(m) => {
+                self.sumber_prev2 = Some(m.sumber_rgba(1400));
+                *self.sumber_besar2.lock().unwrap() = None;
+                self.mentahan2 = Some(Arc::new(m));
+                let dipakai = self.atur.values().any(|ap| ap.values().any(|a| a.sumber == 1));
+                if !dipakai {
+                    let semua = self.atur.entry(SEMUA.to_string()).or_default();
+                    for n in ["<BELAKANG>", "<BELAKANG_ATAS>"] {
+                        semua.entry(n.to_string()).or_default().sumber = 1;
+                    }
+                }
+                self.kotor = true;
+            }
+            Err(e) => self.galat = format!("Mentahan 2: {e:#}"),
         }
     }
 
@@ -1325,6 +1361,7 @@ impl HalLayout {
             let atur = atur_efektif(&self.atur, &size);
             let kode = format!("{nama} - {size}");
             let src = self.sumber_prev.as_ref().unwrap();
+            let src2 = self.sumber_prev2.as_ref();
             let sus = layout::susun(&layout::Masukan {
                 pola: &pola,
                 cfg: &cfg,
@@ -1339,6 +1376,7 @@ impl HalLayout {
             let buf = layout::render_utuh(&Pelukis {
                 sus: &sus,
                 src,
+                src2,
                 tinta: layout::TINTA_RGB,
                 tepi: isi_tepi(toko),
                 kubik: false,
@@ -1390,6 +1428,8 @@ impl HalLayout {
         let editorial = !self.tampil_cetak;
         let keluar = self.tajam.clone();
         let cache = self.sumber_besar.clone();
+        let cache2 = self.sumber_besar2.clone();
+        let m2 = self.mentahan2.clone();
         let ctx = ctx.clone();
         self.tajam_jalan = true;
         std::thread::spawn(move || {
@@ -1397,6 +1437,11 @@ impl HalLayout {
                 let mut c = cache.lock().unwrap();
                 c.get_or_insert_with(|| Arc::new(m.sumber_rgba(3200))).clone()
             };
+            let src2: Option<Arc<layout::Sumber>> = m2.map(|m2| {
+                let mut c = cache2.lock().unwrap();
+                c.get_or_insert_with(|| Arc::new(m2.sumber_rgba(3200))).clone()
+            });
+
             let hasil = layout::susun(&layout::Masukan {
                 pola: &pola,
                 cfg: &cfg,
@@ -1409,7 +1454,7 @@ impl HalLayout {
             });
             if let Ok(sus) = hasil {
                 let sus = if editorial { layout::tata_editorial(&sus) } else { sus };
-                let buf = layout::render_utuh(&Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_RGB, tepi, kubik: false });
+                let buf = layout::render_utuh(&Pelukis { sus: &sus, src: &src, src2: src2.as_deref(), tinta: layout::TINTA_RGB, tepi, kubik: false });
                 *keluar.lock().unwrap() = Some((versi, Some((sus, buf)), dpi));
             } else {
                 *keluar.lock().unwrap() = Some((versi, None, dpi));
@@ -1828,6 +1873,33 @@ impl HalLayout {
             }
             ui.add_space(12.0);
 
+            // ---------- mentahan 2
+            ui.horizontal(|ui| {
+                tema::sub(ui, "Mentahan 2");
+                tema::info(ui, "Tidak wajib. Untuk motif belakang yang beda dari depan. Panel belakang otomatis memakai mentahan 2; panel lain bisa dipindah di setelan panel (Gambar: Mentahan 1 / 2). File \"<nama> 2\" atau \"<nama> bel\" di folder yang sama terpasang sendiri.");
+            });
+            ui.horizontal(|ui| {
+                match &self.mentahan2 {
+                    Some(m2) => {
+                        tema::lencana(ui, &m2.nama, tema::UNGU_MUDA);
+                        if tema::tombol(ui, "Hapus") {
+                            self.mentahan2 = None;
+                            self.sumber_prev2 = None;
+                            *self.sumber_besar2.lock().unwrap() = None;
+                            self.kotor = true;
+                        }
+                    }
+                    None => {
+                        if tema::tombol(ui, "Pilih mentahan 2") && self.mentahan.is_some() {
+                            if let Some(p) = rfd::FileDialog::new().add_filter("Gambar", &["jpg", "jpeg", "png", "tif", "tiff", "webp", "bmp"]).pick_file() {
+                                self.pasang_mentahan2(p);
+                            }
+                        }
+                    }
+                }
+            });
+            ui.add_space(12.0);
+
             // ---------- mockup acuan
             ui.horizontal(|ui| {
                 tema::sub(ui, "Mockup acuan");
@@ -2052,6 +2124,12 @@ impl HalLayout {
                 ui.checkbox(&mut a.balik_h, "Cermin kiri-kanan");
                 ui.checkbox(&mut a.balik_v, "atas-bawah");
             });
+            if self.mentahan2.is_some() {
+                ui.horizontal(|ui| {
+                    tema::label(ui, "Gambar");
+                    tema::pilihan(ui, &mut a.sumber, &[(0u8, "Mentahan 1"), (1u8, "Mentahan 2")]);
+                });
+            }
             ui.checkbox(&mut a.polos, "Polos (tanpa motif, satu warna)");
             if a.polos {
                 ui.add_space(4.0);
@@ -2167,6 +2245,7 @@ impl HalLayout {
 
     fn ekspor(&mut self, ctx: &egui::Context, data: &Path, toko: &Toko, ukuran: &[String]) {
         let Some(m) = self.mentahan.clone() else { return };
+        let m2 = self.mentahan2.clone();
         let sizes: Vec<String> = ukuran.iter().filter(|u| self.pilih.get(*u).copied().unwrap_or(false)).cloned().collect();
         let atur = self.atur.clone();
         let data = data.to_path_buf();
@@ -2182,7 +2261,7 @@ impl HalLayout {
             let log = |x: String| catat(t, x);
             let tt = t.clone();
             let prog = move |f: f32| tt.lock().unwrap().progres = f;
-            match ekspor_satu(&data, &toko, &set, &sizes, &m, &atur, &log, &prog) {
+            match ekspor_satu(&data, &toko, &set, &sizes, &m, m2.as_deref(), &atur, &log, &prog) {
                 Err(e) => catat(t, format!("GAGAL: {e}")),
                 Ok(_) => catat(t, "Selesai."),
             }
@@ -2198,6 +2277,7 @@ pub fn ekspor_satu(
     set: &str,
     sizes: &[String],
     m: &layout::Mentahan,
+    m2: Option<&layout::Mentahan>,
     atur: &HashMap<String, AturPanel>,
     log: &dyn Fn(String),
     progres: &(dyn Fn(f32) + Sync),
@@ -2206,6 +2286,13 @@ pub fn ekspor_satu(
     log("Menyiapkan warna CMYK…".into());
     let warna = layout::Warna::baru(&data.join("profiles").join("JapanColor2001Coated.icc"))?;
     let src = m.sumber_cmyk(&warna)?;
+    let src2 = match m2 {
+        Some(m2) => {
+            log(format!("Mentahan 2: {}", m2.nama));
+            Some(m2.sumber_cmyk(&warna)?)
+        }
+        None => None,
+    };
     let config = baca_config(data, toko)?;
     // bagian mockup dihitung satu langkah
     let n = sizes.len() as f32 + if daftar_mockup(toko).is_empty() { 0.0 } else { 1.0 };
@@ -2239,23 +2326,29 @@ pub fn ekspor_satu(
         }
         layout::warna_ke_cmyk(&mut sus, &warna);
         let out = hasil.join(&m.nama).join(format!("{}_{size}.jpg", m.nama));
-        let p = Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: isi_tepi(toko), kubik: true };
+        let p = Pelukis { sus: &sus, src: &src, src2: src2.as_ref(), tinta: layout::TINTA_CMYK, tepi: isi_tepi(toko), kubik: true };
         let i0 = i as f32;
         layout::simpan_jpg_cmyk(&p, 300, &warna.icc, &out, &|f| progres((i0 + f) / n))?;
         log(format!("OK  {size}: {} ({:.0} dtk)", out.display(), mulai_t.elapsed().as_secs_f32()));
     }
-    let motif = mockup::Motif { rgb: m.rgb.clone(), w: m.w, h: m.h };
+    let motif = mockup::Motif::dari_rgb(&m.rgb, m.w, m.h);
+    let motif2 = m2.map(|m| mockup::Motif::dari_rgb(&m.rgb, m.w, m.h));
     for (sisi, psd) in daftar_mockup(toko) {
-        log(format!("Membuat mockup {sisi}…"));
-        let out = hasil.join(&m.nama).join(format!("{}_mockup_{sisi}.jpg", m.nama));
-        match mockup::buat(&psd, &motif, &out) {
-            Ok(h) => {
-                log(format!("OK  mockup {sisi}: {}", out.display()));
-                for p in &h.peringatan {
-                    log(format!("    ! {p}"));
+        let nm = sisi.nama();
+        log(format!("Membuat mockup {nm}…"));
+        let jadi = mockup::Mockup::buka(&psd)
+            .and_then(|mut mk| mockup::render_sisi(&mut mk, sisi, &motif, motif2.as_ref(), [Default::default(); 2]))
+            .and_then(|(h, potong)| mockup::simpan_sisi(&h, potong, &hasil.join(&m.nama), &m.nama, sisi).map(|p| (h, p)));
+        match jadi {
+            Ok((h, p)) => {
+                for f in p {
+                    log(format!("OK  mockup {nm}: {}", f.display()));
+                }
+                for c in &h.peringatan {
+                    log(format!("    ! {c}"));
                 }
             }
-            Err(e) => log(format!("GAGAL mockup {sisi}: {e:#}")),
+            Err(e) => log(format!("GAGAL mockup {nm}: {e:#}")),
         }
     }
     progres(1.0);
@@ -2531,8 +2624,8 @@ impl HalPo {
 // ------------------------------------------------------------------ mockup
 
 /// Mockup PSD toko yang sudah diisi: (sisi, jalur).
-fn daftar_mockup(toko: &Toko) -> Vec<(&'static str, PathBuf)> {
-    [("depan", &toko.mockup_depan), ("belakang", &toko.mockup_belakang)]
+fn daftar_mockup(toko: &Toko) -> Vec<(mockup::Sisi, PathBuf)> {
+    [(mockup::Sisi::Depan, &toko.mockup_depan), (mockup::Sisi::Belakang, &toko.mockup_belakang), (mockup::Sisi::Gabungan, &toko.mockup_gabungan)]
         .into_iter()
         .filter(|(_, p)| !p.trim().is_empty())
         .map(|(s, p)| (s, PathBuf::from(p.trim())))
@@ -2540,62 +2633,387 @@ fn daftar_mockup(toko: &Toko) -> Vec<(&'static str, PathBuf)> {
 }
 
 impl App {
-    fn hal_mockup(&mut self, ui: &mut egui::Ui) {
-        tema::kepala_ikon(ui, Some(ikon_hal(Hal::Mockup)), "Mockup", "Motif dipasang ke smart object di PSD mockup toko. Tekstur, lipatan dan bayangan kain tetap dari PSD.");
-        let toko = self.setelan.toko().clone();
-        // folder hasil ikut toko aktif, kecuali diganti manual
-        let bawaan = toko.folder_hasil(&self.data);
-        if self.mockup_toko != toko.nama {
-            self.mockup_toko = toko.nama.clone();
-            self.mockup.keluar = Some(bawaan);
-        }
-        self.mockup.pilih_file(ui, "IVY_MOCKUP");
-        let psd = daftar_mockup(&toko);
-        let mut jalan = false;
-        tema::kotak(ui, |ui| {
-            tema::langkah(ui, 2, &format!("Mockup toko {}", toko.nama));
-            if psd.is_empty() {
-                ui.colored_label(tema::MERAH, "Toko ini belum punya file mockup. Isi \"Mockup depan\" dan \"Mockup belakang\" (PSD/PSB) di halaman Toko.");
-                if tema::tombol(ui, "Buka halaman Toko") {
-                    self.hal = Hal::Toko;
-                }
-            } else {
-                for (sisi, p) in &psd {
-                    ui.horizontal(|ui| {
-                        tema::label(ui, sisi);
-                        tema::jalur(ui, &p.display().to_string());
-                        if !p.exists() {
-                            ui.colored_label(tema::MERAH, "file tidak ditemukan");
-                        }
-                    });
-                }
-                ui.label(RichText::new("Hasil disimpan ke <folder>/<nama gambar>/<nama>_mockup_depan.jpg. Setelah ekspor layout, mockup juga dibuat otomatis.").small().color(tema::REDUP));
-            }
-            ui.add_space(10.0);
-            jalan = !psd.is_empty() && self.mockup.tombol(ui, "Buat mockup");
-            tampil_tugas(ui, &self.mockup.tugas);
-        });
-        if jalan {
-            self.mockup.jalankan(ui.ctx(), "IVY_MOCKUP", move |p, out, _, _f| {
-                let motif = mockup::Motif::dari_file(p)?;
-                let nama = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                let mut akhir = out.to_path_buf();
-                let mut catatan = Vec::new();
-                for (sisi, psd) in &psd {
-                    akhir = out.join(&nama).join(format!("{nama}_mockup_{sisi}.jpg"));
-                    let h = mockup::buat(psd, &motif, &akhir)?;
-                    catatan.extend(h.peringatan.into_iter().map(|p| format!("{sisi}: {p}")));
-                }
-                if !catatan.is_empty() {
-                    // mockup tetap jadi; cukup dicatat, bukan dianggap gagal
-                    crate::lapor::catat(format!("Mockup {nama}: {}", catatan.join("; ")));
-                }
-                Ok(akhir)
-            });
-        }
+    // halaman Mockup: lihat HalMockup
+}
+
+
+// ------------------------------------------------------------------ Mockup (live view)
+
+type HasilMockup = (u64, Result<(egui::ColorImage, (u32, u32), Vec<(usize, [f64; 4])>), String>);
+
+/// Halaman Mockup: kiri gambar & PSD, tengah live view (seret = geser motif, gulir = skala), kanan setelan & simpan.
+#[derive(Default)]
+struct HalMockup {
+    motif: [Option<PathBuf>; 2],
+    dimuat: [Option<Arc<mockup::Motif>>; 2],
+    tex_motif: [Option<egui::TextureHandle>; 2],
+    /// PSD yang tampil: indeks di daftar_mockup toko
+    pilih: usize,
+    /// penempatan per PSD (depan, belakang, gabungan) x motif (depan, belakang)
+    pn: [[mockup::Penempatan; 2]; 3],
+    tex: Option<egui::TextureHandle>,
+    ukuran_psd: (u32, u32),
+    slot: Vec<(usize, [f64; 4])>,
+    versi: u64,
+    hasil: Arc<Mutex<Option<HasilMockup>>>,
+    jalan: bool,
+    kotor: bool,
+    cache: Arc<Mutex<Option<(PathBuf, mockup::Mockup)>>>,
+    galat: Option<String>,
+    seret: Option<usize>,
+    log: Arc<Mutex<Vec<String>>>,
+    menyimpan: Arc<std::sync::atomic::AtomicBool>,
+    toko: String,
+}
+
+fn indeks_sisi(s: mockup::Sisi) -> usize {
+    match s {
+        mockup::Sisi::Depan => 0,
+        mockup::Sisi::Belakang => 1,
+        mockup::Sisi::Gabungan => 2,
     }
 }
 
+impl HalMockup {
+    fn pasang_motif(&mut self, i: usize, p: PathBuf) {
+        match mockup::Motif::dari_file(&p) {
+            Ok(m) => {
+                self.dimuat[i] = Some(Arc::new(m));
+                self.motif[i] = Some(p.clone());
+                self.tex_motif[i] = None;
+                self.kotor = true;
+                self.galat = None;
+                if i == 0 && self.motif[1].is_none() {
+                    if let Some(p2) = cari_mentahan2(&p) {
+                        self.pasang_motif(1, p2);
+                    }
+                }
+            }
+            Err(e) => self.galat = Some(format!("{e:#}")),
+        }
+    }
+
+    /// Render live view di latar (PSD disimpan di cache supaya tidak dibaca ulang).
+    fn render(&mut self, ctx: &egui::Context, psd: PathBuf, sisi: mockup::Sisi) {
+        let Some(m1) = self.dimuat[0].clone() else { return };
+        let m2 = self.dimuat[1].clone();
+        let pn = self.pn[indeks_sisi(sisi)];
+        self.versi += 1;
+        let versi = self.versi;
+        let keluar = self.hasil.clone();
+        let cache = self.cache.clone();
+        let ctx = ctx.clone();
+        self.jalan = true;
+        self.kotor = false;
+        std::thread::spawn(move || {
+            let r = (|| -> anyhow::Result<_> {
+                let mut c = cache.lock().unwrap();
+                if c.as_ref().map(|(p, _)| p != &psd).unwrap_or(true) {
+                    *c = Some((psd.clone(), mockup::Mockup::buka(&psd)?));
+                }
+                let mk = &mut c.as_mut().unwrap().1;
+                let (h, _) = mockup::render_sisi(mk, sisi, &m1, m2.as_deref(), pn)?;
+                let slot = mockup::kotak_slot(mk, sisi);
+                let img = image::RgbImage::from_raw(h.w, h.h, h.rgb).ok_or_else(|| anyhow::anyhow!("hasil rusak"))?;
+                let k = (1400.0 / h.w.max(h.h) as f32).min(1.0);
+                let (tw, th) = (((h.w as f32) * k).max(1.0) as u32, ((h.h as f32) * k).max(1.0) as u32);
+                let kecil = image::imageops::resize(&img, tw, th, image::imageops::FilterType::Triangle);
+                let rgba = image::DynamicImage::ImageRgb8(kecil).to_rgba8();
+                Ok((ke_warna(rgba), (h.w, h.h), slot))
+            })()
+            .map_err(|e| format!("{e:#}"));
+            *keluar.lock().unwrap() = Some((versi, r));
+            ctx.request_repaint();
+        });
+    }
+
+    fn simpan_semua(&mut self, ctx: &egui::Context, data: &Path, toko: &Toko) {
+        let Some(m1) = self.dimuat[0].clone() else { return };
+        let m2 = self.dimuat[1].clone();
+        let nama = self.motif[0].as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "mockup".into());
+        let folder = toko.folder_hasil(data).join(&nama);
+        let daftar = daftar_mockup(toko);
+        let pn = self.pn;
+        let log = self.log.clone();
+        let jalan = self.menyimpan.clone();
+        jalan.store(true, std::sync::atomic::Ordering::SeqCst);
+        log.lock().unwrap().clear();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            for (sisi, psd) in daftar {
+                let nm = sisi.nama();
+                log.lock().unwrap().push(format!("Membuat mockup {nm}…"));
+                ctx.request_repaint();
+                let r = mockup::Mockup::buka(&psd)
+                    .and_then(|mut mk| mockup::render_sisi(&mut mk, sisi, &m1, m2.as_deref(), pn[indeks_sisi(sisi)]))
+                    .and_then(|(h, potong)| mockup::simpan_sisi(&h, potong, &folder, &nama, sisi));
+                let mut l = log.lock().unwrap();
+                match r {
+                    Ok(fs) => fs.iter().for_each(|f| l.push(format!("OK  {}", f.display()))),
+                    Err(e) => {
+                        lapor::error(format!("Mockup {nm}: {e:#}"));
+                        l.push(format!("GAGAL {nm}: {e:#}"));
+                    }
+                }
+            }
+            log.lock().unwrap().push("Selesai.".into());
+            jalan.store(false, std::sync::atomic::Ordering::SeqCst);
+            ctx.request_repaint();
+        });
+    }
+
+    /// true = minta pindah ke halaman Toko
+    fn tampil(&mut self, ui: &mut egui::Ui, data: &Path, toko: &Toko) -> bool {
+        let mut ke_toko = false;
+        if self.toko != toko.nama {
+            self.toko = toko.nama.clone();
+            self.pilih = 0;
+            self.kotor = true;
+        }
+        tema::kepala_ikon(ui, Some(ikon_hal(Hal::Mockup)), "Mockup", "Motif dipasang ke smart object PSD mockup toko. Seret motif di pratinjau untuk menggeser, gulir untuk memperbesar, lalu simpan.");
+        let ctx = ui.ctx().clone();
+        // seret file dari Explorer
+        let jatuh: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        for p in jatuh.into_iter().filter(|p| alat::adalah_gambar(p)) {
+            let i = if self.motif[0].is_some() && cari_mentahan2(self.motif[0].as_ref().unwrap()).as_ref() == Some(&p) { 1 } else { 0 };
+            self.pasang_motif(i, p);
+        }
+        let daftar = daftar_mockup(toko);
+        if self.pilih >= daftar.len() {
+            self.pilih = 0;
+        }
+        // hasil render latar
+        if let Some((v, r)) = self.hasil.lock().unwrap().take() {
+            if v == self.versi {
+                self.jalan = false;
+                match r {
+                    Ok((img, ukuran, slot)) => {
+                        match &mut self.tex {
+                            Some(t) => t.set(img, egui::TextureOptions::LINEAR),
+                            None => self.tex = Some(ctx.load_texture("mockup-live", img, egui::TextureOptions::LINEAR)),
+                        }
+                        self.ukuran_psd = ukuran;
+                        self.slot = slot;
+                        self.galat = None;
+                    }
+                    Err(e) => self.galat = Some(e),
+                }
+            }
+        }
+        let menekan = ctx.input(|i| i.pointer.any_down());
+        if self.kotor && !self.jalan && !menekan {
+            if let Some((sisi, psd)) = daftar.get(self.pilih).cloned() {
+                self.render(&ctx, psd, sisi);
+            }
+        }
+
+        let area = egui::Rect::from_min_max(ui.cursor().min, ui.max_rect().max);
+        let g = tema::GESER as f32;
+        let (lebar_kiri, lebar_kanan) = (250.0, 330.0);
+        let kiri = egui::Rect::from_min_max(area.min, egui::pos2(area.min.x + lebar_kiri - g, area.max.y - g));
+        let kanan = egui::Rect::from_min_max(egui::pos2(area.max.x - lebar_kanan, area.min.y), egui::pos2(area.max.x - g, area.max.y - g));
+        let tengah = egui::Rect::from_min_max(egui::pos2(kiri.max.x + g + 18.0, area.min.y), egui::pos2(kanan.min.x - 18.0, area.max.y - g));
+        let bingkai = |ui: &egui::Ui, r: egui::Rect| {
+            let p = ui.painter();
+            p.rect_filled(r.translate(Vec2::splat(g)), 2.0, tema::HITAM);
+            p.rect(r, 2.0, tema::PUTIH, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+        };
+
+        // ---------- kiri: gambar & PSD
+        bingkai(ui, kiri);
+        ui.scope_builder(egui::UiBuilder::new().id_salt("mockup-kiri").max_rect(kiri.shrink(14.0)), |ui| {
+            egui::ScrollArea::vertical().id_salt("mockup-kiri-s").auto_shrink([false, false]).show(ui, |ui| {
+                for (i, judul, ket) in [(0usize, "Motif depan", "Gambar mentahan utama."), (1, "Motif belakang", "Tidak wajib. Kosong = sama dengan depan. File \"<nama> 2\" / \"<nama> bel\" terpasang sendiri.")] {
+                    ui.horizontal(|ui| {
+                        tema::sub(ui, judul);
+                        tema::info(ui, ket);
+                    });
+                    let lebar = ui.available_width();
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(lebar, 120.0), Sense::click());
+                    let pp = ui.painter();
+                    pp.rect(r, 2.0, if resp.hovered() { tema::STABILO } else { Color32::from_rgb(0xF2, 0xF2, 0xEE) }, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+                    if self.tex_motif[i].is_none() {
+                        if let Some(m) = &self.dimuat[i] {
+                            let k = (240.0 / m.w.max(m.h) as f32).min(1.0);
+                            let (tw, th) = ((m.w as f32 * k).max(1.0) as u32, (m.h as f32 * k).max(1.0) as u32);
+                            if let Some(img) = image::RgbImage::from_raw(m.w as u32, m.h as u32, m.rgb.clone()) {
+                                let kecil = image::imageops::thumbnail(&img, tw, th);
+                                let rgba = image::DynamicImage::ImageRgb8(kecil).to_rgba8();
+                                self.tex_motif[i] = Some(ctx.load_texture(format!("motif-{i}"), ke_warna(rgba), egui::TextureOptions::LINEAR));
+                            }
+                        }
+                    }
+                    match &self.tex_motif[i] {
+                        Some(t) => {
+                            let ts = t.size_vec2();
+                            let s = ((r.width() - 16.0) / ts.x).min((r.height() - 16.0) / ts.y);
+                            let kotak = egui::Rect::from_center_size(r.center(), ts * s);
+                            pp.image(t.id(), kotak, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                        }
+                        None => {
+                            pp.text(r.center(), egui::Align2::CENTER_CENTER, "+ PILIH GAMBAR", tema::f_judul(18.0), tema::HITAM);
+                        }
+                    }
+                    if resp.clicked() {
+                        if let Some(p) = rfd::FileDialog::new().add_filter("Gambar", &["jpg", "jpeg", "png", "tif", "tiff", "webp", "bmp"]).pick_file() {
+                            self.pasang_motif(i, p);
+                        }
+                    }
+                    if let Some(p) = self.motif[i].clone() {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(p.file_name().unwrap_or_default().to_string_lossy()).small().color(tema::REDUP));
+                            if i == 1 && tema::tombol(ui, "Hapus") {
+                                self.motif[1] = None;
+                                self.dimuat[1] = None;
+                                self.tex_motif[1] = None;
+                                self.kotor = true;
+                            }
+                        });
+                    }
+                    ui.add_space(10.0);
+                }
+                tema::sub(ui, "PSD mockup toko");
+                if daftar.is_empty() {
+                    ui.colored_label(tema::MERAH, "Toko ini belum punya PSD mockup.");
+                } else {
+                    for (n, (sisi, p)) in daftar.iter().enumerate() {
+                        let label = match sisi {
+                            mockup::Sisi::Depan => "Depan",
+                            mockup::Sisi::Belakang => "Belakang",
+                            mockup::Sisi::Gabungan => "Depan + belakang",
+                        };
+                        if tema::chip(ui, label, self.pilih == n) && self.pilih != n {
+                            self.pilih = n;
+                            self.kotor = true;
+                        }
+                        if !p.exists() {
+                            ui.colored_label(tema::MERAH, "file tidak ditemukan");
+                        }
+                    }
+                }
+                ui.add_space(6.0);
+                if tema::tombol(ui, "Atur PSD di halaman Toko") {
+                    ke_toko = true;
+                }
+            });
+        });
+
+        // ---------- tengah: live view
+        bingkai(ui, tengah);
+        let dalam = tengah.shrink(12.0);
+        let resp = ui.interact(dalam, ui.id().with("mockup-live"), Sense::click_and_drag());
+        let sisi_aktif = daftar.get(self.pilih).map(|d| d.0);
+        match (&self.tex, sisi_aktif) {
+            (Some(t), Some(sisi)) if self.dimuat[0].is_some() => {
+                let ts = t.size_vec2();
+                let s = (dalam.width() / ts.x).min((dalam.height() - 24.0) / ts.y);
+                let kotak = egui::Rect::from_center_size(dalam.center() - Vec2::new(0.0, 12.0), ts * s);
+                let p = ui.painter_at(dalam);
+                p.image(t.id(), kotak, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                // psd px -> layar
+                let kpsd = kotak.width() / self.ukuran_psd.0.max(1) as f32;
+                let ke_layar = |k: &[f64; 4]| egui::Rect::from_min_max(kotak.min + Vec2::new(k[0] as f32, k[1] as f32) * kpsd, kotak.min + Vec2::new(k[2] as f32, k[3] as f32) * kpsd);
+                let di_slot = |pos: egui::Pos2| self.slot.iter().find(|(_, k)| ke_layar(k).contains(pos)).map(|(i, k)| (*i, *k));
+                if resp.drag_started() {
+                    self.seret = resp.interact_pointer_pos().and_then(|q| di_slot(q)).map(|(i, _)| i);
+                }
+                let si = indeks_sisi(sisi);
+                if let (Some(i), true) = (self.seret, resp.dragged()) {
+                    if let Some((_, k)) = self.slot.iter().find(|(j, _)| *j == i) {
+                        let r = ke_layar(k);
+                        let d = resp.drag_delta();
+                        let pn = &mut self.pn[si][i];
+                        pn.dx += (d.x / r.width().max(1.0)) as f64;
+                        pn.dy += (d.y / r.height().max(1.0)) as f64;
+                        self.kotor = true;
+                    }
+                }
+                if resp.drag_stopped() {
+                    self.seret = None;
+                }
+                if let Some(pos) = resp.hover_pos() {
+                    if let Some((i, k)) = di_slot(pos) {
+                        p.rect_stroke(ke_layar(&k), 0.0, Stroke::new(2.0, tema::UNGU), egui::StrokeKind::Outside);
+                        let gulir = ctx.input(|x| x.smooth_scroll_delta.y);
+                        if gulir.abs() > 0.1 {
+                            let pn = &mut self.pn[si][i];
+                            pn.skala = (pn.skala * (gulir as f64 * 0.002).exp()).clamp(0.2, 5.0);
+                            self.kotor = true;
+                        }
+                    }
+                }
+                let ket = if self.jalan { "Memperbarui…" } else { "Seret motif untuk menggeser · gulir untuk memperbesar/memperkecil" };
+                p.text(egui::pos2(dalam.center().x, dalam.max.y - 8.0), egui::Align2::CENTER_BOTTOM, ket, egui::FontId::proportional(13.0), tema::REDUP);
+            }
+            _ => {
+                let p = ui.painter_at(dalam);
+                let teks = if self.dimuat[0].is_none() {
+                    "Pilih motif di kolom kiri, atau seret file gambar ke sini."
+                } else if daftar.is_empty() {
+                    "Isi PSD mockup toko di halaman Toko."
+                } else {
+                    "Menyiapkan pratinjau…"
+                };
+                p.text(dalam.center() - Vec2::new(0.0, 14.0), egui::Align2::CENTER_CENTER, "PRATINJAU MOCKUP", tema::f_judul(26.0), tema::HITAM);
+                p.text(dalam.center() + Vec2::new(0.0, 18.0), egui::Align2::CENTER_CENTER, teks, egui::FontId::proportional(14.0), tema::REDUP);
+            }
+        }
+        if let Some(e) = &self.galat {
+            ui.painter().text(dalam.left_top() + Vec2::new(6.0, 6.0), egui::Align2::LEFT_TOP, e, egui::FontId::proportional(13.0), tema::MERAH);
+        }
+
+        // ---------- kanan: posisi & simpan
+        bingkai(ui, kanan);
+        ui.scope_builder(egui::UiBuilder::new().id_salt("mockup-kanan").max_rect(kanan.shrink(16.0)), |ui| {
+            egui::ScrollArea::vertical().id_salt("mockup-kanan-s").auto_shrink([false, false]).show(ui, |ui| {
+                if let Some(sisi) = sisi_aktif {
+                    let si = indeks_sisi(sisi);
+                    let motif_ada: Vec<usize> = match sisi {
+                        mockup::Sisi::Depan => vec![0],
+                        mockup::Sisi::Belakang => vec![1],
+                        mockup::Sisi::Gabungan => vec![0, 1],
+                    };
+                    for i in motif_ada {
+                        tema::sub(ui, if i == 0 { "Posisi motif depan" } else { "Posisi motif belakang" });
+                        let pn = &mut self.pn[si][i];
+                        let lama = *pn;
+                        ui.add(egui::Slider::new(&mut pn.dx, -0.5..=0.5).text("kiri - kanan").fixed_decimals(2));
+                        ui.add(egui::Slider::new(&mut pn.dy, -0.5..=0.5).text("atas - bawah").fixed_decimals(2));
+                        ui.add(egui::Slider::new(&mut pn.skala, 0.3..=3.0).text("skala").fixed_decimals(2));
+                        if tema::tombol(ui, "Reset posisi") {
+                            *pn = mockup::Penempatan::default();
+                        }
+                        if *pn != lama {
+                            self.kotor = true;
+                        }
+                        ui.add_space(10.0);
+                    }
+                }
+                tema::pemisah(ui);
+                tema::sub(ui, "Simpan");
+                let nama = self.motif[0].as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                tema::jalur(ui, &toko.folder_hasil(data).join(&nama).display().to_string());
+                ui.label(RichText::new("Semua PSD toko disimpan sekaligus. PSD depan+belakang juga dipotong jadi file depan & belakang.").small().color(tema::REDUP));
+                ui.add_space(6.0);
+                let sibuk = self.menyimpan.load(std::sync::atomic::Ordering::SeqCst);
+                ui.horizontal(|ui| {
+                    if tema::tombol_utama(ui, self.dimuat[0].is_some() && !daftar.is_empty() && !sibuk, if sibuk { "Menyimpan…" } else { "Simpan mockup" }) {
+                        self.simpan_semua(&ctx, data, toko);
+                    }
+                    if tema::tombol(ui, "Buka folder") {
+                        let f = toko.folder_hasil(data).join(&nama);
+                        let _ = std::process::Command::new("explorer").arg(if f.exists() { f } else { toko.folder_hasil(data) }).spawn();
+                    }
+                });
+                for l in self.log.lock().unwrap().iter() {
+                    let warna = if l.starts_with("GAGAL") { tema::MERAH } else { tema::REDUP };
+                    ui.label(RichText::new(l).small().color(warna));
+                }
+            });
+        });
+        ke_toko
+    }
+}
 
 // ------------------------------------------------------------------ banding sebelum/sesudah
 
@@ -3229,7 +3647,7 @@ impl App {
                         }
                     });
                     ui.end_row();
-                    for (label, field) in [("Mockup depan", &mut t.mockup_depan), ("Mockup belakang", &mut t.mockup_belakang)] {
+                    for (label, field) in [("Mockup depan", &mut t.mockup_depan), ("Mockup belakang", &mut t.mockup_belakang), ("Mockup depan+belakang (1 PSD)", &mut t.mockup_gabungan)] {
                         tema::label(ui, label);
                         ui.horizontal(|ui| {
                             ui.add(egui::TextEdit::singleline(field).desired_width(320.0).hint_text("file PSD/PSB mockup"));
@@ -3606,7 +4024,41 @@ pub fn kerjakan_job(
     } else {
         log("Tanpa mockup acuan: motif menutup panel dengan rasio pas.".into());
     }
-    ekspor_satu(data, toko, set, sizes, &m, &atur, log, prog)
+    let m2 = match cari_mentahan2(&job.mentahan) {
+        Some(p) => Some(layout::muat_mentahan(&p)?),
+        None => None,
+    };
+    if m2.is_some() {
+        // antrian: panel belakang memakai mentahan 2 bila belum diatur
+        if !atur.values().any(|ap| ap.values().any(|a| a.sumber == 1)) {
+            let semua = atur.entry(SEMUA.to_string()).or_default();
+            for n in ["<BELAKANG>", "<BELAKANG_ATAS>"] {
+                semua.entry(n.to_string()).or_default().sumber = 1;
+            }
+        }
+    }
+    ekspor_satu(data, toko, set, sizes, &m, m2.as_ref(), &atur, log, prog)
+}
+
+/// Mentahan kedua di folder yang sama: "<nama> 2", "<nama> bel", "<nama> belakang", "<nama>_back", dst.
+fn cari_mentahan2(utama: &Path) -> Option<PathBuf> {
+    let a = utama.file_stem()?.to_string_lossy().to_lowercase();
+    let dir = utama.parent()?;
+    let mut calon: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|f| f != utama && alat::adalah_gambar(f) && jenis_mockup(f).is_none())
+        .filter(|f| {
+            let b = f.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+            match b.strip_prefix(&a) {
+                Some(sisa) => matches!(sisa.trim_matches(|c: char| c == ' ' || c == '_' || c == '-' || c == '(' || c == ')'), "2" | "bel" | "blk" | "belakang" | "back" | "b"),
+                None => false,
+            }
+        })
+        .collect();
+    calon.sort();
+    calon.into_iter().next()
 }
 
 /// Setelan panel dari mockup acuan: satu skala untuk semua panel, geser badan depan & belakang,

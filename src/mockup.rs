@@ -27,6 +27,8 @@ enum Simpul {
     Grup(usize, Vec<Simpul>),
 }
 
+const MAKS_MOTIF: u32 = 3000;
+
 /// Motif yang dipasang ke slot smart object.
 pub struct Motif {
     pub rgb: Vec<u8>,
@@ -36,8 +38,18 @@ pub struct Motif {
 
 impl Motif {
     pub fn dari_file(p: &Path) -> Result<Motif> {
-        let img = crate::layout::buka_gambar(p)?.to_rgb8();
+        let img = crate::layout::buka_gambar(p)?;
+        // mockup paling besar beberapa ribu px: motif raksasa diperkecil sekali di awal supaya cepat
+        let img = if img.width().max(img.height()) > MAKS_MOTIF { img.resize(MAKS_MOTIF, MAKS_MOTIF, image::imageops::FilterType::Triangle) } else { img };
+        let img = img.to_rgb8();
         Ok(Motif { w: img.width() as usize, h: img.height() as usize, rgb: img.into_raw() })
+    }
+
+    /// Motif dari piksel RGB (mis. mentahan yang sudah terbuka), diperkecil bila terlalu besar.
+    pub fn dari_rgb(rgb: &[u8], w: usize, h: usize) -> Motif {
+        let m = Motif { rgb: rgb.to_vec(), w, h };
+        let k = MAKS_MOTIF as f64 / w.max(h) as f64;
+        if k < 1.0 { m.kecilkan(k) } else { m }
     }
     fn kecilkan(&self, k: f64) -> Motif {
         let w = ((self.w as f64 * k).round() as u32).max(1);
@@ -63,6 +75,23 @@ impl Motif {
         o
     }
 }
+
+/// Posisi motif di dalam smart object: geser (pecahan lebar/tinggi slot) dan skala (1 = pas menutup).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Penempatan {
+    pub dx: f64,
+    pub dy: f64,
+    pub skala: f64,
+}
+
+impl Default for Penempatan {
+    fn default() -> Self {
+        Penempatan { dx: 0.0, dy: 0.0, skala: 1.0 }
+    }
+}
+
+/// isi tiap smart object: uid -> (motif, penempatan)
+pub type Isi<'a> = HashMap<String, (&'a Motif, Penempatan)>;
 
 pub struct Hasil {
     pub w: u32,
@@ -137,6 +166,11 @@ impl Mockup {
         Ok(Mockup { doc, pohon, uid_motif, peringatan })
     }
 
+    /// gabungan bawaan Photoshop (RGB), kalau ada
+    pub fn gabungan_ps(&self) -> Result<Option<Vec<u8>>> {
+        self.doc.gabungan()
+    }
+
     pub fn ukuran(&self) -> (u32, u32) {
         (self.doc.w, self.doc.h)
     }
@@ -146,10 +180,47 @@ impl Mockup {
     }
 
     pub fn render(&mut self, motif: Option<&Motif>) -> Result<Hasil> {
+        match motif {
+            Some(m) => {
+                let mut isi = Isi::new();
+                isi.insert(self.uid_motif.clone(), (m, Penempatan::default()));
+                self.render_isi(Some(&isi))
+            }
+            None => self.render_isi(None),
+        }
+    }
+
+    /// Dua smart object terbesar yang berbeda, kiri & kanan (PSD depan+belakang dalam satu gambar),
+    /// plus garis potong x di antaranya.
+    pub fn slot_gabungan(&self) -> Option<(String, String, u32)> {
+        let mut luas: HashMap<String, (f64, f64, f64, f64)> = HashMap::new(); // uid -> (luas, minx, maxx, jumlah cx)
+        for ly in self.doc.layers.iter().filter(|l| !l.sembunyi) {
+            if let Some(s) = &ly.slot {
+                let q = s.quad;
+                let a = 0.5 * ((q[0] * q[3] - q[2] * q[1]) + (q[2] * q[5] - q[4] * q[3]) + (q[4] * q[7] - q[6] * q[5]) + (q[6] * q[1] - q[0] * q[7])).abs();
+                let xs = [q[0], q[2], q[4], q[6]];
+                let e = luas.entry(s.uid.clone()).or_insert((0.0, f64::MAX, f64::MIN, 0.0));
+                e.0 += a;
+                e.1 = e.1.min(xs.iter().cloned().fold(f64::MAX, f64::min));
+                e.2 = e.2.max(xs.iter().cloned().fold(f64::MIN, f64::max));
+            }
+        }
+        let mut v: Vec<(String, (f64, f64, f64, f64))> = luas.into_iter().collect();
+        v.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+        if v.len() < 2 || v[1].1.0 < 0.2 * v[0].1.0 {
+            return None;
+        }
+        let (a, b) = (&v[0], &v[1]);
+        let (kiri, kanan) = if (a.1.1 + a.1.2) <= (b.1.1 + b.1.2) { (a, b) } else { (b, a) };
+        let potong = ((kiri.1.2 + kanan.1.1) / 2.0).clamp(1.0, self.doc.w as f64 - 1.0) as u32;
+        Some((kiri.0.clone(), kanan.0.clone(), potong))
+    }
+
+    pub fn render_isi(&mut self, isi: Option<&Isi>) -> Result<Hasil> {
         let (w, h) = (self.doc.w as i32, self.doc.h as i32);
         let mut kanvas = Buf::baru(0, 0, w, h, [1.0, 1.0, 1.0, 1.0]);
         let pohon = std::mem::take(&mut self.pohon);
-        let r = self.gambar(&pohon, &mut kanvas, motif);
+        let r = self.gambar(&pohon, &mut kanvas, isi);
         self.pohon = pohon;
         r?;
         let rgb = kanvas.d.iter().flat_map(|p| [0, 1, 2].map(|c| (p[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
@@ -164,7 +235,7 @@ impl Mockup {
         Ok(Some(s as f32 / ps.len() as f32))
     }
 
-    fn gambar(&mut self, simpul: &[Simpul], dst: &mut Buf, motif: Option<&Motif>) -> Result<()> {
+    fn gambar(&mut self, simpul: &[Simpul], dst: &mut Buf, motif: Option<&Isi>) -> Result<()> {
         let mut i = 0;
         while i < simpul.len() {
             let mut j = i + 1;
@@ -261,9 +332,10 @@ impl Mockup {
     }
 
     /// Piksel layer (RGBA, sudah dikali mask) dalam kotaknya sendiri.
-    fn sumber(&self, idx: usize, motif: Option<&Motif>) -> Result<Option<Buf>> {
+    fn sumber(&self, idx: usize, isi: Option<&Isi>) -> Result<Option<Buf>> {
         let ly = self.doc.layers[idx].clone();
-        let ganti = motif.is_some() && ly.slot.as_ref().is_some_and(|s| s.uid == self.uid_motif);
+        let pasang = isi.and_then(|m| ly.slot.as_ref().and_then(|s| m.get(&s.uid))).copied();
+        let ganti = pasang.is_some();
         let (cw, ch) = (self.doc.w as i32, self.doc.h as i32);
         let mk = self.mask(&ly)?;
         // daerah kerja
@@ -300,7 +372,8 @@ impl Mockup {
         let mut b = Buf::baru(x0, y0, x1 - x0, y1 - y0, [0.0; 4]);
         if ganti {
             let s = ly.slot.as_ref().unwrap();
-            isi_slot(&mut b, motif.unwrap(), s.quad, s.ukuran);
+            let (mt, pn) = pasang.unwrap();
+            isi_slot(&mut b, mt, s.quad, s.ukuran, pn);
         } else if let Some(c) = ly.warna {
             b.d.iter_mut().for_each(|p| *p = [c[0], c[1], c[2], 1.0]);
         } else {
@@ -603,12 +676,13 @@ fn homografi(dari: &[(f64, f64); 4], ke: &[(f64, f64); 4]) -> [f64; 9] {
 }
 
 /// Isi daerah slot: motif dipasang "cover" ke kanvas smart object, lalu ke quad.
-fn isi_slot(b: &mut Buf, motif: &Motif, quad: [f64; 8], ukuran: (f64, f64)) {
+fn isi_slot(b: &mut Buf, motif: &Motif, quad: [f64; 8], ukuran: (f64, f64), pn: Penempatan) {
     let (sw, sh) = ukuran;
     let (mw, mh) = (motif.w as f64, motif.h as f64);
-    let skala = (sw / mw).max(sh / mh);
+    let skala = (sw / mw).max(sh / mh) * pn.skala.clamp(0.1, 10.0);
     let (crop_w, crop_h) = (sw / skala, sh / skala);
-    let (cx, cy) = ((mw - crop_w) / 2.0, (mh - crop_h) / 2.0);
+    // geser motif ke kanan/bawah = jendela potong bergeser ke kiri/atas
+    let (cx, cy) = ((mw - crop_w) / 2.0 - pn.dx * crop_w, (mh - crop_h) / 2.0 - pn.dy * crop_h);
     let q = [(quad[0], quad[1]), (quad[2], quad[3]), (quad[4], quad[5]), (quad[6], quad[7])];
     // perkecil dulu kalau slot jauh lebih kecil dari motif (hindari bergerigi)
     let panjang = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
@@ -638,10 +712,113 @@ fn isi_slot(b: &mut Buf, motif: &Motif, quad: [f64; 8], ukuran: (f64, f64)) {
             if u < u0 - 0.5 || u > u1 + 0.5 || v < v0 - 0.5 || v > v1 + 0.5 {
                 continue;
             }
-            let c = m.ambil(u, v);
+            // di luar motif: dicerminkan supaya tidak ada tepi kosong
+            let cermin = |t: f64, n: f64| {
+                let r = t.rem_euclid(2.0 * n);
+                if r > n { 2.0 * n - r } else { r }
+            };
+            let c = m.ambil(cermin(u, m.w as f64), cermin(v, m.h as f64));
             b.d[(y * b.w + x) as usize] = [c[0], c[1], c[2], 1.0];
         }
     }
+}
+
+/// Peran PSD mockup toko.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sisi {
+    Depan,
+    Belakang,
+    /// depan & belakang berdampingan dalam satu PSD
+    Gabungan,
+}
+
+impl Sisi {
+    pub fn nama(&self) -> &'static str {
+        match self {
+            Sisi::Depan => "depan",
+            Sisi::Belakang => "belakang",
+            Sisi::Gabungan => "gabungan",
+        }
+    }
+}
+
+/// Render satu PSD: motif depan / belakang (belakang kosong = pakai depan) dengan penempatan masing-masing.
+/// Untuk PSD gabungan juga mengembalikan garis potong x antara bagian depan dan belakang.
+pub fn render_sisi(m: &mut Mockup, sisi: Sisi, depan: &Motif, belakang: Option<&Motif>, pn: [Penempatan; 2]) -> Result<(Hasil, Option<u32>)> {
+    let bel = belakang.unwrap_or(depan);
+    let mut isi = Isi::new();
+    let mut potong = None;
+    match sisi {
+        Sisi::Depan => {
+            isi.insert(m.uid_motif.clone(), (depan, pn[0]));
+        }
+        Sisi::Belakang => {
+            isi.insert(m.uid_motif.clone(), (bel, pn[1]));
+        }
+        Sisi::Gabungan => match m.slot_gabungan() {
+            Some((ki, ka, x)) => {
+                isi.insert(ki, (depan, pn[0]));
+                isi.insert(ka, (bel, pn[1]));
+                potong = Some(x);
+            }
+            None => {
+                isi.insert(m.uid_motif.clone(), (depan, pn[0]));
+            }
+        },
+    }
+    Ok((m.render_isi(Some(&isi))?, potong))
+}
+
+/// Kotak (x0, y0, x1, y1, px PSD) slot motif per sisi: (0 = motif depan, 1 = motif belakang).
+pub fn kotak_slot(m: &Mockup, sisi: Sisi) -> Vec<(usize, [f64; 4])> {
+    let kotak = |uid: &str| -> Option<[f64; 4]> {
+        let mut k = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        let mut ada = false;
+        for ly in m.doc.layers.iter().filter(|l| !l.sembunyi) {
+            if let Some(s) = ly.slot.as_ref().filter(|s| s.uid == uid) {
+                let q = s.quad;
+                for i in 0..4 {
+                    k = [k[0].min(q[2 * i]), k[1].min(q[2 * i + 1]), k[2].max(q[2 * i]), k[3].max(q[2 * i + 1])];
+                }
+                ada = true;
+            }
+        }
+        ada.then_some(k)
+    };
+    match sisi {
+        Sisi::Depan => kotak(&m.uid_motif).map(|k| vec![(0, k)]).unwrap_or_default(),
+        Sisi::Belakang => kotak(&m.uid_motif).map(|k| vec![(1, k)]).unwrap_or_default(),
+        Sisi::Gabungan => match m.slot_gabungan() {
+            Some((ki, ka, _)) => [(0, kotak(&ki)), (1, kotak(&ka))].into_iter().filter_map(|(i, k)| k.map(|k| (i, k))).collect(),
+            None => kotak(&m.uid_motif).map(|k| vec![(0, k)]).unwrap_or_default(),
+        },
+    }
+}
+
+fn potong_hasil(h: &Hasil, x0: u32, x1: u32) -> Hasil {
+    let w = x1 - x0;
+    let mut rgb = Vec::with_capacity((w * h.h * 3) as usize);
+    for y in 0..h.h {
+        let a = ((y * h.w + x0) * 3) as usize;
+        rgb.extend_from_slice(&h.rgb[a..a + (w * 3) as usize]);
+    }
+    Hasil { w, h: h.h, rgb, peringatan: Vec::new(), slot: h.slot }
+}
+
+/// Simpan hasil satu sisi ke <folder>/<nama>_mockup_<sisi>.jpg; PSD gabungan juga dipotong jadi depan & belakang.
+pub fn simpan_sisi(h: &Hasil, potong: Option<u32>, folder: &Path, nama: &str, sisi: Sisi) -> Result<Vec<std::path::PathBuf>> {
+    let mut keluar = Vec::new();
+    let p = folder.join(format!("{nama}_mockup_{}.jpg", sisi.nama()));
+    simpan_jpg(h, &p)?;
+    keluar.push(p);
+    if let Some(x) = potong {
+        for (akhiran, a, b) in [("depan", 0, x), ("belakang", x, h.w)] {
+            let p = folder.join(format!("{nama}_mockup_gabungan_{akhiran}.jpg"));
+            simpan_jpg(&potong_hasil(h, a, b), &p)?;
+            keluar.push(p);
+        }
+    }
+    Ok(keluar)
 }
 
 /// Buat satu mockup dan simpan JPG.

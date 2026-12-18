@@ -323,11 +323,14 @@ pub struct Atur {
     /// warna isi panel polos (RGB); kosong = warna latar mentahan
     #[serde(default)]
     pub warna: Option<[u8; 3]>,
+    /// gambar sumber panel ini: 0 = mentahan utama, 1 = mentahan 2 (mis. belakang beda)
+    #[serde(default)]
+    pub sumber: u8,
 }
 
 impl Default for Atur {
     fn default() -> Self {
-        Atur { dx: 0.0, dy: 0.0, putar: 0.0, skala: 1.0, balik_h: false, balik_v: false, polos: false, warna: None }
+        Atur { dx: 0.0, dy: 0.0, putar: 0.0, skala: 1.0, balik_h: false, balik_v: false, polos: false, warna: None, sumber: 0 }
     }
 }
 
@@ -429,6 +432,8 @@ pub struct Tempel {
     /// lebar & tinggi kotak daun di halaman (cm)
     pub ukuran: (f64, f64),
     pub polos: bool,
+    /// 0 = mentahan utama, 1 = mentahan 2
+    pub sumber: u8,
     /// warna isi panel polos (RGB pilihan) dan versi tinta siap lukis (RGBA layar / CMYK cetak)
     pub warna: Option<[u8; 3]>,
     pub isi: Option<[u8; 4]>,
@@ -864,6 +869,7 @@ pub fn ikut_tampilan(sus: &mut Susunan, tampil: &Susunan) {
                 let o = (cc.0 - (rt[0] * ce.0 + rt[1] * ce.1), cc.1 - (rt[2] * ce.0 + rt[3] * ce.1));
                 e.inv = Affine { a: m[0], b: m[1], c: l[0] * o.0 + l[1] * o.1 + c.inv.c, d: m[2], e: m[3], f: l[2] * o.0 + l[3] * o.1 + c.inv.f };
                 e.polos = c.polos;
+                e.sumber = c.sumber;
                 e.warna = c.warna;
                 e.isi = c.isi;
             }
@@ -920,6 +926,7 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         rel: f64,
         polos: bool,
         warna: Option<[u8; 3]>,
+        sumber: u8,
     }
     let mut jobs: Vec<Job> = Vec::new();
     let mut moves: Vec<(*const Shape, f64, f64)> = Vec::new();
@@ -994,7 +1001,7 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             center[0] += rc * at.dx - rs * at.dy;
             center[1] += rs * at.dx + rc * at.dy;
             for leaf in &cont.leaves {
-                jobs.push(Job { leaf, nama: name.clone(), m: mm, center, k: at.skala.max(0.05), rel, polos: at.polos, warna: at.warna });
+                jobs.push(Job { leaf, nama: name.clone(), m: mm, center, k: at.skala.max(0.05), rel, polos: at.polos, warna: at.warna, sumber: at.sumber });
             }
             if pc.is_front_group {
                 let kan = cont.leaves.iter().find(|l| clean(&l.name) == "<depankanan>");
@@ -1168,6 +1175,7 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             mm: j.m,
             ukuran: (j.leaf.w, j.leaf.h),
             polos: j.polos,
+            sumber: j.sumber,
             warna: j.warna,
             isi: j.warna.map(|w| [w[0], w[1], w[2], 255]),
             tampil: [1.0, 0.0, 0.0, 1.0],
@@ -1504,6 +1512,8 @@ fn spans(poly: &[Vec<(f64, f64)>], yc: f64, xs: &mut Vec<f64>) {
 pub struct Pelukis<'a> {
     pub sus: &'a Susunan,
     pub src: &'a Sumber,
+    /// mentahan 2 (panel dengan sumber = 1); koordinat diskalakan dari ukuran mentahan utama
+    pub src2: Option<&'a Sumber>,
     pub tinta: Tinta,
     pub tepi: IsiTepi,
     pub kubik: bool,
@@ -1539,9 +1549,13 @@ impl Pelukis<'_> {
                             for pair in xs.chunks_exact(2) {
                                 let xa = (pair[0] - 0.5).ceil().max(0.0) as usize;
                                 let xb = ((pair[1] - 0.5).ceil().max(0.0) as usize).min(cw);
+                                let (sr, kx, ky) = match (t.sumber, self.src2) {
+                                    (1, Some(s2)) => (s2, s2.w as f64 / self.src.w.max(1) as f64, s2.h as f64 / self.src.h.max(1) as f64),
+                                    _ => (self.src, 1.0, 1.0),
+                                };
                                 if t.polos {
                                     // warna pilihan, atau warna latar mentahan (pojok kiri atas)
-                                    let p = t.isi.unwrap_or_else(|| sample(self.src, 1.5, 1.5, IsiTepi::Ulang, self.tinta.kertas, false));
+                                    let p = t.isi.unwrap_or_else(|| sample(sr, 1.5, 1.5, IsiTepi::Ulang, self.tinta.kertas, false));
                                     for x in xa..xb {
                                         row[x * 4..x * 4 + 4].copy_from_slice(&p);
                                     }
@@ -1549,7 +1563,7 @@ impl Pelukis<'_> {
                                 }
                                 for x in xa..xb {
                                     let (u, v) = t.inv.apply(x as f64 + 0.5, yc);
-                                    let p = sample(self.src, u, v, self.tepi, self.tinta.kertas, self.kubik);
+                                    let p = sample(sr, u * kx, v * ky, self.tepi, self.tinta.kertas, self.kubik);
                                     row[x * 4..x * 4 + 4].copy_from_slice(&p);
                                 }
                             }
@@ -2014,6 +2028,7 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
             mm: t.mm,
             ukuran: t.ukuran,
             polos: t.polos,
+            sumber: t.sumber,
             warna: t.warna,
             isi: t.isi,
             tampil: q,

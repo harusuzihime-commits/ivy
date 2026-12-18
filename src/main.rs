@@ -77,11 +77,28 @@ fn main() -> eframe::Result {
                 let mut m = mockup::Mockup::buka(&psd)?;
                 println!("buka {:.1} dtk, {}x{}, slot motif {} x{}", t.elapsed().as_secs_f32(), m.ukuran().0, m.ukuran().1, &m.uid_motif[..8.min(m.uid_motif.len())], m.jumlah_slot());
                 for p in &m.peringatan { println!("  ! {p}"); }
-                if args[3] == "-" {
+                if args[3] == "--tanpa" {
+                    // render tanpa ganti motif + gabungan Photoshop, untuk dibandingkan
+                    let h = m.render(None)?;
+                    mockup::simpan_jpg(&h, &PathBuf::from(&args[4]))?;
+                    if let Some(ps) = m.gabungan_ps()? {
+                        let (w, hh) = m.ukuran();
+                        mockup::simpan_jpg(&mockup::Hasil { w, h: hh, rgb: ps, peringatan: vec![], slot: 0 }, &PathBuf::from(format!("{}_ps.jpg", &args[4])))?;
+                    }
+                    println!("OK {:.1} dtk", t.elapsed().as_secs_f32());
+                } else if args[3] == "-" {
                     println!("selisih vs Photoshop: {:?} ({:.1} dtk)", m.cek_mirip()?, t.elapsed().as_secs_f32());
                 } else {
                     let motif = mockup::Motif::dari_file(&PathBuf::from(&args[3]))?;
-                    let h = m.render(Some(&motif))?;
+                    // IVY_PN="dx,dy,skala" untuk uji penempatan motif
+                    let pn = std::env::var("IVY_PN").ok().and_then(|v| {
+                        let a: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                        (a.len() == 3).then(|| mockup::Penempatan { dx: a[0], dy: a[1], skala: a[2] })
+                    });
+                    let h = match pn {
+                        Some(pn) => mockup::render_sisi(&mut m, mockup::Sisi::Depan, &motif, None, [pn, pn])?.0,
+                        None => m.render(Some(&motif))?,
+                    };
                     mockup::simpan_jpg(&h, &PathBuf::from(&args[4]))?;
                     println!("OK {:.1} dtk", t.elapsed().as_secs_f32());
                 }
@@ -163,8 +180,16 @@ fn uji_layout(a: &[String]) -> anyhow::Result<()> {
     let warna = layout::Warna::baru(&data.join("profiles").join("JapanColor2001Coated.icc"))?;
     let t = std::time::Instant::now();
     let src = m.sumber_cmyk(&warna)?;
+    // mentahan 2: argumen lewat env IVY_MENTAHAN2 (panel <BELAKANG> memakainya kalau atur belum menentukan)
+    let src2 = match std::env::var("IVY_MENTAHAN2") {
+        Ok(p) => Some(layout::muat_mentahan(std::path::Path::new(&p))?.sumber_cmyk(&warna)?),
+        Err(_) => None,
+    };
     let kode = format!("{} - {size}", m.nama);
-    let atur = atur_file.unwrap_or_default();
+    let mut atur = atur_file.unwrap_or_default();
+    if src2.is_some() && !atur.values().any(|a| a.sumber == 1) {
+        atur.entry("<BELAKANG>".into()).or_default().sumber = 1;
+    }
     let sus = layout::susun(&layout::Masukan { pola: &pola, cfg: &cfg, atur: &atur, src_w: src.w, src_h: src.h, dpi, kode: &kode, acuan: acuan.as_ref() })?;
     let mut sus = sus;
     if std::env::var("IVY_TANPA_IKUT").is_err() {
@@ -187,7 +212,7 @@ fn uji_layout(a: &[String]) -> anyhow::Result<()> {
     }
     let mut sus = sus;
     layout::warna_ke_cmyk(&mut sus, &warna);
-    let p = layout::Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true };
+    let p = layout::Pelukis { sus: &sus, src: &src, src2: src2.as_ref(), tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true };
     layout::simpan_jpg_cmyk(&p, dpi as u16, &warna.icc, &out, &|_| {})?;
     println!("OK {} dalam {:.1} dtk", out.display(), t.elapsed().as_secs_f32());
     Ok(())
