@@ -997,6 +997,71 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         }
     }
 
+    // tulisan KANAN / KIRI di ujung bawah lengan (sisi lurus terpanjang = kelim lengan)
+    for t in &tempel {
+        let tulisan = match t.nama.as_str() {
+            "<LENGAN_KANAN>" => "KANAN",
+            "<LENGAN_KIRI>" => "KIRI",
+            _ => continue,
+        };
+        let Some(sub) = t.poly.iter().max_by_key(|p| p.len()) else { continue };
+        let n = sub.len();
+        if n < 3 {
+            continue;
+        }
+        let (mut ia, mut panjang) = (0, 0.0);
+        for k in 0..n {
+            let (a, b) = (sub[k], sub[(k + 1) % n]);
+            let l = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+            if l > panjang {
+                panjang = l;
+                ia = k;
+            }
+        }
+        let (a, b) = (sub[ia], sub[(ia + 1) % n]);
+        let (mx, my) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        let (cxp, cyp) = (sub.iter().map(|p| p.0).sum::<f64>() / n as f64, sub.iter().map(|p| p.1).sum::<f64>() / n as f64);
+        // normal ke dalam potongan
+        let (ex, ey) = ((b.0 - a.0) / panjang, (b.1 - a.1) / panjang);
+        let (mut nx, mut ny) = (-ey, ex);
+        if nx * (cxp - mx) + ny * (cyp - my) < 0.0 {
+            nx = -nx;
+            ny = -ny;
+        }
+        let jarak = 0.9 * ppc;
+        let (px, py) = (mx + nx * jarak, my + ny * jarak);
+        // sudut tulisan mengikuti tepi, tidak terbalik
+        let mut sudut = -(ey.atan2(ex)).to_degrees();
+        if sudut <= -90.0 {
+            sudut += 180.0;
+        } else if sudut > 90.0 {
+            sudut -= 180.0;
+        }
+        let bentuk = Shape {
+            typ: 6,
+            cx: px,
+            cy: py,
+            rotation: sudut.rem_euclid(360.0),
+            text: tulisan.into(),
+            font: "Arial".into(),
+            bold: true,
+            font_size_pt: 16.0,
+            alignment: 3,
+            ..Default::default()
+        };
+        let langsung = |x: f64, y: f64, _: f64, _: f64| (x, y);
+        if let Some(tk) = render_kode(&bentuk, tulisan, ppc, &langsung) {
+            // kotak putih berbingkai di belakang tulisan
+            let pad = (0.15 * ppc).round() as i64;
+            let (xa, ya) = (tk.x0 - pad, tk.y0 - pad);
+            let (xb, yb) = (tk.x0 + tk.w as i64 + pad, tk.y0 + tk.h as i64 + pad);
+            label.push((xa, ya, xb, yb));
+            let (fa, fb, fc, fd) = (xa as f64, ya as f64, xb as f64, yb as f64);
+            garis.push(Garis { pts: vec![(fa, fb), (fc, fb), (fc, fd), (fa, fd)], tutup: true, hw: (0.02 * ppc).max(0.6) });
+            teks.push(tk);
+        }
+    }
+
     Ok(Susunan {
         cw,
         ch,
