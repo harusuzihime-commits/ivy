@@ -147,6 +147,31 @@ pub fn set_pola_tersedia(data: &Path) -> Vec<String> {
     v
 }
 
+/// Ciri sebuah set pola dibaca dari namanya, untuk menu tap di Layout Pola.
+/// "KEMEJA LEBAR ANAK PENDEK HEMAT" -> model "KEMEJA LEBAR", anak, pendek, hemat.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CiriSet {
+    pub nama: String,
+    pub model: String,
+    pub anak: bool,
+    pub panjang: bool,
+    pub hemat: bool,
+}
+
+pub fn ciri_set(nama: &str) -> CiriSet {
+    let up = nama.to_uppercase().replace('_', " ");
+    let kata: Vec<&str> = up.split_whitespace().collect();
+    let ada = |k: &str| kata.iter().any(|w| *w == k);
+    let model: Vec<&str> = kata.iter().copied().filter(|w| !matches!(*w, "ANAK" | "DEWASA" | "PENDEK" | "PANJANG" | "HEMAT")).collect();
+    CiriSet {
+        nama: nama.to_string(),
+        model: if model.is_empty() { up.clone() } else { model.join(" ") },
+        anak: ada("ANAK"),
+        panjang: ada("PANJANG"),
+        hemat: ada("HEMAT"),
+    }
+}
+
 pub fn config_tersedia(data: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(data)
         .into_iter()

@@ -686,6 +686,38 @@ fn putaran_relatif(ini: &Shape, acuan: &Shape) -> f64 {
     terbaik.1 as f64 * 90.0
 }
 
+/// Tulis atur_bawaan.json untuk set baru: arah motif tiap panel disalin dari set contoh yang sudah benar
+/// (mis. KEMEJA LEBAR REVISI), lalu ditambah putaran potongan baru terhadap potongan contoh (dicocokkan dari bentuknya).
+pub fn buat_arah_bawaan(data: &Path, set: &str, set_contoh: &str) -> Result<Vec<String>> {
+    let fc = data.join("pola").join(set_contoh);
+    let fb = data.join("pola").join(set);
+    let contoh = Pola::baca(&fc.join(format!("{}.json", ukuran_acuan(&fc).context("set contoh kosong")?)))?;
+    let baru = Pola::baca(&fb.join(format!("{}.json", ukuran_acuan(&fb).context("set baru kosong")?)))?;
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(fc.join("atur_bawaan.json"))?)?;
+    let semua = v.get("*").and_then(|x| x.as_object()).context("atur_bawaan contoh tanpa \"*\"")?;
+    let mut keluar = serde_json::Map::new();
+    let mut log = Vec::new();
+    for (nama, at) in semua {
+        let a = ambil_panel(&baru.shapes, nama);
+        let c = ambil_panel(&contoh.shapes, nama);
+        let mut at = at.clone();
+        if let (Some(a), Some(c)) = (a.first(), c.first()) {
+            let rel = putaran_relatif(daun_kunci(a), daun_kunci(c));
+            let putar = at.get("putar").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            let p = (putar + rel).rem_euclid(360.0);
+            at["putar"] = serde_json::json!(p);
+            log.push(format!("{nama}: putar {putar} + {rel} = {p}"));
+        } else {
+            log.push(format!("{nama}: tidak ada di salah satu set, disalin apa adanya"));
+        }
+        keluar.insert(nama.clone(), at);
+    }
+    let mut akar = serde_json::Map::new();
+    akar.insert("*".into(), Value::Object(keluar));
+    std::fs::write(fb.join("atur_bawaan.json"), serde_json::to_string(&Value::Object(akar))?)?;
+    Ok(log)
+}
+
 /// Config otomatis untuk set pola yang tidak punya config sendiri: semua panel bernama, tanpa putaran bawaan.
 pub fn config_otomatis(pola: &Pola, dasar: &Value) -> SizeCfg {
     let mut cfg = resolve_size_config(&serde_json::json!({}), "");
@@ -1813,7 +1845,7 @@ impl Mentahan {
 
 /// Ukuran yang tersedia di satu set pola, urut S..4XL.
 pub fn ukuran_tersedia(folder_pola: &Path) -> Vec<String> {
-    const URUT: [&str; 8] = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL"];
+    const URUT: [&str; 9] = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL"];
     let mut v: Vec<String> = std::fs::read_dir(folder_pola)
         .into_iter()
         .flatten()

@@ -69,6 +69,16 @@ fn main() -> eframe::Result {
             }
             return Ok(());
         }
+        Some("--arah-bawaan") => {
+            // ivy --arah-bawaan <set baru> [set contoh] : tulis atur_bawaan.json dari arah panel set contoh
+            let data = data::folder_data();
+            let contoh = args.get(3).map(|s| s.as_str()).unwrap_or("KEMEJA LEBAR REVISI");
+            match layout::buat_arah_bawaan(&data, &args[2], contoh) {
+                Ok(l) => l.iter().for_each(|x| println!("  {x}")),
+                Err(e) => eprintln!("GAGAL: {e:#}"),
+            }
+            return Ok(());
+        }
         Some("--mockup") => {
             // ivy --mockup <psd> <motif|-> [out.jpg]   (motif "-" = cek kemiripan dengan Photoshop)
             let psd = PathBuf::from(&args[2]);

@@ -2009,11 +2009,7 @@ impl HalLayout {
             ui.add_space(14.0);
             tema::sub(ui, "Set pola");
             let set_lama = self.set.clone();
-            egui::ComboBox::from_id_salt("set-pola").width(ui.available_width() - 4.0).selected_text(RichText::new(&self.set).font(tema::f_tebal(13.0))).show_ui(ui, |ui| {
-                for s in semua_set {
-                    ui.selectable_value(&mut self.set, s.clone(), s);
-                }
-            });
+            pilih_set_tap(ui, &mut self.set, semua_set);
             if self.set != set_lama {
                 self.kotor = true;
                 if let Some(n) = self.mentahan.as_ref().map(|m| m.nama.clone()) {
@@ -4139,6 +4135,69 @@ impl App {
                 });
             });
         }
+    }
+}
+
+/// Menu tap set pola: Model, Usia, Lengan, Versi. Pilihan yang tidak ada pasangannya tampil pudar;
+/// mengetuknya pindah ke set terdekat yang punya pilihan itu.
+fn pilih_set_tap(ui: &mut egui::Ui, set: &mut String, semua: &[String]) {
+    let ciri: Vec<data::CiriSet> = semua.iter().map(|s| data::ciri_set(s)).collect();
+    let Some(kini) = ciri.iter().find(|c| &c.nama == set).cloned().or_else(|| ciri.first().cloned()) else { return };
+    let mut model: Vec<String> = Vec::new();
+    for c in &ciri {
+        if !model.contains(&c.model) {
+            model.push(c.model.clone());
+        }
+    }
+    // skor kedekatan: atribut yang baru diketuk wajib sama, sisanya sebanyak mungkin sama
+    let cari = |syarat: &dyn Fn(&data::CiriSet) -> bool| -> Option<String> {
+        ciri.iter()
+            .filter(|c| syarat(c))
+            .max_by_key(|c| (c.model == kini.model) as u8 * 8 + (c.anak == kini.anak) as u8 * 4 + (c.panjang == kini.panjang) as u8 * 2 + (c.hemat == kini.hemat) as u8)
+            .map(|c| c.nama.clone())
+    };
+    let ada_persis = |m: &str, anak: bool, panjang: bool, hemat: bool| ciri.iter().any(|c| c.model == m && c.anak == anak && c.panjang == panjang && c.hemat == hemat);
+    let mut baru: Option<String> = None;
+    let baris = |ui: &mut egui::Ui, judul: &str, isi: &mut dyn FnMut(&mut egui::Ui)| {
+        ui.label(RichText::new(judul).small().color(tema::REDUP));
+        ui.horizontal_wrapped(|ui| isi(ui));
+        ui.add_space(4.0);
+    };
+    let chip = |ui: &mut egui::Ui, teks: &str, aktif: bool, ada: bool| -> bool {
+        if ada || aktif {
+            tema::chip(ui, teks, aktif)
+        } else {
+            tema::chip_pudar(ui, teks)
+        }
+    };
+    baris(ui, "Model", &mut |ui| {
+        for m in &model {
+            let ada = ada_persis(m, kini.anak, kini.panjang, kini.hemat);
+            if chip(ui, m, *m == kini.model, ada) && *m != kini.model {
+                baru = cari(&|c| c.model == *m);
+            }
+        }
+    });
+    let pilihan = |ui: &mut egui::Ui, a: (&str, &str), nilai: bool, cocok: &dyn Fn(&data::CiriSet, bool) -> bool, ada: &dyn Fn(bool) -> bool, baru: &mut Option<String>| {
+        for (i, t) in [a.0, a.1].into_iter().enumerate() {
+            let v = i == 1;
+            if chip(ui, t, nilai == v, ada(v)) && nilai != v {
+                *baru = cari(&|c| c.model == kini.model && cocok(c, v)).or_else(|| cari(&|c| cocok(c, v)));
+            }
+        }
+    };
+    baris(ui, "Usia", &mut |ui| {
+        pilihan(ui, ("Dewasa", "Anak"), kini.anak, &|c, v| c.anak == v, &|v| ada_persis(&kini.model, v, kini.panjang, kini.hemat), &mut baru)
+    });
+    baris(ui, "Lengan", &mut |ui| {
+        pilihan(ui, ("Pendek", "Panjang"), kini.panjang, &|c, v| c.panjang == v, &|v| ada_persis(&kini.model, kini.anak, v, kini.hemat), &mut baru)
+    });
+    baris(ui, "Versi", &mut |ui| {
+        pilihan(ui, ("Biasa", "Hemat"), kini.hemat, &|c, v| c.hemat == v, &|v| ada_persis(&kini.model, kini.anak, kini.panjang, v), &mut baru)
+    });
+    ui.label(RichText::new(&kini.nama).small().monospace().color(tema::REDUP));
+    if let Some(b) = baru {
+        *set = b;
     }
 }
 

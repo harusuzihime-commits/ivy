@@ -512,6 +512,20 @@ pub fn chip(ui: &mut egui::Ui, teks: &str, aktif: bool) -> bool {
     resp.clicked()
 }
 
+/// Chip pilihan yang belum ada pasangannya: pudar, tetap bisa diketuk.
+pub fn chip_pudar(ui: &mut egui::Ui, teks: &str) -> bool {
+    let redup = Color32::from_gray(170);
+    let galley = ui.painter().layout_no_wrap(teks.to_uppercase(), f_tebal(12.0), redup);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new((galley.size().x + 18.0).max(34.0), 28.0), Sense::click());
+    let isi = if resp.hovered() { STABILO } else { PUTIH };
+    ui.painter().rect(rect, 1.0, isi, Stroke::new(TEBAL, redup), egui::StrokeKind::Inside);
+    ui.painter().galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley, if resp.hovered() { HITAM } else { redup });
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.clicked()
+}
+
 /// Garis pemisah hitam tipis.
 pub fn pemisah(ui: &mut egui::Ui) {
     ui.add_space(10.0);
