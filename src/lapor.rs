@@ -13,6 +13,18 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.0",
+        &[
+            "Halaman Mockup baru: gambar di kiri, pratinjau langsung di tengah, pengaturan dan simpan di kanan.",
+            "Badan, lengan, kerah dan kelim dikenali otomatis dan bisa digeser atau diperbesar sendiri-sendiri.",
+            "Pratinjau bisa ganti depan atau belakang. Kalau motif belakang kosong, belakang memakai motif depan.",
+            "PSD mockup depan+belakang dalam 1 file didukung, hasilnya 3 gambar.",
+            "Mentahan 2 untuk bagian belakang di Layout Pola, terpasang otomatis kalau ada file \"<nama> 2\" atau \"<nama> bel\".",
+            "Drop shadow dan Brightness/Contrast di PSD mockup ikut tampil.",
+            "Mockup dengan motif besar jauh lebih cepat.",
+        ],
+    ),
+    (
         "1.1.0",
         &[
             "Hasil ekspor sekarang sama persis dengan yang kamu atur di layar, semua ukuran.",
