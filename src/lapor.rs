@@ -13,6 +13,13 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "0.1.8",
+        &[
+            "Editorial: depan kanan dan kiri tidak tertukar lagi setelah skala diubah.",
+            "Ubah skala, putar, cermin atau geser salah satu depan, pasangannya ikut berubah.",
+        ],
+    ),
+    (
         "0.1.7",
         &[
             "Ukuran 4XL untuk Kemeja Lebar Revisi & Hemat.",
