@@ -135,6 +135,10 @@ impl Setelan {
     }
 }
 
+/// Set pola lama yang sudah dihapus: tetap disembunyikan walau foldernya masih tertinggal di komputer
+/// yang memasang versi lama (installer tidak menghapus folder).
+const SET_DIHAPUS: [&str; 5] = ["TEMPLATES LOOKCOOL", "TEMPLATES EXELPE", "POLA 120 LOOKCOOL", "POLA 120 TANPA KERAH", "DEFAULT"];
+
 pub fn set_pola_tersedia(data: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(data.join("pola"))
         .into_iter()
@@ -142,6 +146,7 @@ pub fn set_pola_tersedia(data: &Path) -> Vec<String> {
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_dir())
         .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| !SET_DIHAPUS.contains(&n.to_uppercase().as_str()))
         .collect();
     v.sort();
     v

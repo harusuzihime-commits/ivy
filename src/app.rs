@@ -1491,7 +1491,7 @@ impl HalLayout {
     fn tampil(&mut self, ui: &mut egui::Ui, data: &Path, toko: &Toko) {
         let semua_set = data::set_pola_tersedia(data);
         if !semua_set.contains(&self.set) {
-            self.set = toko.set_pola.clone();
+            self.set = if semua_set.contains(&toko.set_pola) { toko.set_pola.clone() } else { data::SET_BAWAAN.to_string() };
             self.kotor = true;
         }
         let folder_pola = data.join("pola").join(&self.set);
@@ -3935,7 +3935,7 @@ impl App {
         let now = ui.input(|i| i.time);
         let semua_set = data::set_pola_tersedia(&data);
         if !semua_set.contains(&self.antrian_set) {
-            self.antrian_set = toko.set_pola.clone();
+            self.antrian_set = if semua_set.contains(&toko.set_pola) { toko.set_pola.clone() } else { data::SET_BAWAAN.to_string() };
         }
         let mut ukuran = layout::ukuran_tersedia(&data.join("pola").join(&self.antrian_set));
         if !toko.ukuran.is_empty() {
