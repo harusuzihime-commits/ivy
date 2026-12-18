@@ -1046,6 +1046,8 @@ const DPI_PRATINJAU: f64 = 18.0;
 
 #[derive(Default)]
 struct HalLayout {
+    /// false = tampilan editorial (panel tegak & badan berjajar); true = persis seperti hasil cetak
+    tampil_cetak: bool,
     jalur: Option<PathBuf>,
     mentahan: Option<Arc<Mentahan>>,
     sumber_prev: Option<Sumber>,
@@ -1203,6 +1205,7 @@ impl HalLayout {
                 kode: &kode,
                 acuan: acuan.as_deref(),
             })?;
+            let sus = if !self.tampil_cetak { layout::tata_editorial(&sus) } else { sus };
             let buf = layout::render_utuh(&Pelukis {
                 sus: &sus,
                 src,
@@ -1254,6 +1257,7 @@ impl HalLayout {
         let kode = format!("{} - {size}", m.nama);
         let tepi = isi_tepi(toko);
         let versi = self.versi;
+        let editorial = !self.tampil_cetak;
         let keluar = self.tajam.clone();
         let cache = self.sumber_besar.clone();
         let ctx = ctx.clone();
@@ -1274,6 +1278,7 @@ impl HalLayout {
                 acuan: acuan.as_deref(),
             });
             if let Ok(sus) = hasil {
+                let sus = if editorial { layout::tata_editorial(&sus) } else { sus };
                 let buf = layout::render_utuh(&Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_RGB, tepi, kubik: false });
                 *keluar.lock().unwrap() = Some((versi, Some((sus, buf)), dpi));
             } else {
@@ -1476,8 +1481,13 @@ impl HalLayout {
                     let awal = atur_efektif(&self.atur, &self.size).get(nama).copied().unwrap_or_default();
                     let a = self.atur.entry(kunci).or_default().entry(nama.clone()).or_insert(awal);
                     // geseran di layar -> arah ukuran acuan (panel bisa diputar di ukuran ini)
-                    let rel = sus.tempel.iter().find(|t| &t.nama == nama).map(|t| t.putar_acuan).unwrap_or(0.0).to_radians();
-                    let (gx, gy) = ((d.x / s) as f64 / sus.ppc, -(d.y / s) as f64 / sus.ppc);
+                    let tp = sus.tempel.iter().find(|t| &t.nama == nama);
+                    let rel = tp.map(|t| t.putar_acuan).unwrap_or(0.0).to_radians();
+                    // layar editorial ditegakkan: kembalikan ke arah kanvas asli (q^T)
+                    let q = tp.map(|t| t.tampil).unwrap_or([1.0, 0.0, 0.0, 1.0]);
+                    let (lx, ly) = ((d.x / s) as f64, (d.y / s) as f64);
+                    let (lx, ly) = (q[0] * lx + q[2] * ly, q[1] * lx + q[3] * ly);
+                    let (gx, gy) = (lx / sus.ppc, -ly / sus.ppc);
                     a.dx += rel.cos() * gx + rel.sin() * gy;
                     a.dy += -rel.sin() * gx + rel.cos() * gy;
                     self.kotor = true;
@@ -1811,6 +1821,19 @@ impl HalLayout {
                 }
             }
         });
+        tema::pemisah(ui);
+        ui.horizontal(|ui| {
+            tema::sub(ui, "Tampilan");
+            tema::info(ui, "Editorial: panel ditegakkan dan badan depan + belakang dijajarkan rapat supaya motif gampang disamakan. Hasil ekspor tetap susunan cetak.");
+        });
+        let lama = self.tampil_cetak;
+        tema::pilihan(ui, &mut self.tampil_cetak, &[(false, "Editorial"), (true, "Susunan cetak")]);
+        if lama != self.tampil_cetak {
+            self.kotor = true;
+            self.versi += 1;
+            self.zoom = 1.0;
+            self.geser = Vec2::ZERO;
+        }
         tema::pemisah(ui);
         tema::sub(ui, "Panel");
         let panel_list: Vec<String> = self.sus.as_ref().map(|s| {

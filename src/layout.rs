@@ -426,6 +426,8 @@ pub struct Tempel {
     /// lebar & tinggi kotak daun di halaman (cm)
     pub ukuran: (f64, f64),
     pub polos: bool,
+    /// tampilan editorial: matriks linear kanvas asli -> tampilan [a b; c d] (identitas kalau tidak ditata ulang)
+    pub tampil: [f64; 4],
 }
 
 struct Garis {
@@ -930,6 +932,7 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             mm: j.m,
             ukuran: (j.leaf.w, j.leaf.h),
             polos: j.polos,
+            tampil: [1.0, 0.0, 0.0, 1.0],
         });
     }
 
@@ -1475,4 +1478,166 @@ pub fn ukuran_tersedia(folder_pola: &Path) -> Vec<String> {
 
 pub fn jalur_pola(data: &Path, set: &str, size: &str) -> PathBuf {
     data.join("pola").join(set).join(format!("{size}.json"))
+}
+
+// ------------------------------------------------------------------ tampilan editorial (layar saja)
+
+const BADAN_URUT: [&str; 5] = ["<DEPAN_KANAN>", "<DEPAN>", "<DEPAN_KIRI>", "<BELAKANG>", "<BELAKANG_ATAS>"];
+
+/// Susunan khusus layar: semua panel ditegakkan (motif lurus), badan depan kanan, depan kiri dan
+/// belakang dijajarkan rapat dengan kelim sejajar, panel lain ditata di sebelahnya.
+/// Hasil ekspor tidak memakai ini.
+pub fn tata_editorial(s: &Susunan) -> Susunan {
+    let gap = 1.5 * s.ppc;
+    // 1) linear tegak per panel (dari peta kanvas -> sumber)
+    struct Bag {
+        i: usize,
+        q: [f64; 4],
+        bb: (f64, f64, f64, f64),
+    }
+    let terap = |q: &[f64; 4], p: (f64, f64)| (q[0] * p.0 + q[1] * p.1, q[2] * p.0 + q[3] * p.1);
+    let mut bag: Vec<Bag> = s
+        .tempel
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let (a, b, d, e) = (t.inv.a, t.inv.b, t.inv.d, t.inv.e);
+            let det = a * e - b * d;
+            // q = rotasi yang membuat peta kanvas->sumber jadi skala lurus (cermin kiri-kanan dibiarkan)
+            let th = d.atan2(a);
+            let q = if det >= 0.0 {
+                [th.cos(), -th.sin(), th.sin(), th.cos()]
+            } else {
+                let ph = th - std::f64::consts::PI;
+                [ph.cos(), ph.sin(), -ph.sin(), ph.cos()]
+            };
+            let mut bb = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in t.poly.iter().flatten() {
+                let (x, y) = terap(&q, *p);
+                bb = (bb.0.min(x), bb.1.min(y), bb.2.max(x), bb.3.max(y));
+            }
+            Bag { i, q, bb }
+        })
+        .collect();
+    // 2) posisi: badan berjajar (kelim sejajar), lainnya rak di kanan
+    let mut geser = vec![(0.0f64, 0.0f64); bag.len()];
+    let mut badan: Vec<usize> = Vec::new();
+    for n in BADAN_URUT {
+        for (k, b) in bag.iter().enumerate() {
+            if s.tempel[b.i].nama == n && n != "<BELAKANG_ATAS>" {
+                badan.push(k);
+            }
+        }
+    }
+    let tinggi_badan = badan.iter().map(|&k| bag[k].bb.3 - bag[k].bb.1).fold(0.0, f64::max);
+    let mut x = gap;
+    let dasar = gap + tinggi_badan;
+    for &k in &badan {
+        let bb = bag[k].bb;
+        geser[k] = (x - bb.0, dasar - bb.3);
+        x += bb.2 - bb.0;
+    }
+    // kuk belakang di atas badan belakang
+    if let Some(kb) = badan.iter().copied().find(|&k| s.tempel[bag[k].i].nama == "<BELAKANG>") {
+        for k in 0..bag.len() {
+            if s.tempel[bag[k].i].nama == "<BELAKANG_ATAS>" {
+                let (b, bk) = (bag[k].bb, bag[kb].bb);
+                let cx = (bk.0 + bk.2) / 2.0 + geser[kb].0;
+                geser[k] = (cx - (b.0 + b.2) / 2.0, bk.1 + geser[kb].1 - gap - b.3);
+                badan.push(k);
+            }
+        }
+    }
+    let kiri_lain = if badan.is_empty() { gap } else { x + gap * 2.0 };
+    let mut lain: Vec<usize> = (0..bag.len()).filter(|k| !badan.contains(k)).collect();
+    lain.sort_by(|a, b| (bag[*b].bb.3 - bag[*b].bb.1).total_cmp(&(bag[*a].bb.3 - bag[*a].bb.1)));
+    let batas = tinggi_badan.max(lain.first().map(|&k| bag[k].bb.3 - bag[k].bb.1).unwrap_or(0.0));
+    let (mut cx, mut cy, mut lebar_kol) = (kiri_lain, gap, 0.0f64);
+    for &k in &lain {
+        let bb = bag[k].bb;
+        let (w, h) = (bb.2 - bb.0, bb.3 - bb.1);
+        if cy > gap && cy + h > gap + batas {
+            cx += lebar_kol + gap;
+            cy = gap;
+            lebar_kol = 0.0;
+        }
+        geser[k] = (cx - bb.0, cy - bb.1);
+        cy += h + gap;
+        lebar_kol = lebar_kol.max(w);
+    }
+    // kuk bisa naik di atas 0: angkat semua
+    let min_y = (0..bag.len()).map(|k| bag[k].bb.1 + geser[k].1).fold(f64::MAX, f64::min);
+    let naik = if min_y < gap { gap - min_y } else { 0.0 };
+    for g in geser.iter_mut() {
+        g.1 += naik;
+    }
+    // 3) bangun susunan baru
+    let mut tempel = Vec::new();
+    let mut garis = Vec::new();
+    let (mut cw, mut ch) = (0.0f64, 0.0f64);
+    for (k, b) in bag.iter_mut().enumerate() {
+        let t = &s.tempel[b.i];
+        let (gx, gy) = geser[k];
+        let q = b.q;
+        let ke = |p: (f64, f64)| {
+            let (x, y) = terap(&q, p);
+            (x + gx, y + gy)
+        };
+        let poly: Vec<Vec<(f64, f64)>> = t.poly.iter().map(|sub| sub.iter().map(|p| ke(*p)).collect()).collect();
+        // invers baru = inv lama o T^-1, T(p) = q p + g, T^-1(p) = q^T (p - g)
+        let qi = Affine { a: q[0], b: q[2], c: -(q[0] * gx + q[2] * gy), d: q[1], e: q[3], f: -(q[1] * gx + q[3] * gy) };
+        let inv = t.inv.mul(&qi);
+        let ys = poly.iter().flatten().map(|p| p.1);
+        let y0 = ys.clone().fold(f64::MAX, f64::min).floor() as i64 - 1;
+        let y1 = ys.fold(f64::MIN, f64::max).ceil() as i64 + 1;
+        for p in poly.iter().flatten() {
+            cw = cw.max(p.0);
+            ch = ch.max(p.1);
+        }
+        // garis potong milik panel ini ikut dipindah
+        let (x0, ya, x1, yb) = {
+            let mut r = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in t.poly.iter().flatten() {
+                r = (r.0.min(p.0), r.1.min(p.1), r.2.max(p.0), r.3.max(p.1));
+            }
+            r
+        };
+        let tol = s.ppc * 0.5;
+        for g in &s.garis {
+            let n = g.pts.len().max(1) as f64;
+            let (mx, my) = g.pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0 / n, a.1 + p.1 / n));
+            let semua_dalam = g.pts.iter().all(|p| p.0 >= x0 - tol && p.0 <= x1 + tol && p.1 >= ya - tol && p.1 <= yb + tol);
+            if semua_dalam && mx >= x0 && mx <= x1 && my >= ya && my <= yb {
+                garis.push(Garis { pts: g.pts.iter().map(|p| ke(*p)).collect(), tutup: g.tutup, hw: g.hw });
+            }
+        }
+        tempel.push(Tempel {
+            nama: t.nama.clone(),
+            poly,
+            inv,
+            y0,
+            y1,
+            pusat: ke(t.pusat),
+            putar_acuan: t.putar_acuan,
+            mm: t.mm,
+            ukuran: t.ukuran,
+            polos: t.polos,
+            tampil: q,
+        });
+    }
+    Susunan {
+        cw: (cw + gap).ceil().max(1.0) as usize,
+        ch: (ch + gap).ceil().max(1.0) as usize,
+        ppc: s.ppc,
+        tempel,
+        label: Vec::new(),
+        garis,
+        teks: Vec::new(),
+        src_w: s.src_w,
+        src_h: s.src_h,
+        catatan: s.catatan.clone(),
+        seni: s.seni,
+        left: s.left,
+        top: s.top,
+    }
 }
