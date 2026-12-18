@@ -439,6 +439,9 @@ pub struct Tempel {
     pub isi: Option<[u8; 4]>,
     /// tampilan editorial: matriks linear kanvas asli -> tampilan [a b; c d] (identitas kalau tidak ditata ulang)
     pub tampil: [f64; 4],
+    /// bagian linear peta kanvas -> sumber TANPA cermin pilihan user: dipakai tampilan editorial
+    /// untuk menegakkan potongan, jadi cermin hanya membalik gambar di dalam panel, bukan polanya.
+    pub arah: [f64; 4],
 }
 
 struct Garis {
@@ -953,6 +956,8 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         leaf: &'a Shape,
         nama: String,
         m: [f64; 4],
+        /// m tanpa cermin dari setelan user
+        m0: [f64; 4],
         center: [f64; 2],
         k: f64,
         rel: f64,
@@ -1003,6 +1008,12 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             let fv = if pc.mirror_vertical ^ at.balik_v { -1.0 } else { 1.0 };
             // M = F @ R
             let mm = [fh * cs, -fh * sn, fv * sn, fv * cs];
+            let m0 = {
+                let (c0, s0) = (cs, sn);
+                let gh = if pc.mirror_horizontal { -1.0 } else { 1.0 };
+                let gv = if pc.mirror_vertical { -1.0 } else { 1.0 };
+                [gh * c0, -gh * s0, gv * s0, gv * c0]
+            };
             let (rc, rs) = (rel.to_radians().cos(), rel.to_radians().sin());
             let yoke = name == "<BELAKANG_ATAS>" && belakang.is_some();
             let mut align = [cont.cx, if yoke { belakang.as_ref().unwrap().cy } else { cont.cy }];
@@ -1033,7 +1044,7 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             center[0] += rc * at.dx - rs * at.dy;
             center[1] += rs * at.dx + rc * at.dy;
             for leaf in &cont.leaves {
-                jobs.push(Job { leaf, nama: name.clone(), m: mm, center, k: at.skala.max(0.05), rel, polos: at.polos, warna: at.warna, sumber: at.sumber });
+                jobs.push(Job { leaf, nama: name.clone(), m: mm, m0, center, k: at.skala.max(0.05), rel, polos: at.polos, warna: at.warna, sumber: at.sumber });
             }
             if pc.is_front_group {
                 let kan = cont.leaves.iter().find(|l| clean(&l.name) == "<depankanan>");
@@ -1177,6 +1188,11 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         let s2l = Affine { a: aw / w, b: 0.0, c: -aw / 2.0, d: 0.0, e: -ah / h, f: ah / 2.0 };
         let l2p = Affine { a: j.m[0], b: j.m[1], c: j.center[0] + dx, d: j.m[2], e: j.m[3], f: j.center[1] + dy };
         let fwd = p2d.mul(&l2p).mul(&s2l);
+        let arah = {
+            let l0 = Affine { a: j.m0[0], b: j.m0[1], c: l2p.c, d: j.m0[2], e: j.m0[3], f: l2p.f };
+            let i0 = p2d.mul(&l0).mul(&s2l).inv();
+            [i0.a, i0.b, i0.d, i0.e]
+        };
         let poly: Vec<Vec<(f64, f64)>> = flatten(&j.leaf.segs, 24)
             .into_iter()
             .map(|sub| sub.iter().map(|p| to_px(p[0], p[1], dx, dy)).collect())
@@ -1211,6 +1227,7 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             warna: j.warna,
             isi: j.warna.map(|w| [w[0], w[1], w[2], 255]),
             tampil: [1.0, 0.0, 0.0, 1.0],
+            arah,
         });
     }
 
@@ -1919,7 +1936,7 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            let (a, b, d, e) = (t.inv.a, t.inv.b, t.inv.d, t.inv.e);
+            let [a, b, d, e] = t.arah;
             let det = a * e - b * d;
             // q = rotasi yang membuat peta kanvas->sumber jadi skala lurus (cermin kiri-kanan dibiarkan)
             let th = d.atan2(a);
@@ -2096,6 +2113,13 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
             warna: t.warna,
             isi: t.isi,
             tampil: q,
+            // arah setelah ditata = arah lama o q^T
+            arah: [
+                t.arah[0] * q[0] + t.arah[1] * q[1],
+                t.arah[0] * q[2] + t.arah[1] * q[3],
+                t.arah[2] * q[0] + t.arah[3] * q[1],
+                t.arah[2] * q[2] + t.arah[3] * q[3],
+            ],
         });
     }
     Susunan {
