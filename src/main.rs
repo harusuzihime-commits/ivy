@@ -118,6 +118,14 @@ fn main() -> eframe::Result {
                     };
                     mockup::simpan_jpg(&h, &PathBuf::from(&args[4]))?;
                     println!("OK {:.1} dtk", t.elapsed().as_secs_f32());
+                    // IVY_ULANG=n: ukur render ulang (seperti saat menggeser di pratinjau)
+                    let ulang: usize = std::env::var("IVY_ULANG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                    for _ in 0..ulang {
+                        let t2 = std::time::Instant::now();
+                        let p2 = pn.unwrap_or_default();
+                        mockup::render_sisi(&mut m, mockup::Sisi::Depan, &motif, None, [p2, p2])?;
+                        println!("render ulang {:.2} dtk", t2.elapsed().as_secs_f32());
+                    }
                 }
                 Ok(())
             };
