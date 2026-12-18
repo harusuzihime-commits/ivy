@@ -13,6 +13,13 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.4",
+        &[
+            "Layout Pola: depan kanan dan depan kiri sekarang bisa beda, misalnya satu bermotif dan satu polos. Geser, putar dan skala keduanya tetap menyambung.",
+            "Warna Latar untuk panel polos sekarang memakai warna yang paling banyak di mentahan, bukan warna pojok gambar.",
+        ],
+    ),
+    (
         "1.2.3",
         &[
             "Layout Pola: 14 pola baru, yaitu Kemeja Lebar, Kemeja Lebar Lekuk, Kemeja Slim Fit, Slim Fit dan Koko, untuk dewasa dan anak, lengan pendek dan panjang, plus versi hemat.",
