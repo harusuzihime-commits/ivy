@@ -13,6 +13,12 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.5",
+        &[
+            "Layout Pola: Cermin kiri-kanan dan atas-bawah sekarang hanya membalik motif di dalam panel. Bentuk polanya tetap tegak di layar.",
+        ],
+    ),
+    (
         "1.2.4",
         &[
             "Layout Pola: depan kanan dan depan kiri sekarang bisa beda, misalnya satu bermotif dan satu polos. Geser, putar dan skala keduanya tetap menyambung.",
