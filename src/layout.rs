@@ -1444,6 +1444,38 @@ pub struct Sumber {
     pub w: usize,
     pub h: usize,
     pub px: Vec<u8>,
+    /// warna latar (warna terbanyak), dihitung sekali saat pertama dipakai panel polos
+    pub latar: std::sync::OnceLock<[u8; 4]>,
+}
+
+impl Sumber {
+    pub fn baru(w: usize, h: usize, px: Vec<u8>) -> Sumber {
+        Sumber { w, h, px, latar: std::sync::OnceLock::new() }
+    }
+
+    /// Warna latar mentahan = warna yang paling banyak dipakai (dikelompokkan kasar), bukan piksel pojok:
+    /// pojok bisa saja kena garis motif.
+    pub fn warna_latar(&self) -> [u8; 4] {
+        *self.latar.get_or_init(|| {
+            let n = self.w * self.h;
+            if n == 0 {
+                return [0; 4];
+            }
+            let langkah = (n / 200_000).max(1);
+            let mut kotak: std::collections::HashMap<[u8; 4], ([u64; 4], u64)> = std::collections::HashMap::new();
+            for i in (0..n).step_by(langkah) {
+                let p = &self.px[i * 4..i * 4 + 4];
+                let e = kotak.entry([p[0] / 32, p[1] / 32, p[2] / 32, p[3] / 32]).or_default();
+                for k in 0..4 {
+                    e.0[k] += p[k] as u64;
+                }
+                e.1 += 1;
+            }
+            let (jum, c) = kotak.into_values().max_by_key(|v| v.1).unwrap_or_default();
+            let c = c.max(1);
+            [(jum[0] / c) as u8, (jum[1] / c) as u8, (jum[2] / c) as u8, (jum[3] / c) as u8]
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1586,8 +1618,8 @@ impl Pelukis<'_> {
                                     _ => (self.src, 1.0, 1.0),
                                 };
                                 if t.polos {
-                                    // warna pilihan, atau warna latar mentahan (pojok kiri atas)
-                                    let p = t.isi.unwrap_or_else(|| sample(sr, 1.5, 1.5, IsiTepi::Ulang, self.tinta.kertas, false));
+                                    // warna pilihan, atau warna latar mentahan (warna terbanyak)
+                                    let p = t.isi.unwrap_or_else(|| sr.warna_latar());
                                     for x in xa..xb {
                                         row[x * 4..x * 4 + 4].copy_from_slice(&p);
                                     }
@@ -1830,16 +1862,16 @@ impl Mentahan {
         for p in img.pixels() {
             px.extend_from_slice(&[p[0], p[1], p[2], 255]);
         }
-        Sumber { w, h, px }
+        Sumber::baru(w, h, px)
     }
 
     pub fn sumber_cmyk(&self, warna: &Warna) -> Result<Sumber> {
         // mentahan JPG CMYK: pakai nilai tinta aslinya apa adanya, tidak diubah sama sekali
         if let Some(px) = baca_jpg_cmyk(&self.jalur, self.w, self.h) {
-            return Ok(Sumber { w: self.w, h: self.h, px });
+            return Ok(Sumber::baru(self.w, self.h, px));
         }
         // mentahan RGB: konversi biasa lewat profil warna, tanpa aturan khusus
-        Ok(Sumber { w: self.w, h: self.h, px: warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)? })
+        Ok(Sumber::baru(self.w, self.h, warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)?))
     }
 }
 

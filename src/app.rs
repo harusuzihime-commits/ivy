@@ -742,7 +742,7 @@ fn nama_panel(n: &str) -> String {
 }
 
 /// Tampilan editorial menyatukan depan kanan & kiri: perubahan salah satu ikut ke pasangannya
-/// (geser ditambahkan selisihnya, skala/putar/cermin/polos disalin).
+/// (geser ditambahkan selisihnya, skala/putar/cermin disalin; polos diatur sendiri per sisi).
 fn samakan_depan(atur: &mut HashMap<String, layout::AturPanel>, sebelum: &HashMap<String, layout::AturPanel>) {
     const PASANG: [(&str, &str); 2] = [("<DEPAN_KANAN>", "<DEPAN_KIRI>"), ("<DEPAN_KIRI>", "<DEPAN_KANAN>")];
     let kunci: Vec<String> = atur.keys().chain(sebelum.keys()).cloned().collect();
@@ -769,9 +769,9 @@ fn samakan_depan(atur: &mut HashMap<String, layout::AturPanel>, sebelum: &HashMa
                     p.putar = n.putar;
                     p.balik_h = n.balik_h;
                     p.balik_v = n.balik_v;
-                    p.polos = n.polos;
+                    // polos & warnanya sengaja tidak ikut: depan kanan & kiri boleh beda
+                    // (mis. satu bermotif, satu polos)
                     p.sumber = n.sumber;
-                    p.warna = n.warna;
                     m.insert(b.to_string(), p);
                 }
             }
@@ -2140,7 +2140,7 @@ impl HalLayout {
                     let (r, rr) = ui.allocate_exact_size(Vec2::new(64.0, 28.0), Sense::click());
                     ui.painter().rect(r, 0.0, tema::PUTIH, Stroke::new(if a.warna.is_none() { 3.0 } else { 1.5 }, tema::HITAM), egui::StrokeKind::Inside);
                     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Latar", tema::f_tebal(12.0), tema::HITAM);
-                    if rr.on_hover_text("Warna latar mentahan (pojok kiri atas)").clicked() {
+                    if rr.on_hover_text("Warna latar mentahan (warna yang paling banyak di gambar)").clicked() {
                         a.warna = None;
                     }
                     for w in &palet {
