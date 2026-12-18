@@ -575,6 +575,87 @@ fn topeng(s: &Shape, k: i32, cermin: bool) -> Vec<bool> {
     out
 }
 
+/// Pecah bentuk ber-subjalur menjadi bentuk-bentuk tunggal.
+fn pecah_subjalur(s: &Shape) -> Vec<Shape> {
+    let mut grup: Vec<Vec<Seg>> = Vec::new();
+    let mut akhir: Option<[f64; 2]> = None;
+    for g in &s.segs {
+        let (a, b) = match g {
+            Seg::L(a, b) => (*a, *b),
+            Seg::C(a, _, _, b) => (*a, *b),
+        };
+        let lanjut = akhir.map(|e| (e[0] - a[0]).abs() < 1e-3 && (e[1] - a[1]).abs() < 1e-3).unwrap_or(false);
+        if !lanjut {
+            grup.push(Vec::new());
+        }
+        grup.last_mut().unwrap().push(g.clone());
+        akhir = Some(b);
+    }
+    grup.into_iter()
+        .filter_map(|segs| {
+            let pts: Vec<[f64; 2]> = flatten(&segs, 6).into_iter().flatten().collect();
+            if pts.len() < 3 {
+                return None;
+            }
+            let x0 = pts.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+            let x1 = pts.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+            let y0 = pts.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+            let y1 = pts.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+            Some(Shape { segs, cx: (x0 + x1) / 2.0, cy: (y0 + y1) / 2.0, w: x1 - x0, h: y1 - y0, ..s.clone() })
+        })
+        .collect()
+}
+
+/// Potongan `ini` dicocokkan ke salah satu subjalur bentuk acuan.
+/// Hasil: (putaran relatif, geser pusat gambar dari pusat potongan) supaya bagian gambarnya sama dengan di acuan.
+fn cocok_potongan(ini: &Shape, acuan: &[&Shape], pusat_acuan: (f64, f64)) -> Option<(f64, (f64, f64))> {
+    // calon: tiap daun kelompok acuan, atau subjalur kalau acuan hanya satu bentuk
+    let subs: Vec<Shape> = if acuan.len() >= 2 { acuan.iter().map(|s| (*s).clone()).collect() } else { acuan.first().map(|s| pecah_subjalur(s)).unwrap_or_default() };
+    if subs.len() < 2 {
+        return None;
+    }
+    let t = topeng(ini, 0, false);
+    let mut terbaik: Option<(f64, usize, i32)> = None;
+    for (i, sb) in subs.iter().enumerate() {
+        for k in 0..4 {
+            let r = topeng(sb, k, false);
+            let (mut irisan, mut gabung) = (0usize, 0usize);
+            for (a, b) in t.iter().zip(&r) {
+                irisan += (*a && *b) as usize;
+                gabung += (*a || *b) as usize;
+            }
+            let skor = irisan as f64 / gabung.max(1) as f64;
+            if terbaik.map(|b| skor > b.0).unwrap_or(true) {
+                terbaik = Some((skor, i, k));
+            }
+        }
+    }
+    let (_, i, k) = terbaik?;
+    if std::env::var("IVY_DEBUG").is_ok() {
+        for (j, sb) in subs.iter().enumerate() {
+            let sk: Vec<String> = (0..4)
+                .map(|kk| {
+                    let r = topeng(sb, kk, false);
+                    let (mut a, mut b) = (0usize, 0usize);
+                    for (x, y) in t.iter().zip(&r) {
+                        a += (*x && *y) as usize;
+                        b += (*x || *y) as usize;
+                    }
+                    format!("{:.3}", a as f64 / b.max(1) as f64)
+                })
+                .collect();
+            eprintln!("cocok_potongan ini ({:.0},{:.0}) sub{j} skor {:?} -> pilih sub{i} k{k}", ini.cx, ini.cy, sk);
+        }
+    }
+    let sb = &subs[i];
+    // pusat gambar di acuan relatif ke pusat subjalur, diskalakan ke ukuran potongan ini
+    let f = ini.w.max(ini.h) / sb.w.max(sb.h).max(1e-6);
+    let (ox, oy) = ((pusat_acuan.0 - sb.cx) * f, (pusat_acuan.1 - sb.cy) * f);
+    let rel = k as f64 * 90.0;
+    let (c, s) = (rel.to_radians().cos(), rel.to_radians().sin());
+    Some((rel, (c * ox - s * oy, s * ox + c * oy)))
+}
+
 /// Berapa derajat (kelipatan 90, berlawanan jarum jam) panel `ini` diputar dibanding panel `acuan`.
 fn putaran_relatif(ini: &Shape, acuan: &Shape) -> f64 {
     if std::ptr::eq(ini, acuan) {
@@ -742,7 +823,17 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         let (lsx, lsy) = (pc.shift_x, pc.shift_y);
         for cont in &conts {
             // putaran panel ini terhadap panel yang sama di ukuran acuan
-            let rel = acuan_conts.first().map(|r| putaran_relatif(daun_kunci(cont), daun_kunci(r))).unwrap_or(0.0);
+            // acuan menyimpan beberapa potong sebagai satu bentuk (mis. pelapis kanan+kiri di REVISI),
+            // di sini terpisah: cocokkan ke potongan yang sesuai supaya arah & bagian gambarnya sama.
+            let pecahan = if conts.len() >= 2 && acuan_conts.len() == 1 {
+                cocok_potongan(daun_kunci(cont), &acuan_conts[0].leaves, (acuan_conts[0].cx, acuan_conts[0].cy))
+            } else {
+                None
+            };
+            let rel = match pecahan {
+                Some((r, _)) => r,
+                None => acuan_conts.first().map(|r| putaran_relatif(daun_kunci(cont), daun_kunci(r))).unwrap_or(0.0),
+            };
             let angle = pc.rotation.unwrap_or(sc.rotation_default) + at.putar + rel;
             let rad = angle.to_radians();
             let (cs, sn) = (rad.cos(), rad.sin());
@@ -752,7 +843,10 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             let mm = [fh * cs, -fh * sn, fv * sn, fv * cs];
             let (rc, rs) = (rel.to_radians().cos(), rel.to_radians().sin());
             let yoke = name == "<BELAKANG_ATAS>" && belakang.is_some();
-            let align = [cont.cx, if yoke { belakang.as_ref().unwrap().cy } else { cont.cy }];
+            let mut align = [cont.cx, if yoke { belakang.as_ref().unwrap().cy } else { cont.cy }];
+            if let Some((_, (ox, oy))) = pecahan {
+                align = [cont.cx + ox, cont.cy + oy];
+            }
             let shift = if name == "<BELAKANG_ATAS>" { [lsx, lsy] } else { [cs * lsx - sn * lsy, sn * lsx + cs * lsy] };
             let mut center = align;
             if yoke && angle != 0.0 {

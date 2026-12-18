@@ -170,6 +170,15 @@ fn uji_layout(a: &[String]) -> anyhow::Result<()> {
     for c in &sus.catatan {
         println!("{c}");
     }
+    if std::env::var("IVY_DEBUG").is_ok() {
+        for t in &sus.tempel {
+            let xs = t.poly.iter().flatten().map(|p| p.0);
+            let ys = t.poly.iter().flatten().map(|p| p.1);
+            let (x0, x1) = (xs.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max));
+            let (y0, y1) = (ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max));
+            println!("{} x {:.0}-{:.0} y {:.0}-{:.0} (dari {}x{})", t.nama, x0, x1, y0, y1, sus.cw, sus.ch);
+        }
+    }
     let mut sus = sus;
     layout::warna_ke_cmyk(&mut sus, &warna);
     let p = layout::Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true };
