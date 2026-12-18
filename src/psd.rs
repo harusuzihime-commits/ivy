@@ -68,6 +68,70 @@ pub struct Layer {
     /// adjustment / fitur yang belum didukung (nama kunci)
     pub tak_didukung: Vec<String>,
     pub efek: bool,
+    /// efek Drop Shadow (fx)
+    pub bayangan: Option<Bayangan>,
+    /// adjustment Brightness/Contrast: (terang, kontras, legacy)
+    pub terang_kontras: Option<(f32, f32, bool)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Bayangan {
+    pub warna: [f32; 3],
+    pub opasitas: f32,
+    pub blend: [u8; 4],
+    /// sudut cahaya (derajat); None = pakai sudut global dokumen
+    pub sudut: Option<f64>,
+    pub jarak: f64,
+    pub sebar: f64,
+    pub ukuran: f64,
+}
+
+/// kode enum mode blend di descriptor -> kunci blend 4 huruf
+fn blend_dari_enum(s: &str) -> [u8; 4] {
+    match s {
+        "Mltp" => *b"mul ",
+        "Scrn" => *b"scrn",
+        "Ovrl" => *b"over",
+        "Drkn" => *b"dark",
+        "Lghn" => *b"lite",
+        "HrdL" => *b"hLit",
+        "SftL" => *b"sLit",
+        "linearDodge" => *b"lddg",
+        _ => *b"norm",
+    }
+}
+
+fn baca_bayangan(isi: &[u8]) -> Option<Bayangan> {
+    let mut q = R::new(isi);
+    q.u32().ok()?;
+    q.u32().ok()?;
+    let d = descriptor(&mut q).ok()?;
+    let ds = d.get("DrSh")?;
+    if matches!(ds.get("enab"), Some(Nilai::Bool(false))) {
+        return None;
+    }
+    let a = |k: &str, b: f64| ds.get(k).and_then(|v| v.angka()).unwrap_or(b);
+    let warna = ds
+        .get("Clr ")
+        .map(|c| {
+            let g = |k: &str| c.get(k).and_then(|v| v.angka()).unwrap_or(0.0) as f32 / 255.0;
+            [g("Rd  "), g("Grn "), g("Bl  ")]
+        })
+        .unwrap_or([0.0; 3]);
+    let blend = match ds.get("Md  ") {
+        Some(Nilai::Teks(t)) => blend_dari_enum(t),
+        _ => *b"mul ",
+    };
+    let global = !matches!(ds.get("uglg"), Some(Nilai::Bool(false)));
+    Some(Bayangan {
+        warna,
+        opasitas: (a("Opct", 75.0) / 100.0) as f32,
+        blend,
+        sudut: if global { None } else { Some(a("lagl", 120.0)) },
+        jarak: a("Dstn", 5.0),
+        sebar: a("Ckmt", 0.0),
+        ukuran: a("blur", 5.0),
+    })
 }
 
 pub struct Doc {
@@ -78,6 +142,8 @@ pub struct Doc {
     pub layers: Vec<Layer>,
     pub gabungan_pos: u64,
     pub kanal: u16,
+    /// sudut cahaya global (resource 1037), untuk Drop Shadow "Use Global Light"
+    pub sudut_global: f64,
 }
 
 struct R<'a> {
@@ -274,13 +340,35 @@ fn descriptor(r: &mut R) -> Result<Nilai> {
 
 // ------------------------------------------------------------------ baca
 
+fn sudut_global(b: &[u8]) -> Option<f64> {
+    let mut o = 0usize;
+    while o + 12 <= b.len() {
+        if &b[o..o + 4] != b"8BIM" {
+            return None;
+        }
+        let id = u16::from_be_bytes([b[o + 4], b[o + 5]]);
+        let nl = b[o + 6] as usize;
+        let mut p = o + 7 + nl;
+        if (1 + nl) % 2 == 1 {
+            p += 1;
+        }
+        let sz = u32::from_be_bytes(b.get(p..p + 4)?.try_into().ok()?) as usize;
+        let d = p + 4;
+        if id == 1037 && sz >= 4 {
+            return Some(i32::from_be_bytes(b.get(d..d + 4)?.try_into().ok()?) as f64);
+        }
+        o = d + sz + (sz % 2);
+    }
+    None
+}
+
 const PANJANG8: [&[u8; 4]; 13] = [
     b"LMsk", b"Lr16", b"Lr32", b"Layr", b"Mt16", b"Mt32", b"Mtrn", b"Alph", b"FMsk", b"lnk2", b"FEid", b"FXid", b"PxSD",
 ];
 
 /// kunci adjustment yang belum dihitung ulang oleh Ivy
-const ADJ_LAIN: [&str; 18] = [
-    "brit", "CgEd", "hue2", "hue ", "curv", "blnc", "vibA", "phfl", "mixr", "selc", "post", "thrs", "grdm", "nvrt", "expA",
+const ADJ_LAIN: [&str; 16] = [
+    "hue2", "hue ", "curv", "blnc", "vibA", "phfl", "mixr", "selc", "post", "thrs", "grdm", "nvrt", "expA",
     "blwh", "GdFl", "PtFl",
 ];
 
@@ -317,8 +405,11 @@ impl Doc {
         };
         let n = baca_u32(&mut f)?;
         f.seek_relative(n as i64)?;
+        // image resources: ambil sudut cahaya global (id 1037)
         let n = baca_u32(&mut f)?;
-        f.seek_relative(n as i64)?;
+        let mut sumber = vec![0u8; n as usize];
+        f.read_exact(&mut sumber)?;
+        let sudut_global = sudut_global(&sumber).unwrap_or(120.0);
         let lm_len = if psb { baca_u64(&mut f)? } else { baca_u32(&mut f)? as u64 };
         let lm_mulai = f.stream_position()?;
         let li_len = if psb { baca_u64(&mut f)? } else { baca_u32(&mut f)? as u64 };
@@ -346,7 +437,7 @@ impl Doc {
             }
         }
         let gabungan_pos = lm_mulai + lm_len;
-        Ok(Doc { jalur: jalur.to_path_buf(), w, h, psb, layers, gabungan_pos, kanal })
+        Ok(Doc { jalur: jalur.to_path_buf(), w, h, psb, layers, gabungan_pos, kanal, sudut_global })
     }
 
     /// Baca satu kanal layer (u8, w*h). None jika kosong.
@@ -503,6 +594,8 @@ fn baca_catatan(r: &mut R, psb: bool) -> Result<Layer> {
         slot: None,
         tak_didukung: Vec::new(),
         efek: false,
+        bayangan: None,
+        terang_kontras: None,
     };
     while r.o + 12 <= akhir {
         r.raw(4)?;
@@ -578,7 +671,29 @@ fn baca_catatan(r: &mut R, psb: bool) -> Result<Layer> {
                     }
                 }
             }
-            b"lfx2" | b"lrFX" => ly.efek = true,
+            b"lfx2" => {
+                ly.efek = true;
+                ly.bayangan = baca_bayangan(isi);
+            }
+            b"lrFX" => ly.efek = true,
+            b"CgEd" => {
+                let mut q = R::new(isi);
+                if q.u32().is_ok() {
+                    if let Ok(d) = descriptor(&mut q) {
+                        let b = d.get("Brgh").and_then(|v| v.angka()).unwrap_or(0.0) as f32;
+                        let c = d.get("Cntr").and_then(|v| v.angka()).unwrap_or(0.0) as f32;
+                        let lama = matches!(d.get("useLegacy"), Some(Nilai::Bool(true)));
+                        ly.terang_kontras = Some((b, c, lama));
+                    }
+                }
+            }
+            b"brit" => {
+                if ly.terang_kontras.is_none() && isi.len() >= 4 {
+                    let b = i16::from_be_bytes([isi[0], isi[1]]) as f32;
+                    let c = i16::from_be_bytes([isi[2], isi[3]]) as f32;
+                    ly.terang_kontras = Some((b, c, true));
+                }
+            }
             _ => {
                 if ADJ_LAIN.contains(&kunci.as_str()) {
                     ly.tak_didukung.push(kunci);

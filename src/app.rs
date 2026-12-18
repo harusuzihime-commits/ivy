@@ -2587,7 +2587,8 @@ impl App {
                     catatan.extend(h.peringatan.into_iter().map(|p| format!("{sisi}: {p}")));
                 }
                 if !catatan.is_empty() {
-                    anyhow::bail!("mockup jadi, tapi ada bagian PSD yang belum didukung: {}", catatan.join("; "));
+                    // mockup tetap jadi; cukup dicatat, bukan dianggap gagal
+                    crate::lapor::catat(format!("Mockup {nama}: {}", catatan.join("; ")));
                 }
                 Ok(akhir)
             });

@@ -211,10 +211,10 @@ impl Mockup {
                 Simpul::Layer(k) => {
                     let ly = self.doc.layers[*k].clone();
                     if !ly.sembunyi {
-                        if let Some(lv) = &ly.levels {
+                        if ly.levels.is_some() || ly.terang_kontras.is_some() {
                             let mk = self.mask(&ly)?;
                             let op = ly.opasitas as f32 / 255.0;
-                            sesuaikan(dst, lv, op, mk.as_ref());
+                            atur_layer(dst, &ly, op, mk.as_ref());
                         } else if let Some(mut src) = self.sumber(*k, motif)? {
                             for &c in &klip {
                                 let cl = self.doc.layers[c].clone();
@@ -222,15 +222,20 @@ impl Mockup {
                                     continue;
                                 }
                                 let op = cl.opasitas as f32 / 255.0;
-                                if let Some(lv) = &cl.levels {
+                                if cl.levels.is_some() || cl.terang_kontras.is_some() {
                                     let mk = self.mask(&cl)?;
-                                    sesuaikan(&mut src, lv, op, mk.as_ref());
+                                    atur_layer(&mut src, &cl, op, mk.as_ref());
                                 } else if let Some(cs) = self.sumber(c, None)? {
                                     let alfa: Vec<f32> = src.d.iter().map(|p| p[3]).collect();
                                     src.d.iter_mut().for_each(|p| p[3] = 1.0);
                                     komposit(&mut src, &cs, &cl.blend, op * cl.isi as f32 / 255.0);
                                     src.d.iter_mut().zip(alfa).for_each(|(p, a)| p[3] = a);
                                 }
+                            }
+                            if let Some(bs) = &ly.bayangan {
+                                let sudut = bs.sudut.unwrap_or(self.doc.sudut_global);
+                                let sh = buat_bayangan(&src, bs, sudut, (self.doc.w as i32, self.doc.h as i32));
+                                komposit(dst, &sh, &bs.blend, bs.opasitas * ly.opasitas as f32 / 255.0);
                             }
                             let op = ly.opasitas as f32 / 255.0 * ly.isi as f32 / 255.0;
                             komposit(dst, &src, &ly.blend, op);
@@ -409,14 +414,40 @@ fn levels_satu(x: f32, r: &[u16; 5]) -> f32 {
     (olo as f32 + v * (ohi as f32 - olo as f32)) / 255.0
 }
 
-fn sesuaikan(b: &mut Buf, lv: &[[u16; 5]; 4], op: f32, mk: Option<&(Mask, Vec<u8>)>) {
-    // tabel 256 nilai per kanal supaya cepat
+/// Adjustment layer (Levels / Brightness-Contrast) diterapkan ke b.
+fn atur_layer(b: &mut Buf, ly: &Layer, op: f32, mk: Option<&(Mask, Vec<u8>)>) {
     let mut tabel = [[0f32; 256]; 3];
-    for c in 0..3 {
-        for i in 0..256 {
-            tabel[c][i] = levels_satu(levels_satu(i as f32 / 255.0, &lv[0]), &lv[c + 1]);
+    if let Some(lv) = &ly.levels {
+        for c in 0..3 {
+            for i in 0..256 {
+                tabel[c][i] = levels_satu(levels_satu(i as f32 / 255.0, &lv[0]), &lv[c + 1]);
+            }
         }
+    } else if let Some((tr, kn, lama)) = ly.terang_kontras {
+        for i in 0..256 {
+            let mut v = i as f32 / 255.0;
+            if lama {
+                v += tr / 255.0;
+                let f = if kn >= 0.0 { 100.0 / (100.0 - kn.min(99.0)) } else { (100.0 + kn) / 100.0 };
+                v = (v - 0.5) * f + 0.5;
+            } else {
+                // kurva modern: ujung hitam & putih tetap
+                v = v.powf(2f32.powf(-tr / 150.0));
+                let f = 1.0 + kn / 100.0;
+                v = (v - 0.5) * f + 0.5;
+            }
+            let v = v.clamp(0.0, 1.0);
+            for t in tabel.iter_mut() {
+                t[i] = v;
+            }
+        }
+    } else {
+        return;
     }
+    sesuaikan(b, &tabel, op, mk);
+}
+
+fn sesuaikan(b: &mut Buf, tabel: &[[f32; 256]; 3], op: f32, mk: Option<&(Mask, Vec<u8>)>) {
     for y in 0..b.h {
         for x in 0..b.w {
             let f = op * mk.map(|m| nilai_mask(m, b.x0 + x, b.y0 + y)).unwrap_or(1.0);
@@ -434,6 +465,105 @@ fn sesuaikan(b: &mut Buf, lv: &[[u16; 5]; 4], op: f32, mk: Option<&(Mask, Vec<u8
             }
         }
     }
+}
+
+/// Drop Shadow Photoshop: alpha layer digeser menjauhi cahaya, diperlebar (spread), lalu diburamkan (size).
+fn buat_bayangan(src: &Buf, bs: &crate::psd::Bayangan, sudut: f64, kanvas: (i32, i32)) -> Buf {
+    let r = bs.ukuran.max(0.0);
+    let pad = r.ceil() as i32 + 2;
+    let a = sudut.to_radians();
+    let (dx, dy) = ((-a.cos() * bs.jarak).round() as i32, (a.sin() * bs.jarak).round() as i32);
+    let (x0, y0) = ((src.x0 + dx - pad).max(0), (src.y0 + dy - pad).max(0));
+    let (x1, y1) = ((src.x0 + dx + src.w + pad).min(kanvas.0), (src.y0 + dy + src.h + pad).min(kanvas.1));
+    let mut b = Buf::baru(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0), [bs.warna[0], bs.warna[1], bs.warna[2], 0.0]);
+    if b.w == 0 || b.h == 0 {
+        return b;
+    }
+    let (w, h) = (b.w as usize, b.h as usize);
+    let mut al = vec![0f32; w * h];
+    for y in 0..src.h {
+        for x in 0..src.w {
+            let (tx, ty) = (src.x0 + x + dx - x0, src.y0 + y + dy - y0);
+            if tx >= 0 && ty >= 0 && (tx as usize) < w && (ty as usize) < h {
+                al[ty as usize * w + tx as usize] = src.d[(y * src.w + x) as usize][3];
+            }
+        }
+    }
+    // size dibagi: bagian spread (diperlebar) dan sisanya blur
+    let sebar = (bs.sebar / 100.0).clamp(0.0, 1.0);
+    let rb = r * (1.0 - sebar);
+    let rs = (r * sebar).round() as i32;
+    if rs > 0 {
+        al = lebarkan(&al, w, h, rs);
+    }
+    // blur ~gaussian: 3x box blur
+    let kotak = ((rb / 3.0).round() as i32).max(0);
+    if kotak > 0 {
+        for _ in 0..3 {
+            al = blur_kotak(&al, w, h, kotak);
+        }
+    }
+    for (p, a) in b.d.iter_mut().zip(al) {
+        p[3] = a;
+    }
+    b
+}
+
+fn blur_kotak(a: &[f32], w: usize, h: usize, r: i32) -> Vec<f32> {
+    let mut t = vec![0f32; w * h];
+    let n = (2 * r + 1) as f32;
+    for y in 0..h {
+        let row = &a[y * w..(y + 1) * w];
+        let mut s = 0f32;
+        for i in -r..=r {
+            s += row[i.clamp(0, w as i32 - 1) as usize];
+        }
+        for x in 0..w {
+            t[y * w + x] = s / n;
+            let keluar = (x as i32 - r).clamp(0, w as i32 - 1) as usize;
+            let masuk = (x as i32 + r + 1).clamp(0, w as i32 - 1) as usize;
+            s += row[masuk] - row[keluar];
+        }
+    }
+    let mut o = vec![0f32; w * h];
+    for x in 0..w {
+        let mut s = 0f32;
+        for i in -r..=r {
+            s += t[i.clamp(0, h as i32 - 1) as usize * w + x];
+        }
+        for y in 0..h {
+            o[y * w + x] = s / n;
+            let keluar = (y as i32 - r).clamp(0, h as i32 - 1) as usize;
+            let masuk = (y as i32 + r + 1).clamp(0, h as i32 - 1) as usize;
+            s += t[masuk * w + x] - t[keluar * w + x];
+        }
+    }
+    o
+}
+
+/// perlebar alpha (maksimum di jendela kotak) untuk Spread
+fn lebarkan(a: &[f32], w: usize, h: usize, r: i32) -> Vec<f32> {
+    let mut t = vec![0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let mut m = 0f32;
+            for i in (x as i32 - r).max(0)..=(x as i32 + r).min(w as i32 - 1) {
+                m = m.max(a[y * w + i as usize]);
+            }
+            t[y * w + x] = m;
+        }
+    }
+    let mut o = vec![0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let mut m = 0f32;
+            for j in (y as i32 - r).max(0)..=(y as i32 + r).min(h as i32 - 1) {
+                m = m.max(t[j as usize * w + x]);
+            }
+            o[y * w + x] = m;
+        }
+    }
+    o
 }
 
 /// Homografi 3x3 yang memetakan 4 titik `dari` ke `ke`.
