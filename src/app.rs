@@ -1476,20 +1476,30 @@ impl HalLayout {
                 if self.seret_kanvas {
                     self.geser += d;
                     self.geser_tampil += d;
-                } else if let Some(nama) = &self.panel {
+                } else if let Some(nama) = self.panel.clone() {
+                    // editorial: depan kanan & kiri tampil menyatu, jadi digeser bersama
+                    let mut sasaran = vec![nama.clone()];
+                    if !self.tampil_cetak && (nama == "<DEPAN_KANAN>" || nama == "<DEPAN_KIRI>") {
+                        let lain = if nama == "<DEPAN_KANAN>" { "<DEPAN_KIRI>" } else { "<DEPAN_KANAN>" };
+                        if sus.tempel.iter().any(|t| t.nama == lain) {
+                            sasaran.push(lain.to_string());
+                        }
+                    }
                     let kunci = self.kunci();
-                    let awal = atur_efektif(&self.atur, &self.size).get(nama).copied().unwrap_or_default();
-                    let a = self.atur.entry(kunci).or_default().entry(nama.clone()).or_insert(awal);
-                    // geseran di layar -> arah ukuran acuan (panel bisa diputar di ukuran ini)
-                    let tp = sus.tempel.iter().find(|t| &t.nama == nama);
-                    let rel = tp.map(|t| t.putar_acuan).unwrap_or(0.0).to_radians();
-                    // layar editorial ditegakkan: kembalikan ke arah kanvas asli (q^T)
-                    let q = tp.map(|t| t.tampil).unwrap_or([1.0, 0.0, 0.0, 1.0]);
-                    let (lx, ly) = ((d.x / s) as f64, (d.y / s) as f64);
-                    let (lx, ly) = (q[0] * lx + q[2] * ly, q[1] * lx + q[3] * ly);
-                    let (gx, gy) = (lx / sus.ppc, -ly / sus.ppc);
-                    a.dx += rel.cos() * gx + rel.sin() * gy;
-                    a.dy += -rel.sin() * gx + rel.cos() * gy;
+                    for nama in &sasaran {
+                        let awal = atur_efektif(&self.atur, &self.size).get(nama).copied().unwrap_or_default();
+                        let a = self.atur.entry(kunci.clone()).or_default().entry(nama.clone()).or_insert(awal);
+                        // geseran di layar -> arah ukuran acuan (panel bisa diputar di ukuran ini)
+                        let tp = sus.tempel.iter().find(|t| &t.nama == nama);
+                        let rel = tp.map(|t| t.putar_acuan).unwrap_or(0.0).to_radians();
+                        // layar editorial ditegakkan: kembalikan ke arah kanvas asli (q^T)
+                        let q = tp.map(|t| t.tampil).unwrap_or([1.0, 0.0, 0.0, 1.0]);
+                        let (lx, ly) = ((d.x / s) as f64, (d.y / s) as f64);
+                        let (lx, ly) = (q[0] * lx + q[2] * ly, q[1] * lx + q[3] * ly);
+                        let (gx, gy) = (lx / sus.ppc, -ly / sus.ppc);
+                        a.dx += rel.cos() * gx + rel.sin() * gy;
+                        a.dy += -rel.sin() * gx + rel.cos() * gy;
+                    }
                     self.kotor = true;
                     ctx2.request_repaint();
                 }
@@ -1930,9 +1940,21 @@ impl HalLayout {
         }
         if let Some(sus) = &self.sus {
             tema::pemisah(ui);
+            // pratinjau memakai gambar yang diperkecil: hitung ulang dari ukuran mentahan asli
+            let asli = self.mentahan.as_ref().map(|m| (m.w, m.h)).unwrap_or((sus.src_w, sus.src_h));
+            let f = asli.0 as f32 / sus.src_w.max(1) as f32;
             for c in &sus.catatan {
+                let c = &if c.starts_with("Gambar ") {
+                    c.replacen(&format!("{}x{} px", sus.src_w, sus.src_h), &format!("{}x{} px", asli.0, asli.1), 1)
+                } else {
+                    c.clone()
+                };
                 // gambar terlalu kecil untuk cetak? beri saran upscale
-                let dpi: Option<f32> = c.split("~").nth(1).and_then(|t| t.split_whitespace().next()).and_then(|n| n.parse().ok());
+                let dpi: Option<f32> = c.split("~").nth(1).and_then(|t| t.split_whitespace().next()).and_then(|n| n.parse::<f32>().ok()).map(|d| d * f);
+                let c = &match dpi {
+                    Some(d) if c.starts_with("Gambar ") => format!("{} (~{d:.0} DPI efektif)", c.split(" (~").next().unwrap_or(c)),
+                    _ => c.clone(),
+                };
                 if let Some(d) = dpi.filter(|d| *d < 100.0) {
                     tema::kotak_warna(ui, tema::PINK, |ui| {
                         ui.label(RichText::new("GAMBAR KECIL UNTUK CETAK").font(tema::f_tebal(13.0)));

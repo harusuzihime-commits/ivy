@@ -1519,57 +1519,108 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
             Bag { i, q, bb }
         })
         .collect();
-    // 2) posisi: badan berjajar (kelim sejajar), lainnya rak di kanan
+    // 2) posisi. Baris atas: depan kanan + depan kiri menyatu (motif bersambung) lalu belakang,
+    //    kelim sejajar. Di bawahnya: panel lain berbaris rak.
     let mut geser = vec![(0.0f64, 0.0f64); bag.len()];
+    let nama = |k: usize| s.tempel[bag[k].i].nama.as_str();
+    let cari = |n: &str| (0..bag.len()).find(|&k| nama(k) == n);
+    // peta tampilan -> sumber setelah ditegakkan & digeser g: inv(qT(p - g)) = M p + (t - M g)
+    let peta = |k: usize| {
+        let t = &s.tempel[bag[k].i].inv;
+        let q = bag[k].q;
+        // M = L q^T
+        let m = [t.a * q[0] + t.b * q[1], t.a * q[2] + t.b * q[3], t.d * q[0] + t.e * q[1], t.d * q[2] + t.e * q[3]];
+        (m, (t.c, t.f))
+    };
     let mut badan: Vec<usize> = Vec::new();
-    for n in BADAN_URUT {
-        for (k, b) in bag.iter().enumerate() {
-            if s.tempel[b.i].nama == n && n != "<BELAKANG_ATAS>" {
-                badan.push(k);
-            }
-        }
-    }
-    let tinggi_badan = badan.iter().map(|&k| bag[k].bb.3 - bag[k].bb.1).fold(0.0, f64::max);
     let mut x = gap;
-    let dasar = gap + tinggi_badan;
-    for &k in &badan {
-        let bb = bag[k].bb;
-        geser[k] = (x - bb.0, dasar - bb.3);
-        x += bb.2 - bb.0;
-    }
-    // kuk belakang di atas badan belakang
-    if let Some(kb) = badan.iter().copied().find(|&k| s.tempel[bag[k].i].nama == "<BELAKANG>") {
-        for k in 0..bag.len() {
-            if s.tempel[bag[k].i].nama == "<BELAKANG_ATAS>" {
-                let (b, bk) = (bag[k].bb, bag[kb].bb);
-                let cx = (bk.0 + bk.2) / 2.0 + geser[kb].0;
-                geser[k] = (cx - (b.0 + b.2) / 2.0, bk.1 + geser[kb].1 - gap - b.3);
-                badan.push(k);
+    let mut kelompok_depan: Vec<usize> = Vec::new();
+    let kanan = cari("<DEPAN_KANAN>");
+    let kiri = cari("<DEPAN_KIRI>");
+    let satu = cari("<DEPAN>");
+    match (kanan, kiri) {
+        (Some(a), Some(b)) => {
+            // depan kanan diletakkan dulu; depan kiri ditaruh supaya motifnya menyambung persis
+            geser[a] = (x - bag[a].bb.0, 0.0);
+            let ((ma, ta), (mb, tb)) = (peta(a), peta(b));
+            let sama = ma.iter().zip(mb.iter()).all(|(u, v)| (u - v).abs() < 1e-6 * (1.0 + u.abs()));
+            let det = ma[0] * ma[3] - ma[1] * ma[2];
+            if sama && det.abs() > 1e-12 {
+                // ga = gb dengan M gb = M ga + tb - ta
+                let (ga, dt) = (geser[a], (tb.0 - ta.0, tb.1 - ta.1));
+                let (mga0, mga1) = (ma[0] * ga.0 + ma[1] * ga.1, ma[2] * ga.0 + ma[3] * ga.1);
+                let (r0, r1) = (mga0 + dt.0, mga1 + dt.1);
+                geser[b] = ((ma[3] * r0 - ma[1] * r1) / det, (-ma[2] * r0 + ma[0] * r1) / det);
+            } else {
+                geser[b] = (x + (bag[a].bb.2 - bag[a].bb.0) - bag[b].bb.0, bag[a].bb.3 - bag[b].bb.3);
+            }
+            kelompok_depan = vec![a, b];
+        }
+        _ => {
+            for k in [satu, kanan, kiri].into_iter().flatten() {
+                geser[k] = (x - bag[k].bb.0, 0.0);
+                x += bag[k].bb.2 - bag[k].bb.0;
+                kelompok_depan.push(k);
             }
         }
     }
-    let kiri_lain = if badan.is_empty() { gap } else { x + gap * 2.0 };
+    let bb_kel = |ks: &[usize], geser: &[(f64, f64)]| {
+        let mut r = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for &k in ks {
+            let (b, g) = (bag[k].bb, geser[k]);
+            r = (r.0.min(b.0 + g.0), r.1.min(b.1 + g.1), r.2.max(b.2 + g.0), r.3.max(b.3 + g.1));
+        }
+        r
+    };
+    badan.extend(kelompok_depan.iter().copied());
+    let mut kelim = 0.0;
+    if !kelompok_depan.is_empty() {
+        let r = bb_kel(&kelompok_depan, &geser);
+        x = r.2 + gap;
+        kelim = r.3;
+    }
+    if let Some(k) = cari("<BELAKANG>") {
+        let b = bag[k].bb;
+        if badan.is_empty() {
+            kelim = b.3 - b.1;
+        }
+        geser[k] = (x - b.0, kelim - b.3);
+        badan.push(k);
+        if let Some(y) = cari("<BELAKANG_ATAS>") {
+            let by = bag[y].bb;
+            let cx = (b.0 + b.2) / 2.0 + geser[k].0;
+            geser[y] = (cx - (by.0 + by.2) / 2.0, b.1 + geser[k].1 - gap - by.3);
+            badan.push(y);
+        }
+    }
+    // angkat baris atas ke y = gap
+    let mut bawah_atas = gap;
+    let mut lebar_atas = 0.0f64;
+    if !badan.is_empty() {
+        let r = bb_kel(&badan, &geser);
+        for &k in &badan {
+            geser[k].0 += gap - r.0;
+            geser[k].1 += gap - r.1;
+        }
+        bawah_atas = gap + (r.3 - r.1) + gap * 2.0;
+        lebar_atas = r.2 - r.0;
+    }
+    // panel lain: rak di bawah, lebar maksimum = lebar baris atas
     let mut lain: Vec<usize> = (0..bag.len()).filter(|k| !badan.contains(k)).collect();
     lain.sort_by(|a, b| (bag[*b].bb.3 - bag[*b].bb.1).total_cmp(&(bag[*a].bb.3 - bag[*a].bb.1)));
-    let batas = tinggi_badan.max(lain.first().map(|&k| bag[k].bb.3 - bag[k].bb.1).unwrap_or(0.0));
-    let (mut cx, mut cy, mut lebar_kol) = (kiri_lain, gap, 0.0f64);
+    let batas = lebar_atas.max(lain.iter().map(|&k| bag[k].bb.2 - bag[k].bb.0).fold(0.0, f64::max));
+    let (mut cx, mut cy, mut tinggi_rak) = (gap, bawah_atas, 0.0f64);
     for &k in &lain {
         let bb = bag[k].bb;
         let (w, h) = (bb.2 - bb.0, bb.3 - bb.1);
-        if cy > gap && cy + h > gap + batas {
-            cx += lebar_kol + gap;
-            cy = gap;
-            lebar_kol = 0.0;
+        if cx > gap && cx + w > gap + batas {
+            cx = gap;
+            cy += tinggi_rak + gap;
+            tinggi_rak = 0.0;
         }
         geser[k] = (cx - bb.0, cy - bb.1);
-        cy += h + gap;
-        lebar_kol = lebar_kol.max(w);
-    }
-    // kuk bisa naik di atas 0: angkat semua
-    let min_y = (0..bag.len()).map(|k| bag[k].bb.1 + geser[k].1).fold(f64::MAX, f64::min);
-    let naik = if min_y < gap { gap - min_y } else { 0.0 };
-    for g in geser.iter_mut() {
-        g.1 += naik;
+        cx += w + gap;
+        tinggi_rak = tinggi_rak.max(h);
     }
     // 3) bangun susunan baru
     let mut tempel = Vec::new();
