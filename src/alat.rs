@@ -54,7 +54,7 @@ pub struct SetelanVector {
     pub presisi_warna: i32,
     /// kurva halus (spline) atau sudut tajam (poligon)
     pub halus: bool,
-    /// batasi jumlah warna (0 = bebas)
+    /// jumlah warna hasil (0 = bebas). Gambar dikurangi dulu ke sekian warna (k-means) sebelum di-trace.
     pub maks_warna: usize,
     /// ganti warna hasil: (warna asal, warna baru); dicocokkan ke warna terdekat
     pub ganti_warna: Vec<([u8; 3], [u8; 3])>,
@@ -62,7 +62,7 @@ pub struct SetelanVector {
 
 impl Default for SetelanVector {
     fn default() -> Self {
-        SetelanVector { gaya: GayaVector::Warna, buang_bintik: 4, presisi_warna: 6, halus: true, maks_warna: 0, ganti_warna: Vec::new() }
+        SetelanVector { gaya: GayaVector::Warna, buang_bintik: 4, presisi_warna: 6, halus: true, maks_warna: 8, ganti_warna: Vec::new() }
     }
 }
 
@@ -75,7 +75,15 @@ pub fn vectorkan(masuk: &Path, keluar_dir: &Path, s: &SetelanVector) -> Result<P
 }
 
 /// Gambar -> teks SVG.
-pub fn svg_dari(img: image::RgbaImage, s: &SetelanVector) -> Result<String> {
+pub fn svg_dari(mut img: image::RgbaImage, s: &SetelanVector) -> Result<String> {
+    // kurangi warna dulu: noise JPG & gradasi halus tidak jadi warna sendiri, hasil persis N warna
+    let palet = if s.gaya != GayaVector::HitamPutih && s.maks_warna > 0 {
+        let p = palet_kmeans(&img, s.maks_warna);
+        petakan_warna(&mut img, &p);
+        p
+    } else {
+        Vec::new()
+    };
     let (w, h) = (img.width() as usize, img.height() as usize);
     let ci = vtracer::ColorImage { pixels: img.into_raw(), width: w, height: h };
     let mut cfg = match s.gaya {
@@ -88,13 +96,121 @@ pub fn svg_dari(img: image::RgbaImage, s: &SetelanVector) -> Result<String> {
         cfg.color_precision = s.presisi_warna.clamp(1, 8);
     }
     cfg.mode = if s.halus { vtracer::FitMode::Spline } else { vtracer::FitMode::Polygon };
-    cfg.max_colors = (s.maks_warna > 0).then_some(s.maks_warna);
+    if palet.is_empty() {
+        cfg.max_colors = None;
+    } else {
+        cfg.color_precision = 8;
+        cfg.palette = palet.iter().map(|c| vtracer::Color::new(c[0], c[1], c[2])).collect();
+        cfg.max_colors = None;
+    }
     let svg = cfg
         .build()
         .map_err(|e| anyhow!("Setelan vector salah: {e}"))?
         .to_svg(&ci)
         .map_err(|e| anyhow!("Vector gagal: {e}"))?;
     Ok(svg.to_string())
+}
+
+/// Palet n warna dengan k-means (k-means++ awal, sampel maks 40 rb piksel tidak transparan).
+pub fn palet_kmeans(img: &image::RgbaImage, n: usize) -> Vec<[u8; 3]> {
+    let total = (img.width() * img.height()) as usize;
+    let langkah = (total / 40_000).max(1);
+    let raw = img.as_raw();
+    let sampel: Vec<[f32; 3]> = (0..total)
+        .step_by(langkah)
+        .filter(|&i| raw[i * 4 + 3] > 127)
+        .map(|i| [raw[i * 4] as f32, raw[i * 4 + 1] as f32, raw[i * 4 + 2] as f32])
+        .collect();
+    if sampel.is_empty() {
+        return Vec::new();
+    }
+    let jarak = |a: &[f32; 3], b: &[f32; 3]| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2);
+    // k-means++ deterministik: pusat berikutnya = sampel terjauh dari pusat yang sudah ada (dibobot acak tetap)
+    let mut acak: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut berikut = || {
+        acak ^= acak << 13;
+        acak ^= acak >> 7;
+        acak ^= acak << 17;
+        (acak >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut pusat: Vec<[f32; 3]> = vec![sampel[sampel.len() / 2]];
+    let mut dmin: Vec<f32> = sampel.iter().map(|p| jarak(p, &pusat[0])).collect();
+    while pusat.len() < n.min(sampel.len()) {
+        let jumlah: f64 = dmin.iter().map(|&d| d as f64).sum();
+        if jumlah <= 0.0 {
+            break;
+        }
+        let mut t = berikut() * jumlah;
+        let mut pilih = sampel.len() - 1;
+        for (i, &d) in dmin.iter().enumerate() {
+            t -= d as f64;
+            if t <= 0.0 {
+                pilih = i;
+                break;
+            }
+        }
+        let c = sampel[pilih];
+        for (d, p) in dmin.iter_mut().zip(&sampel) {
+            *d = d.min(jarak(p, &c));
+        }
+        pusat.push(c);
+    }
+    for _ in 0..12 {
+        let mut jum = vec![[0f64; 4]; pusat.len()];
+        for p in &sampel {
+            let k = (0..pusat.len()).min_by(|&a, &b| jarak(p, &pusat[a]).total_cmp(&jarak(p, &pusat[b]))).unwrap();
+            jum[k][0] += p[0] as f64;
+            jum[k][1] += p[1] as f64;
+            jum[k][2] += p[2] as f64;
+            jum[k][3] += 1.0;
+        }
+        let mut geser = 0f32;
+        for (c, j) in pusat.iter_mut().zip(&jum) {
+            if j[3] > 0.0 {
+                let b = [(j[0] / j[3]) as f32, (j[1] / j[3]) as f32, (j[2] / j[3]) as f32];
+                geser = geser.max(jarak(c, &b));
+                *c = b;
+            }
+        }
+        if geser < 1.0 {
+            break;
+        }
+    }
+    let mut v: Vec<[u8; 3]> = pusat.iter().map(|c| [c[0].round() as u8, c[1].round() as u8, c[2].round() as u8]).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Ganti tiap piksel dengan warna palet terdekat (dibagi ke beberapa thread).
+pub fn petakan_warna(img: &mut image::RgbaImage, palet: &[[u8; 3]]) {
+    if palet.is_empty() {
+        return;
+    }
+    let lebar = img.width() as usize * 4;
+    let n_thr = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
+    let baris_per = (img.height() as usize).div_ceil(n_thr).max(1);
+    let buf: &mut [u8] = img;
+    std::thread::scope(|sc| {
+        for potong in buf.chunks_mut(baris_per * lebar) {
+            sc.spawn(move || {
+                let mut ingat: std::collections::HashMap<[u8; 3], [u8; 3]> = std::collections::HashMap::new();
+                for px in potong.chunks_exact_mut(4) {
+                    let c = [px[0], px[1], px[2]];
+                    let t = *ingat.entry(c).or_insert_with(|| {
+                        *palet
+                            .iter()
+                            .min_by_key(|p| (0..3).map(|k| (p[k] as i32 - c[k] as i32).pow(2)).sum::<i32>())
+                            .unwrap()
+                    });
+                    px[0] = t[0];
+                    px[1] = t[1];
+                    px[2] = t[2];
+                    px[3] = if px[3] > 127 { 255 } else { 0 };
+                }
+            });
+        }
+    });
 }
 
 fn hex(s: &str) -> Option<[u8; 3]> {
@@ -159,6 +275,26 @@ pub fn raster_svg(svg: &str, w: u32, h: u32) -> Result<image::RgbaImage> {
         [c.red(), c.green(), c.blue(), c.alpha()]
     }).collect();
     image::RgbaImage::from_raw(w.max(1), h.max(1), px).ok_or_else(|| anyhow!("pratinjau gagal"))
+}
+
+/// Gambar sebagian SVG (jendela u0..u0+ww dalam koordinat 0..1) ke ukuran out_w x out_h:
+/// dipakai pratinjau zoom supaya garis vector tetap tajam.
+pub fn raster_svg_bagian(svg: &str, u0: (f32, f32), ww: f32, out_w: u32, out_h: u32) -> Result<image::RgbaImage> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).map_err(|e| anyhow!("SVG tidak terbaca: {e}"))?;
+    let (w, h) = (out_w.max(1), out_h.max(1));
+    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or_else(|| anyhow!("ukuran pratinjau salah"))?;
+    pm.fill(tiny_skia::Color::WHITE);
+    let sz = tree.size();
+    let sx = w as f32 / (ww * sz.width());
+    let sy = h as f32 / (ww * sz.height());
+    let ts = tiny_skia::Transform::from_row(sx, 0.0, 0.0, sy, -u0.0 * sz.width() * sx, -u0.1 * sz.height() * sy);
+    resvg::render(&tree, ts, &mut pm.as_mut());
+    let px: Vec<u8> = pm.pixels().iter().flat_map(|p| {
+        let c = p.demultiply();
+        [c.red(), c.green(), c.blue(), c.alpha()]
+    }).collect();
+    image::RgbaImage::from_raw(w, h, px).ok_or_else(|| anyhow!("pratinjau gagal"))
 }
 
 /// Buka gambar dan kecilkan sampai sisi terpanjang <= maks (untuk pratinjau).
@@ -268,6 +404,141 @@ pub fn upscale(masuk: &Path, keluar_dir: &Path, s: &SetelanUpscale, progres: &dy
     }
     simpan(&big, &out, 95)?;
     Ok(out)
+}
+
+/// Pratinjau cepat: potongan tengah (sisi <= 320 px) dari gambar asli diperbesar dengan setelan yang sama.
+/// Hasil: (potongan asli, potongan hasil).
+pub fn pratinjau_upscale(masuk: &Path, s: &SetelanUpscale, kerja: &Path) -> Result<(image::RgbaImage, image::RgbaImage)> {
+    let img = buka(masuk)?;
+    let sisi = 320.min(img.width()).min(img.height()).max(1);
+    let (x, y) = ((img.width() - sisi) / 2, (img.height() - sisi) / 2);
+    let potong = img.crop_imm(x, y, sisi, sisi);
+    std::fs::create_dir_all(kerja)?;
+    let sumber = kerja.join("pratinjau_asli.png");
+    potong.save(&sumber)?;
+    let mut s2 = s.clone();
+    s2.format = "png".into();
+    let out = upscale(&sumber, kerja, &s2, &|_| {})?;
+    let hasil = buka(&out)?.to_rgba8();
+    let _ = std::fs::remove_file(&out);
+    let _ = std::fs::remove_file(&sumber);
+    Ok((potong.to_rgba8(), hasil))
+}
+
+/// Upscale banyak file: kalau AI tersedia, semua file diproses dalam SATU kali jalan Real-ESRGAN
+/// (model dimuat sekali), lalu diukur ulang ke target. `lapor(i, progres_file)` dipanggil per file.
+/// Hasil per file, urut sama dengan `files`.
+pub fn upscale_banyak(files: &[PathBuf], keluar_dir: &Path, s: &SetelanUpscale, lapor: &(dyn Fn(usize, f32) + Sync)) -> Vec<Result<PathBuf>> {
+    let pakai_ai = s.mesin.starts_with("ai") && ai_tersedia(&s.folder_ai) && files.len() > 1;
+    if pakai_ai {
+        if let Ok(v) = upscale_ai_folder(files, keluar_dir, s, lapor) {
+            if v.iter().any(|r| r.is_ok()) {
+                return v;
+            }
+        }
+    }
+    files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            lapor(i, 0.0);
+            let r = upscale(f, keluar_dir, s, &|p| lapor(i, p));
+            lapor(i, 1.0);
+            r
+        })
+        .collect()
+}
+
+fn upscale_ai_folder(files: &[PathBuf], keluar_dir: &Path, s: &SetelanUpscale, lapor: &(dyn Fn(usize, f32) + Sync)) -> Result<Vec<Result<PathBuf>>> {
+    std::fs::create_dir_all(keluar_dir)?;
+    let kerja = keluar_dir.join(".ivy_sementara");
+    let (masuk_dir, hasil_dir) = (kerja.join("masuk"), kerja.join("hasil"));
+    let _ = std::fs::remove_dir_all(&kerja);
+    std::fs::create_dir_all(&masuk_dir)?;
+    std::fs::create_dir_all(&hasil_dir)?;
+    // salinan bernomor (nama file asli bisa berisi karakter yang tidak disukai Real-ESRGAN)
+    for (i, f) in files.iter().enumerate() {
+        let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("png").to_lowercase();
+        let ext = if ["png", "jpg", "jpeg", "webp"].contains(&ext.as_str()) { ext } else { "png".into() };
+        let tujuan = masuk_dir.join(format!("{i:05}.{ext}"));
+        if ext == "png" && !f.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+            buka(f)?.save(&tujuan)?;
+        } else if std::fs::hard_link(f, &tujuan).is_err() {
+            std::fs::copy(f, &tujuan)?;
+        }
+    }
+    let exe = s.folder_ai.join("realesrgan-ncnn-vulkan.exe");
+    let (model, skala) = if s.mesin == "ai-detail" { ("realesrgan-x4plus", 4) } else { ("realesr-animevideov3", s.kali.clamp(2, 4)) };
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.current_dir(&s.folder_ai)
+        .arg("-i").arg(&masuk_dir)
+        .arg("-o").arg(&hasil_dir)
+        .arg("-n").arg(model)
+        .arg("-s").arg(skala.to_string())
+        .arg("-f").arg("png")
+        .arg("-m").arg(s.folder_ai.join("models"));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd.stderr(std::process::Stdio::null()).stdout(std::process::Stdio::null());
+    let mut anak = cmd.spawn()?;
+    let n = files.len();
+    let mut hasil: Vec<Option<Result<PathBuf>>> = (0..n).map(|_| None).collect();
+    // file selesai dari Real-ESRGAN langsung diukur ulang & disimpan selagi yang lain jalan
+    let mut selesai_proses = false;
+    let mut ukuran_lalu: Vec<u64> = vec![0; n];
+    loop {
+        if !selesai_proses {
+            selesai_proses = anak.try_wait()?.is_some();
+        }
+        let mut sisa = false;
+        for i in 0..n {
+            if hasil[i].is_some() {
+                continue;
+            }
+            let jadi = hasil_dir.join(format!("{i:05}.png"));
+            // file dianggap jadi kalau ukurannya tidak berubah sejak cek sebelumnya, atau prosesnya sudah selesai
+            let ukuran = std::fs::metadata(&jadi).map(|m| m.len()).unwrap_or(0);
+            let stabil = ukuran > 0 && ukuran == ukuran_lalu[i];
+            ukuran_lalu[i] = ukuran;
+            if ukuran > 0 && (stabil || selesai_proses) {
+                let r = (|| -> Result<PathBuf> {
+                    let mut img = buka(&jadi)?;
+                    let src = image::image_dimensions(&files[i])?;
+                    let (w, h) = (src.0 * s.kali, src.1 * s.kali);
+                    if img.width() != w || img.height() != h {
+                        img = img.resize_exact(w, h, image::imageops::FilterType::Lanczos3);
+                    }
+                    let out = keluar_dir.join(format!("{}_x{}.{}", stem(&files[i]), s.kali, s.format));
+                    simpan(&img, &out, 95)?;
+                    Ok(out)
+                })();
+                if r.is_err() && !selesai_proses {
+                    sisa = true; // mungkin masih ditulis: coba lagi nanti
+                    continue;
+                }
+                let _ = std::fs::remove_file(&jadi);
+                lapor(i, 1.0);
+                hasil[i] = Some(r);
+            } else if selesai_proses {
+                hasil[i] = Some(Err(anyhow!("upscale AI tidak menghasilkan file")));
+                lapor(i, 1.0);
+            } else {
+                sisa = true;
+                if i == hasil.iter().position(|h| h.is_none()).unwrap_or(0) {
+                    lapor(i, 0.5);
+                }
+            }
+        }
+        if !sisa {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    let _ = std::fs::remove_dir_all(&kerja);
+    Ok(hasil.into_iter().map(|h| h.unwrap_or_else(|| Err(anyhow!("tidak diproses")))).collect())
 }
 
 fn simpan(img: &image::DynamicImage, out: &Path, kualitas: u8) -> Result<()> {

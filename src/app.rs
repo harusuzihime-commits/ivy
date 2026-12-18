@@ -103,6 +103,7 @@ pub struct App {
     vector: HalAlat,
     prat_vec: PratVector,
     upscale: HalAlat,
+    prat_ups: PratUpscale,
     mockup: HalAlat,
     mockup_toko: String,
     mk: HalMockup,
@@ -158,6 +159,7 @@ impl App {
             vector: HalAlat::default(),
             prat_vec: PratVector::default(),
             upscale: HalAlat::default(),
+            prat_ups: PratUpscale::default(),
             mockup: HalAlat::default(),
             mockup_toko: String::new(),
             mk: HalMockup::default(),
@@ -853,12 +855,8 @@ impl eframe::App for App {
             Hal::Po => {
                 egui::ScrollArea::vertical().show(ui, |ui| self.po.tampil(ui, &mut self.setelan, &self.data));
             }
-            Hal::Vector => {
-                egui::ScrollArea::vertical().show(ui, |ui| self.hal_vector(ui));
-            }
-            Hal::Upscale => {
-                egui::ScrollArea::vertical().show(ui, |ui| self.hal_upscale(ui));
-            }
+            Hal::Vector => self.hal_vector(ui),
+            Hal::Upscale => self.hal_upscale(ui),
             Hal::Konversi => {
                 egui::ScrollArea::vertical().show(ui, |ui| self.hal_konversi(ui));
             }
@@ -3235,6 +3233,12 @@ struct Banding {
     pos: f32,
     zoom: f32,
     pusat: Vec2,
+    /// sisi B berupa vector: saat di-zoom, bagian yang terlihat digambar ulang dari SVG supaya tetap tajam
+    svg: Option<Arc<String>>,
+    tajam: Option<(egui::TextureHandle, (f32, f32), f32)>,
+    tajam_kunci: Option<(i32, i32, i32, u32, u32)>,
+    tajam_slot: Arc<Mutex<Option<(image::RgbaImage, (f32, f32), f32)>>>,
+    tajam_jalan: bool,
 }
 
 fn ke_warna(img: image::RgbaImage) -> egui::ColorImage {
@@ -3256,6 +3260,13 @@ impl Banding {
             }
         }
         self.galat = None;
+    }
+
+    /// Pasang SVG untuk sisi B (None = sisi B gambar biasa).
+    fn set_svg(&mut self, svg: Option<String>) {
+        self.svg = svg.map(Arc::new);
+        self.tajam = None;
+        self.tajam_kunci = None;
     }
 
     /// Muat pasangan file (di latar belakang). Hasil SVG digambar ulang jadi piksel.
@@ -3312,10 +3323,29 @@ impl Banding {
         // zoom dengan scroll, mengikuti posisi kursor
         let ww = 1.0 / self.zoom.max(1.0);
         let mut u0 = egui::vec2(self.pusat.x - ww / 2.0, self.pusat.y - ww / 2.0);
-        if resp.hovered() {
-            let dy = ui.input(|i| i.smooth_scroll_delta.y);
+        if ui.rect_contains_pointer(rect) {
+            let (halus, mentah, cubit) = ui.input(|i| {
+                let mentah: f32 = i
+                    .raw
+                    .events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::MouseWheel { unit, delta, .. } => Some(match unit {
+                            egui::MouseWheelUnit::Point => delta.y,
+                            egui::MouseWheelUnit::Line => delta.y * 40.0,
+                            egui::MouseWheelUnit::Page => delta.y * 400.0,
+                        }),
+                        _ => None,
+                    })
+                    .sum();
+                (i.smooth_scroll_delta.y, mentah, i.zoom_delta())
+            });
+            let mut dy = if halus != 0.0 { halus } else { mentah };
+            if (cubit - 1.0).abs() > 1e-3 {
+                dy = cubit.ln() / 0.004;
+            }
             if dy != 0.0 {
-                if let Some(p) = resp.hover_pos() {
+                if let Some(p) = ui.ctx().pointer_hover_pos() {
                     let f = (p - rect.min) / rect.size();
                     let titik = u0 + f * ww;
                     self.zoom = (self.zoom * (dy * 0.004).exp()).clamp(1.0, 24.0);
@@ -3333,8 +3363,11 @@ impl Banding {
         self.pusat.x = self.pusat.x.clamp(ww / 2.0, 1.0 - ww / 2.0);
         self.pusat.y = self.pusat.y.clamp(ww / 2.0, 1.0 - ww / 2.0);
         let u0 = self.pusat - Vec2::splat(ww / 2.0);
-        if let Some(p) = resp.interact_pointer_pos() {
-            if resp.dragged() || resp.clicked() {
+        if resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle) {
+            let d = resp.drag_delta() / rect.size() * ww;
+            self.pusat -= d;
+        } else if let Some(p) = resp.interact_pointer_pos() {
+            if resp.dragged_by(egui::PointerButton::Primary) || resp.clicked() {
                 self.pos = ((p.x - rect.min.x) / rect.width()).clamp(0.0, 1.0);
             }
         }
@@ -3347,6 +3380,49 @@ impl Banding {
         let uv = |f0: f32, f1: f32| egui::Rect::from_min_max(egui::pos2(u0.x + f0 * ww, u0.y), egui::pos2(u0.x + f1 * ww, u0.y + ww));
         p.image(ta.id(), egui::Rect::from_min_max(rect.min, egui::pos2(xs, rect.max.y)), uv(0.0, self.pos), Color32::WHITE);
         p.image(tb.id(), egui::Rect::from_min_max(egui::pos2(xs, rect.min.y), rect.max), uv(self.pos, 1.0), Color32::WHITE);
+        // vector tajam: gambar ulang bagian yang terlihat dari SVG
+        if let Some(r) = self.tajam_slot.lock().unwrap().take() {
+            self.tajam_jalan = false;
+            let (img, u, w) = r;
+            let tex = ui.ctx().load_texture("banding-tajam", ke_warna(img), egui::TextureOptions::LINEAR);
+            self.tajam = Some((tex, u, w));
+        }
+        if let Some(svg) = self.svg.clone() {
+            if self.zoom > 1.3 {
+                let ppp = ui.ctx().pixels_per_point();
+                let (ow, oh) = (((rect.width() * ppp) as u32).min(2400), ((rect.height() * ppp) as u32).min(2400));
+                let kunci = ((u0.x * 2000.0) as i32, (u0.y * 2000.0) as i32, (ww * 4000.0) as i32, ow, oh);
+                if self.tajam_kunci != Some(kunci) && !self.tajam_jalan {
+                    self.tajam_kunci = Some(kunci);
+                    self.tajam_jalan = true;
+                    let (slot, ctx, u, w) = (self.tajam_slot.clone(), ui.ctx().clone(), (u0.x, u0.y), ww);
+                    std::thread::spawn(move || {
+                        if let Ok(img) = alat::raster_svg_bagian(&svg, u, w, ow, oh) {
+                            *slot.lock().unwrap() = Some((img, u, w));
+                        } else {
+                            *slot.lock().unwrap() = None;
+                        }
+                        ctx.request_repaint();
+                    });
+                }
+                if self.tajam_jalan {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+                }
+                if let Some((tex, tu, tw)) = &self.tajam {
+                    // pakai hanya kalau jendela gambar tajam menutup bagian yang terlihat
+                    let b0 = (u0.x + self.pos * ww, u0.y);
+                    let b1 = (u0.x + ww, u0.y + ww);
+                    let e = 1e-3;
+                    if b0.0 >= tu.0 - e && b0.1 >= tu.1 - e && b1.0 <= tu.0 + tw + e && b1.1 <= tu.1 + tw + e {
+                        let uvt = egui::Rect::from_min_max(
+                            egui::pos2((b0.0 - tu.0) / tw, (b0.1 - tu.1) / tw),
+                            egui::pos2((b1.0 - tu.0) / tw, (b1.1 - tu.1) / tw),
+                        );
+                        p.image(tex.id(), egui::Rect::from_min_max(egui::pos2(xs, rect.min.y), rect.max), uvt, Color32::WHITE);
+                    }
+                }
+            }
+        }
         p.rect_stroke(rect, 0.0, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
         // garis + pegangan
         p.line_segment([egui::pos2(xs, rect.min.y), egui::pos2(xs, rect.max.y)], Stroke::new(4.0, tema::HITAM));
@@ -3365,64 +3441,123 @@ impl Banding {
         if self.zoom > 1.01 {
             chip(egui::pos2(rect.min.x + 10.0, rect.max.y - 10.0), egui::Align2::LEFT_BOTTOM, &format!("zoom {:.0}x", self.zoom), tema::UNGU_MUDA);
         }
-        ui.add_space(6.0);
-        ui.label(RichText::new("Geser garis untuk membandingkan. Scroll untuk zoom, klik dua kali untuk kembali.").small().color(tema::REDUP));
-    }
-}
-
-impl HalAlat {
-    /// Panel pratinjau hasil: pilih hasil yang mau dilihat lalu bandingkan.
-    fn pratinjau(&mut self, ui: &mut egui::Ui, label_a: &str, label_b: &str) {
-        let hasil = self.hasil.lock().unwrap().clone();
-        tema::kotak(ui, |ui| {
-            ui.horizontal(|ui| {
-                tema::sub(ui, "Bandingkan");
-                if hasil.len() > 1 {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if tema::tombol(ui, "▶") {
-                            self.lihat = (self.lihat + 1) % hasil.len();
-                        }
-                        ui.label(format!("{} / {}", self.lihat.min(hasil.len() - 1) + 1, hasil.len()));
-                        if tema::tombol(ui, "◀") {
-                            self.lihat = (self.lihat + hasil.len() - 1) % hasil.len();
-                        }
-                    });
-                }
-            });
-            ui.add_space(8.0);
-            if let Some((a, b)) = hasil.get(self.lihat.min(hasil.len().saturating_sub(1))) {
-                self.banding.muat_file(ui.ctx(), a, b);
-                ui.label(RichText::new(b.file_name().unwrap_or_default().to_string_lossy()).font(tema::f_tebal(13.0)));
-                ui.add_space(4.0);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let mut z = None;
+            if tema::tombol(ui, "−") {
+                z = Some(self.zoom / 1.5);
             }
-            let t = (ui.ctx().content_rect().height() - 260.0).max(320.0);
-            self.banding.tampil(ui, label_a, label_b, t);
+            ui.label(RichText::new(format!("{:.0}%", self.zoom * 100.0)).font(tema::f_tebal(12.0)));
+            if tema::tombol(ui, "+") {
+                z = Some(self.zoom * 1.5);
+            }
+            if tema::tombol(ui, "Pas") {
+                z = Some(1.0);
+                self.pusat = Vec2::splat(0.5);
+            }
+            if let Some(z) = z {
+                self.zoom = z.clamp(1.0, 24.0);
+            }
+            ui.label(RichText::new("Geser garis untuk membandingkan. Scroll untuk zoom, seret dengan tombol kanan untuk menggeser.").small().color(tema::REDUP));
         });
     }
 }
 
-/// Dua kolom kalau layar cukup lebar (kiri setelan, kanan pratinjau), selain itu bertumpuk.
-fn dua_kolom<T>(ui: &mut egui::Ui, kiri_lebar: f32, st: &mut T, kiri: impl FnOnce(&mut egui::Ui, &mut T), kanan: impl FnOnce(&mut egui::Ui, &mut T)) {
-    if ui.available_width() > kiri_lebar + 420.0 {
-        let kanan_lebar = ui.available_width() - kiri_lebar - 20.0;
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(Vec2::new(kiri_lebar, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width(kiri_lebar);
-                ui.set_max_width(kiri_lebar);
+#[derive(Clone)]
+enum StatusFile {
+    Menunggu,
+    Jalan(f32),
+    Selesai(PathBuf),
+    Gagal(String),
+}
+
+/// Ringkas: progres + 3 baris log terakhir (kotak simpan di bawah kolom kiri).
+fn tampil_tugas_ringkas(ui: &mut egui::Ui, t: &Tugas) {
+    let k = t.lock().unwrap();
+    if k.jalan {
+        ui.add_space(6.0);
+        tema::progres(ui, k.progres, &k.sedang);
+    }
+    for l in k.log.iter().rev().take(3).collect::<Vec<_>>().into_iter().rev() {
+        let warna = if l.starts_with("GAGAL") { tema::MERAH } else { tema::REDUP };
+        ui.label(RichText::new(l).small().color(warna));
+    }
+}
+
+/// Tata letak halaman alat (Vector, Upscale): kolom kiri setelan yang bisa di-scroll dengan kotak simpan
+/// tetap di bawahnya, kanan kotak pratinjau mengisi sisa layar. Tidak ada yang keluar jendela.
+fn tata_alat<T>(
+    ui: &mut egui::Ui,
+    st: &mut T,
+    id: &str,
+    kiri: impl FnOnce(&mut egui::Ui, &mut T),
+    bawah: impl FnOnce(&mut egui::Ui, &mut T),
+    kanan: impl FnOnce(&mut egui::Ui, &mut T),
+) {
+    let area = egui::Rect::from_min_max(ui.cursor().min, ui.max_rect().max);
+    let g = tema::GESER as f32;
+    let lebar_kiri = 410f32.min(area.width() * 0.45);
+    let kolom_kiri = egui::Rect::from_min_max(area.min, egui::pos2(area.min.x + lebar_kiri, area.max.y - g - 6.0));
+    let kolom_kanan = egui::Rect::from_min_max(egui::pos2(kolom_kiri.max.x + 30.0, area.min.y), egui::pos2(area.max.x - g - 8.0, area.max.y - g - 6.0));
+    ui.scope_builder(egui::UiBuilder::new().id_salt((id, "kiri")).max_rect(kolom_kiri), |ui| {
+        ui.set_clip_rect(kolom_kiri.expand2(Vec2::new(tema::GESER as f32 + 2.0, 4.0)));
+        ui.spacing_mut().slider_width = 150.0;
+        let id_b = egui::Id::new((id, "tinggi-bawah"));
+        let tb: f32 = ui.ctx().data(|d| d.get_temp(id_b)).unwrap_or(120.0);
+        egui::ScrollArea::vertical()
+            .id_salt((id, "gulir"))
+            .max_height((kolom_kiri.height() - tb - 14.0).max(140.0))
+            .max_width(lebar_kiri)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_width(lebar_kiri - 24.0);
                 kiri(ui, st);
             });
-            ui.add_space(20.0);
-            ui.allocate_ui_with_layout(Vec2::new(kanan_lebar, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width(kanan_lebar);
-                ui.set_max_width(kanan_lebar);
-                kanan(ui, st);
-            });
+        ui.add_space(10.0);
+        let y0 = ui.cursor().min.y;
+        ui.scope(|ui| {
+            ui.set_width(lebar_kiri - 24.0);
+            bawah(ui, st);
         });
-    } else {
-        kiri(ui, st);
-        ui.add_space(12.0);
-        kanan(ui, st);
+        let h = ui.cursor().min.y - y0;
+        ui.ctx().data_mut(|d| d.insert_temp(id_b, h));
+    });
+    {
+        let p = ui.painter();
+        p.rect_filled(kolom_kanan.translate(Vec2::splat(g)), 2.0, tema::HITAM);
+        p.rect(kolom_kanan, 2.0, tema::PUTIH, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
     }
+    let dalam = kolom_kanan.shrink(16.0);
+    ui.scope_builder(egui::UiBuilder::new().id_salt((id, "kanan")).max_rect(dalam), |ui| {
+        ui.set_clip_rect(dalam.expand(8.0));
+        kanan(ui, st);
+    });
+}
+
+/// Baris judul pratinjau: nama file terpilih + tombol pindah file.
+fn kepala_pratinjau(ui: &mut egui::Ui, judul: &str, file: &[PathBuf], pilih: &mut usize, sibuk: Option<&str>) {
+    ui.horizontal(|ui| {
+        tema::sub(ui, judul);
+        if let Some(t) = sibuk {
+            ui.spinner();
+            ui.label(RichText::new(t).color(tema::REDUP));
+        }
+        if file.len() > 1 {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if tema::tombol(ui, "▶") {
+                    *pilih = (*pilih + 1) % file.len();
+                }
+                ui.label(format!("{} / {}", (*pilih).min(file.len() - 1) + 1, file.len()));
+                if tema::tombol(ui, "◀") {
+                    *pilih = (*pilih + file.len() - 1) % file.len();
+                }
+            });
+        }
+    });
+    if let Some(f) = file.get(*pilih) {
+        ui.label(RichText::new(f.file_name().unwrap_or_default().to_string_lossy()).font(tema::f_tebal(13.0)));
+    }
+    ui.add_space(6.0);
 }
 
 // ------------------------------------------------------------------ pratinjau vector
@@ -3477,9 +3612,47 @@ impl PratVector {
         let Some(asli) = &self.asli else { return };
         let svg = alat::ganti_warna(&self.svg, &self.ganti);
         match alat::raster_svg(&svg, asli.width(), asli.height()) {
-            Ok(v) => self.banding.pasang(ctx, ke_warna(asli.clone()), ke_warna(v)),
+            Ok(v) => {
+                self.banding.pasang(ctx, ke_warna(asli.clone()), ke_warna(v));
+                self.banding.set_svg(Some(svg));
+            }
             Err(e) => self.banding.galat = Some(e.to_string()),
         }
+    }
+}
+
+/// Pratinjau upscale cepat: potongan tengah gambar terpilih diperbesar dengan setelan sekarang.
+#[derive(Default)]
+struct PratUpscale {
+    kunci: String,
+    jalan: bool,
+    slot: Arc<Mutex<Option<Result<(image::RgbaImage, image::RgbaImage), String>>>>,
+    banding: Banding,
+}
+
+impl PratUpscale {
+    fn perbarui(&mut self, ctx: &egui::Context, file: &Path, s: &alat::SetelanUpscale) {
+        let r = self.slot.lock().unwrap().take();
+        if let Some(r) = r {
+            self.jalan = false;
+            match r {
+                Ok((a, b)) => self.banding.pasang(ctx, ke_warna(a), ke_warna(b)),
+                Err(e) => self.banding.galat = Some(e),
+            }
+        }
+        let kunci = format!("{}|{}|{}|{}", file.display(), s.mesin, s.kali, s.pertajam);
+        if kunci == self.kunci || self.jalan {
+            return;
+        }
+        self.kunci = kunci;
+        self.jalan = true;
+        let (f, s, slot, ctx) = (file.to_path_buf(), s.clone(), self.slot.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let kerja = std::env::temp_dir().join("ivy_pratinjau_upscale");
+            let r = alat::pratinjau_upscale(&f, &s, &kerja).map_err(|e| e.to_string());
+            *slot.lock().unwrap() = Some(r);
+            ctx.request_repaint();
+        });
     }
 }
 
@@ -3494,6 +3667,10 @@ struct HalAlat {
     hasil: Arc<Mutex<Vec<(PathBuf, PathBuf)>>>,
     lihat: usize,
     banding: Banding,
+    /// status per file (urut sama dengan `file`)
+    status: Arc<Mutex<Vec<StatusFile>>>,
+    /// file yang sedang dilihat di pratinjau
+    pilih: usize,
 }
 
 impl HalAlat {
@@ -3504,12 +3681,12 @@ impl HalAlat {
                 if tema::tombol(ui, "Pilih gambar") {
                     let f = pilih_gambar(true);
                     if !f.is_empty() {
-                        self.file = f;
+                        self.ganti_file(f);
                     }
                 }
                 if tema::tombol(ui, "Ambil satu folder") {
                     if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                        self.file = alat::gambar_di(&d);
+                        self.ganti_file(alat::gambar_di(&d));
                     }
                 }
                 if self.file.is_empty() {
@@ -3518,12 +3695,14 @@ impl HalAlat {
                     tema::lencana(ui, &format!("{} file", self.file.len()), tema::STABILO);
                 }
             });
+            self.daftar(ui);
             let bawaan = self.file.first().and_then(|p| p.parent()).map(|d| d.join(nama_folder));
             if let Some(k) = self.keluar.clone().or(bawaan) {
                 ui.add_space(6.0);
+                tema::label(ui, "Simpan ke");
+                tema::jalur(ui, &k.display().to_string());
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    tema::label(ui, "Simpan ke");
-                    tema::jalur(ui, &k.display().to_string());
                     if tema::tombol(ui, "Ganti") {
                         self.keluar = rfd::FileDialog::new().pick_folder();
                     }
@@ -3534,6 +3713,48 @@ impl HalAlat {
             }
         });
         ui.add_space(12.0);
+    }
+
+    fn ganti_file(&mut self, f: Vec<PathBuf>) {
+        *self.status.lock().unwrap() = vec![StatusFile::Menunggu; f.len()];
+        self.file = f;
+        self.pilih = 0;
+        self.hasil.lock().unwrap().clear();
+    }
+
+    /// Daftar file dengan status; klik untuk melihat di pratinjau.
+    fn daftar(&mut self, ui: &mut egui::Ui) {
+        if self.file.is_empty() {
+            return;
+        }
+        let st = self.status.lock().unwrap().clone();
+        ui.add_space(8.0);
+        egui::ScrollArea::vertical().id_salt("daftar-file").max_height(176.0).auto_shrink([false, true]).show(ui, |ui| {
+            for (i, f) in self.file.iter().enumerate() {
+                let (teks, warna) = match st.get(i).cloned().unwrap_or(StatusFile::Menunggu) {
+                    StatusFile::Menunggu => ("menunggu".to_string(), tema::REDUP),
+                    StatusFile::Jalan(p) => (format!("{:.0}%", p * 100.0), tema::UNGU),
+                    StatusFile::Selesai(_) => ("selesai".to_string(), tema::HITAM),
+                    StatusFile::Gagal(_) => ("gagal".to_string(), tema::MERAH),
+                };
+                let aktif = i == self.pilih;
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::click());
+                let isi = if aktif { tema::STABILO } else if resp.hovered() { tema::LATAR } else { tema::PUTIH };
+                ui.painter().rect(r, 0.0, isi, Stroke::new(1.0, if aktif { tema::HITAM } else { tema::LATAR }), egui::StrokeKind::Inside);
+                let nama = f.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let mut job = egui::text::LayoutJob::simple_singleline(nama, egui::FontId::proportional(13.0), tema::HITAM);
+                job.wrap = egui::text::TextWrapping { max_width: r.width() - 96.0, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+                let g1 = ui.painter().layout_job(job);
+                ui.painter().galley(egui::pos2(r.min.x + 8.0, r.center().y - g1.size().y / 2.0), g1, tema::HITAM);
+                ui.painter().text(egui::pos2(r.max.x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, teks, tema::f_tebal(11.0), warna);
+                if resp.clicked() {
+                    self.pilih = i;
+                }
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+            }
+        });
     }
 
     fn folder_keluar(&self, nama: &str) -> Option<PathBuf> {
@@ -3548,6 +3769,8 @@ impl HalAlat {
         let file = self.file.clone();
         let hasil = self.hasil.clone();
         hasil.lock().unwrap().clear();
+        let status = self.status.clone();
+        *status.lock().unwrap() = vec![StatusFile::Menunggu; file.len()];
         let ctx2 = ctx.clone();
         mulai(&self.tugas, ctx, move |t| {
             let n = file.len().max(1);
@@ -3561,20 +3784,77 @@ impl HalAlat {
                 }
                 let tt = t.clone();
                 let c2 = ctx2.clone();
+                let st2 = status.clone();
+                st2.lock().unwrap()[i] = StatusFile::Jalan(0.0);
                 let lapor = move |f: f32| {
                     tt.lock().unwrap().progres = (i as f32 + f.clamp(0.0, 1.0)) / n as f32;
+                    st2.lock().unwrap()[i] = StatusFile::Jalan(f.clamp(0.0, 1.0));
                     c2.request_repaint();
                 };
                 match f(p, &out, i, &lapor) {
                     Ok(o) => {
                         catat(t, format!("OK  {} ({:.1} dtk)", o.file_name().unwrap().to_string_lossy(), w.elapsed().as_secs_f32()));
+                        status.lock().unwrap()[i] = StatusFile::Selesai(o.clone());
                         hasil.lock().unwrap().push((p.clone(), o));
                     }
-                    Err(e) => catat(t, format!("GAGAL {}: {e}", p.display())),
+                    Err(e) => {
+                        status.lock().unwrap()[i] = StatusFile::Gagal(e.to_string());
+                        catat(t, format!("GAGAL {}: {e}", p.display()));
+                    }
                 }
                 t.lock().unwrap().progres = (i + 1) as f32 / n as f32;
             }
             catat(t, "Selesai.");
+        });
+    }
+
+    /// Upscale semua file sekaligus (AI: satu kali jalan untuk semua file).
+    fn jalankan_upscale(&self, ctx: &egui::Context, s: alat::SetelanUpscale) {
+        let Some(out) = self.folder_keluar("IVY_UPSCALE") else { return };
+        let file = self.file.clone();
+        let hasil = self.hasil.clone();
+        hasil.lock().unwrap().clear();
+        let status = self.status.clone();
+        *status.lock().unwrap() = vec![StatusFile::Menunggu; file.len()];
+        let ctx2 = ctx.clone();
+        mulai(&self.tugas, ctx, move |t| {
+            let n = file.len().max(1);
+            let w = std::time::Instant::now();
+            t.lock().unwrap().sedang = format!("0 / {n}");
+            let (st, tt, c2) = (status.clone(), t.clone(), ctx2.clone());
+            let lapor = move |i: usize, f: f32| {
+                let jumlah: f32 = {
+                    let mut sv = st.lock().unwrap();
+                    if let Some(x) = sv.get_mut(i) {
+                        *x = StatusFile::Jalan(f.clamp(0.0, 1.0));
+                    }
+                    sv.iter().map(|x| match x {
+                        StatusFile::Jalan(p) => *p,
+                        StatusFile::Menunggu => 0.0,
+                        _ => 1.0,
+                    }).sum()
+                };
+                let mut k = tt.lock().unwrap();
+                k.progres = jumlah / n as f32;
+                k.sedang = format!("{:.0} / {n} file", jumlah.floor());
+                c2.request_repaint();
+            };
+            let r = alat::upscale_banyak(&file, &out, &s, &lapor);
+            for (i, (p, r)) in file.iter().zip(r).enumerate() {
+                match r {
+                    Ok(o) => {
+                        catat(t, format!("OK  {}", o.file_name().unwrap_or_default().to_string_lossy()));
+                        status.lock().unwrap()[i] = StatusFile::Selesai(o.clone());
+                        hasil.lock().unwrap().push((p.clone(), o));
+                    }
+                    Err(e) => {
+                        status.lock().unwrap()[i] = StatusFile::Gagal(e.to_string());
+                        catat(t, format!("GAGAL {}: {e}", p.display()));
+                    }
+                }
+            }
+            t.lock().unwrap().progres = 1.0;
+            catat(t, format!("Selesai dalam {:.0} dtk.", w.elapsed().as_secs_f32()));
         });
     }
 
@@ -3587,17 +3867,17 @@ impl HalAlat {
 impl App {
     fn hal_vector(&mut self, ui: &mut egui::Ui) {
         tema::kepala_ikon(ui, Some(ikon_hal(Hal::Vector)), "Vector", "Gambar PNG/JPG jadi SVG yang bisa dibuka di Corel. Mesin vtracer, jalan di komputer ini.");
+        ui.add_space(8.0);
         let ctx = ui.ctx().clone();
-        // pratinjau otomatis dari gambar pertama, ikut setelan
-        if let Some(f) = self.vector.file.first().cloned() {
+        // pratinjau otomatis dari gambar yang dipilih, ikut setelan
+        if let Some(f) = self.vector.file.get(self.vector.pilih).cloned() {
             self.prat_vec.perbarui(&ctx, &f, &self.set_vector);
         }
         let mut jalan = false;
-        let lebar_kiri = 430.0;
-        dua_kolom(
+        tata_alat(
             ui,
-            lebar_kiri,
             self,
+            "vector",
             |ui, a| {
                 a.vector.pilih_file(ui, "IVY_VECTOR");
                 let s = &mut a.set_vector;
@@ -3609,25 +3889,36 @@ impl App {
                         (alat::GayaVector::HitamPutih, "Logo / garis"),
                         (alat::GayaVector::Foto, "Foto"),
                     ]);
-                    ui.add_space(10.0);
+                    if s.gaya != alat::GayaVector::HitamPutih {
+                        ui.add_space(12.0);
+                        tema::label(ui, "Jumlah warna");
+                        tema::pilihan(ui, &mut s.maks_warna, &[(4, "4"), (6, "6"), (8, "8"), (12, "12"), (16, "16"), (0, "Bebas")]);
+                        ui.label(
+                            RichText::new("Makin sedikit makin bersih, cocok untuk sablon dan Corel. Bebas = semua gradasi ikut jadi warna.")
+                                .small()
+                                .color(tema::REDUP),
+                        );
+                    }
+                    ui.add_space(12.0);
                     egui::Grid::new("vec").num_columns(2).spacing([14.0, 10.0]).show(ui, |ui| {
                         tema::label(ui, "Buang bintik");
                         ui.add(egui::Slider::new(&mut s.buang_bintik, 0..=32).suffix(" px"));
                         ui.end_row();
-                        tema::label(ui, "Ketelitian warna");
-                        ui.add(egui::Slider::new(&mut s.presisi_warna, 1..=8));
-                        ui.end_row();
-                        tema::label(ui, "Jumlah warna");
-                        ui.add(egui::Slider::new(&mut s.maks_warna, 0..=64)).on_hover_text("0 = bebas");
-                        ui.end_row();
+                        if s.maks_warna == 0 && s.gaya != alat::GayaVector::HitamPutih {
+                            tema::label(ui, "Ketelitian warna");
+                            ui.add(egui::Slider::new(&mut s.presisi_warna, 1..=8));
+                            ui.end_row();
+                        }
                         tema::label(ui, "Bentuk garis");
                         tema::pilihan(ui, &mut s.halus, &[(true, "Halus"), (false, "Tajam")]);
                         ui.end_row();
                     });
                 });
+                ui.add_space(12.0);
                 // warna hasil
                 tema::kotak(ui, |ui| {
                     tema::langkah(ui, 3, "Warna");
+                    let ctx = ui.ctx().clone();
                     let pv = &mut a.prat_vec;
                     if pv.palet.is_empty() {
                         ui.label(RichText::new("Pilih gambar dulu: warna hasil vector muncul di sini dan bisa diganti.").color(tema::REDUP));
@@ -3659,25 +3950,32 @@ impl App {
                         }
                     }
                 });
-                tema::kotak(ui, |ui| {
-                    tema::langkah(ui, 4, "Simpan");
-                    jalan = a.vector.tombol(ui, "Jadikan SVG");
-                    tampil_tugas(ui, &a.vector.tugas);
-                });
             },
             |ui, a| {
                 tema::kotak(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        tema::sub(ui, "Pratinjau");
-                        if a.prat_vec.jalan {
-                            ui.spinner();
-                            ui.label(RichText::new("membuat vector…").color(tema::REDUP));
-                        }
-                    });
-                    ui.add_space(8.0);
-                    let t = (ui.ctx().content_rect().height() - 220.0).max(320.0);
-                    a.prat_vec.banding.tampil(ui, "Asli", "Vector", t);
+                    let n = a.vector.file.len();
+                    let teks = if n > 1 { format!("Jadikan SVG ({n} file)") } else { "Jadikan SVG".to_string() };
+                    jalan = a.vector.tombol(ui, &teks);
+                    tampil_tugas_ringkas(ui, &a.vector.tugas);
                 });
+            },
+            |ui, a| {
+                let sibuk = a.prat_vec.jalan.then_some("membuat vector…");
+                kepala_pratinjau(ui, "Pratinjau", &a.vector.file, &mut a.vector.pilih, sibuk);
+                let t = (ui.available_height() - 92.0).max(200.0);
+                a.prat_vec.banding.tampil(ui, "Asli", "Vector", t);
+                if !a.prat_vec.svg.is_empty() {
+                    let bentuk = a.prat_vec.svg.matches("<path").count();
+                    ui.label(
+                        RichText::new(format!(
+                            "{} warna, {} bentuk, sekitar {} KB (dihitung dari pratinjau 900 px)",
+                            a.prat_vec.palet.len(),
+                            bentuk,
+                            a.prat_vec.svg.len() / 1024
+                        ))
+                        .font(tema::f_tebal(12.0)),
+                    );
+                }
             },
         );
         if jalan {
@@ -3689,14 +3987,25 @@ impl App {
 
     fn hal_upscale(&mut self, ui: &mut egui::Ui) {
         tema::kepala_ikon(ui, Some(ikon_hal(Hal::Upscale)), "Upscale", "Perbesar mentahan yang kecil sebelum dilayout. Pakai AI di komputer ini, tanpa internet.");
+        ui.add_space(8.0);
         let folder_ai = self.data.parent().unwrap_or(&self.data).join("ai");
         let ada_ai = alat::ai_tersedia(&folder_ai);
         self.set_upscale.folder_ai = folder_ai;
+        let ctx = ui.ctx().clone();
+        // pratinjau: hasil yang sudah jadi kalau ada, selain itu potongan kecil yang diperbesar cepat
+        let pilih = self.upscale.file.get(self.upscale.pilih).cloned();
+        let jadi = match self.upscale.status.lock().unwrap().get(self.upscale.pilih) {
+            Some(StatusFile::Selesai(o)) => Some(o.clone()),
+            _ => None,
+        };
+        if let (Some(f), None) = (&pilih, &jadi) {
+            self.prat_ups.perbarui(&ctx, f, &self.set_upscale);
+        }
         let mut jalan = false;
-        dua_kolom(
+        tata_alat(
             ui,
-            430.0,
             self,
+            "upscale",
             |ui, a| {
                 a.upscale.pilih_file(ui, "IVY_UPSCALE");
                 let s = &mut a.set_upscale;
@@ -3706,8 +4015,8 @@ impl App {
                     tema::pilihan(ui, &mut s.mesin, &[("ai".to_string(), "AI desain"), ("ai-detail".to_string(), "AI detail"), ("biasa".to_string(), "Biasa")]);
                     ui.label(RichText::new(match (ada_ai, s.mesin.as_str()) {
                         (false, m) if m != "biasa" => "File AI tidak ditemukan di folder ai, otomatis pakai cara biasa.",
-                        (_, "ai") => "Cocok untuk motif desain/ilustrasi. Sekitar 15 detik per gambar.",
-                        (_, "ai-detail") => "Lebih detail untuk motif mirip foto. Bisa 2 menit per gambar.",
+                        (_, "ai") => "Cocok untuk motif desain/ilustrasi. Banyak file diproses sekali jalan, jadi lebih cepat.",
+                        (_, "ai-detail") => "Lebih detail untuk motif mirip foto, tapi jauh lebih lambat.",
                         _ => "Paling cepat, hasil lebih lembut.",
                     }).small().color(tema::REDUP));
                     ui.add_space(10.0);
@@ -3724,16 +4033,41 @@ impl App {
                             ui.end_row();
                         }
                     });
-                    ui.add_space(12.0);
-                    jalan = a.upscale.tombol(ui, "Perbesar");
-                    tampil_tugas(ui, &a.upscale.tugas);
                 });
             },
-            |ui, a| a.upscale.pratinjau(ui, "Asli", "Upscale"),
+            |ui, a| {
+                tema::kotak(ui, |ui| {
+                    let n = a.upscale.file.len();
+                    let teks = if n > 1 { format!("Perbesar ({n} file)") } else { "Perbesar".to_string() };
+                    jalan = a.upscale.tombol(ui, &teks);
+                    tampil_tugas_ringkas(ui, &a.upscale.tugas);
+                });
+            },
+            |ui, a| {
+                let sibuk = (jadi.is_none() && a.prat_ups.jalan).then_some("membuat pratinjau…");
+                kepala_pratinjau(ui, "Pratinjau", &a.upscale.file, &mut a.upscale.pilih, sibuk);
+                let t = (ui.available_height() - 92.0).max(200.0);
+                match (&pilih, &jadi) {
+                    (Some(f), Some(o)) => {
+                        a.upscale.banding.muat_file(ui.ctx(), f, o);
+                        a.upscale.banding.tampil(ui, "Asli", "Upscale", t);
+                    }
+                    _ => {
+                        a.prat_ups.banding.tampil(ui, "Asli", "Hasil", t);
+                        if pilih.is_some() {
+                            ui.label(
+                                RichText::new("Pratinjau potongan tengah 320 px supaya cepat. Gambar penuh diproses saat tombol Perbesar.")
+                                    .small()
+                                    .color(tema::REDUP),
+                            );
+                        }
+                    }
+                }
+            },
         );
         if jalan {
             let s = self.set_upscale.clone();
-            self.upscale.jalankan(ui.ctx(), "IVY_UPSCALE", move |p, out, _, f| alat::upscale(p, out, &s, f));
+            self.upscale.jalankan_upscale(ui.ctx(), s);
         }
     }
 
