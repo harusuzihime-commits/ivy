@@ -108,6 +108,8 @@ pub struct Mockup {
     pub peringatan: Vec<String>,
     /// geser tambahan per layer smart object (bagian: badan, lengan, kerah…)
     pub geser_layer: HashMap<usize, Penempatan>,
+    /// warna polos per layer smart object (bagian diblok satu warna, motif tidak dipakai)
+    pub warna_layer: HashMap<usize, [u8; 3]>,
 }
 
 /// Satu bagian baju di mockup (gabungan layer smart object yang areanya sama), dikenali dari bentuk & letaknya.
@@ -190,7 +192,7 @@ impl Mockup {
                 peringatan.push(format!("Layer \"{}\": mode blend {} dianggap Normal", ly.nama, String::from_utf8_lossy(&ly.blend)));
             }
         }
-        Ok(Mockup { doc, pohon, uid_motif, peringatan, geser_layer: HashMap::new() })
+        Ok(Mockup { doc, pohon, uid_motif, peringatan, geser_layer: HashMap::new(), warna_layer: HashMap::new() })
     }
 
     /// Layer smart object yang bisa diganti motif: (indeks layer, nama, kotak x0 y0 x1 y1).
@@ -628,7 +630,13 @@ impl Mockup {
             if let Some(g) = self.geser_layer.get(&idx) {
                 pn = Penempatan { dx: pn.dx + g.dx, dy: pn.dy + g.dy, skala: pn.skala * g.skala };
             }
-            isi_slot(&mut b, mt, s.quad, s.ukuran, pn);
+            match self.warna_layer.get(&idx) {
+                Some(w) => {
+                    let polos = Motif { w: 1, h: 1, rgb: w.to_vec() };
+                    isi_slot(&mut b, &polos, s.quad, s.ukuran, Penempatan::default());
+                }
+                None => isi_slot(&mut b, mt, s.quad, s.ukuran, pn),
+            }
         } else if let Some(c) = ly.warna {
             b.d.iter_mut().for_each(|p| *p = [c[0], c[1], c[2], 1.0]);
         } else {

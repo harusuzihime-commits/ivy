@@ -103,6 +103,15 @@ fn main() -> eframe::Result {
                         let a: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                         (a.len() == 3).then(|| mockup::Penempatan { dx: a[0], dy: a[1], skala: a[2] })
                     });
+                    // IVY_WARNA="26,27=000000" untuk uji blok warna polos per layer
+                    if let Ok(v) = std::env::var("IVY_WARNA") {
+                        if let Some((ls, hx)) = v.split_once('=') {
+                            let c = u32::from_str_radix(hx.trim(), 16).unwrap_or(0);
+                            for l in ls.split(',').filter_map(|x| x.trim().parse::<usize>().ok()) {
+                                m.warna_layer.insert(l, [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+                            }
+                        }
+                    }
                     let h = match pn {
                         Some(pn) => mockup::render_sisi(&mut m, mockup::Sisi::Depan, &motif, None, [pn, pn])?.0,
                         None => m.render(Some(&motif))?,

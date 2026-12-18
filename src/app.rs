@@ -2639,7 +2639,7 @@ impl App {
 
 // ------------------------------------------------------------------ Mockup (live view)
 
-type HasilMockup = (u64, Result<(egui::ColorImage, (u32, u32), Vec<mockup::Bagian>), String>);
+type HasilMockup = (u64, Result<(egui::ColorImage, (u32, u32), Option<Vec<mockup::Bagian>>), String>);
 
 /// Halaman Mockup: kiri gambar, tengah live view (klik bagian lalu seret/gulir), kanan posisi & simpan.
 #[derive(Default)]
@@ -2653,6 +2653,8 @@ struct HalMockup {
     pn: [[mockup::Penempatan; 2]; 3],
     /// geser tambahan per layer smart object, per PSD
     geser: [HashMap<usize, mockup::Penempatan>; 3],
+    /// warna polos per layer smart object, per PSD
+    warna: [HashMap<usize, [u8; 3]>; 3],
     /// bagian terpilih (nama); None = semua
     bagian_pilih: Option<String>,
     bagian: Arc<Vec<mockup::Bagian>>,
@@ -2712,6 +2714,9 @@ impl HalMockup {
         let si = indeks_sisi(sisi);
         let pn = self.pn[si];
         let geser = self.geser[si].clone();
+        let warna = self.warna[si].clone();
+        // bagian baju cukup dihitung sekali per PSD
+        let perlu_bagian = self.bagian.is_empty();
         self.versi += 1;
         let versi = self.versi;
         let keluar = self.hasil.clone();
@@ -2727,8 +2732,9 @@ impl HalMockup {
                 }
                 let mk = &mut c.as_mut().unwrap().1;
                 mk.geser_layer = geser;
+                mk.warna_layer = warna;
                 let (h, _) = mockup::render_sisi(mk, sisi, &m1, m2.as_deref(), pn)?;
-                let bagian = mk.bagian(sisi)?;
+                let bagian = if perlu_bagian { Some(mk.bagian(sisi)?) } else { None };
                 let img = image::RgbImage::from_raw(h.w, h.h, h.rgb).ok_or_else(|| anyhow::anyhow!("hasil rusak"))?;
                 let k = (1400.0 / h.w.max(h.h) as f32).min(1.0);
                 let (tw, th) = (((h.w as f32) * k).max(1.0) as u32, ((h.h as f32) * k).max(1.0) as u32);
@@ -2750,6 +2756,7 @@ impl HalMockup {
         let daftar = daftar_mockup(toko);
         let pn = self.pn;
         let geser = self.geser.clone();
+        let warna = self.warna.clone();
         let log = self.log.clone();
         let jalan = self.menyimpan.clone();
         jalan.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -2764,6 +2771,7 @@ impl HalMockup {
                 let r = mockup::Mockup::buka(&psd)
                     .and_then(|mut mk| {
                         mk.geser_layer = geser[si].clone();
+                        mk.warna_layer = warna[si].clone();
                         mockup::render_sisi(&mut mk, sisi, &m1, m2.as_deref(), pn[si])
                     })
                     .and_then(|(h, potong)| mockup::simpan_sisi(&h, potong, &folder, &nama, sisi));
@@ -2812,6 +2820,8 @@ impl HalMockup {
         if self.toko != toko.nama {
             self.toko = toko.nama.clone();
             self.pilih = 0;
+            self.bagian = Default::default();
+            self.bagian_pilih = None;
             self.kotor = true;
         }
         tema::kepala_ikon(ui, Some(ikon_hal(Hal::Mockup)), "Mockup", "Motif dipasang ke PSD mockup toko. Klik bagian baju di pratinjau (badan, lengan, kerah) lalu seret untuk menggeser, gulir untuk memperbesar. Tepi motif dicerminkan supaya tidak ada yang kosong.");
@@ -2835,7 +2845,9 @@ impl HalMockup {
                             None => self.tex = Some(ctx.load_texture("mockup-live", img, egui::TextureOptions::LINEAR)),
                         }
                         self.ukuran_psd = ukuran;
-                        self.bagian = Arc::new(bagian);
+                        if let Some(b) = bagian {
+                            self.bagian = Arc::new(b);
+                        }
                         if let Some(n) = &self.bagian_pilih {
                             if !self.bagian.iter().any(|b| &b.nama == n) {
                                 self.bagian_pilih = None;
@@ -3102,9 +3114,57 @@ impl HalMockup {
                         if tema::tombol(ui, "Reset semua") {
                             self.pn[si] = Default::default();
                             self.geser[si].clear();
+                            self.warna[si].clear();
                             self.kotor = true;
                         }
                     });
+                    // warna polos per bagian
+                    if let Some(bg) = b.as_ref().and_then(|n| self.bagian.iter().find(|x| &x.nama == n)).cloned() {
+                        ui.add_space(12.0);
+                        tema::label(ui, "Warna polos");
+                        let lama_w = bg.layer.iter().find_map(|l| self.warna[si].get(l)).copied();
+                        let mut aktif = lama_w.is_some();
+                        let mut w = lama_w.unwrap_or([0, 0, 0]);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.checkbox(&mut aktif, "Blok satu warna");
+                            if aktif {
+                                ui.color_edit_button_srgb(&mut w);
+                                for (n, c) in [("Hitam", [0u8, 0, 0]), ("Putih", [255, 255, 255])] {
+                                    if tema::tombol(ui, n) {
+                                        w = c;
+                                    }
+                                }
+                            }
+                        });
+                        if aktif {
+                            ui.horizontal(|ui| {
+                                tema::label(ui, "Hex");
+                                let mut hx = format!("{:02X}{:02X}{:02X}", w[0], w[1], w[2]);
+                                if ui.add(egui::TextEdit::singleline(&mut hx).desired_width(80.0)).changed() {
+                                    let t = hx.trim().trim_start_matches('#');
+                                    if t.len() == 6 {
+                                        if let Ok(v) = u32::from_str_radix(t, 16) {
+                                            w = [(v >> 16) as u8, (v >> 8) as u8, v as u8];
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                        let baru = aktif.then_some(w);
+                        if baru != lama_w {
+                            for l in &bg.layer {
+                                match baru {
+                                    Some(c) => {
+                                        self.warna[si].insert(*l, c);
+                                    }
+                                    None => {
+                                        self.warna[si].remove(l);
+                                    }
+                                }
+                            }
+                            self.kotor = true;
+                        }
+                    }
                     ui.add_space(12.0);
                 }
                 tema::pemisah(ui);
