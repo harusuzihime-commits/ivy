@@ -13,6 +13,14 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "0.1.6",
+        &[
+            "Layout pola tampil editorial: panel ditegakkan, depan dan belakang berjajar rapat dengan kelim sejajar. Hasil ekspor tetap susunan cetak.",
+            "Pilihan Tampilan Editorial / Susunan cetak di panel kanan Layout.",
+            "Gambar mentahan besar (di atas 50 MB) sekarang bisa dibuka.",
+        ],
+    ),
+    (
         "0.1.5",
         &[
             "Lapor & saran: kirim keluhan atau ide langsung dari Ivy, catatan error ikut terlampir.",
