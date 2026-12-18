@@ -2228,6 +2228,15 @@ pub fn ekspor_satu(
             acuan: acuan.as_ref(),
         })?;
         let mut sus = sus;
+        // hasil ekspor disamakan persis dengan yang tampil di layar
+        if let Some(t) = layout::susun_tampilan(data, set, &toko.set_pola, &config, size, a, src.w, src.h, 300.0, &kode) {
+            layout::ikut_tampilan(&mut sus, &t);
+        }
+        for c in &sus.catatan {
+            if c.starts_with("Tidak cocok") {
+                log(format!("{size}: {c}"));
+            }
+        }
         layout::warna_ke_cmyk(&mut sus, &warna);
         let out = hasil.join(&m.nama).join(format!("{}_{size}.jpg", m.nama));
         let p = Pelukis { sus: &sus, src: &src, tinta: layout::TINTA_CMYK, tepi: isi_tepi(toko), kubik: true };

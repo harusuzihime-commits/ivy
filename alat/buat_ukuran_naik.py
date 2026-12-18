@@ -237,5 +237,7 @@ ys = [p[1] for _, _, segs in sus for p in poligon(segs)]
 y3 = max(p[1] for s in p3 for p in poligon(s["segs"]))
 j4["page_h"] = round(max(ys) + (j3["page_h"] - y3), 3)
 j4["source"] = "dibuat Ivy dari 3XL + (3XL - 2XL)"
+from rapikan_kotak import rapikan  # w/h ikut kotak segs, sama seperti file Corel
+rapikan(j4["shapes"], [0])
 json.dump(j4, open(f"{set_dir}/4XL.json", "w", encoding="utf-8"), ensure_ascii=False)
 print("OK", set_dir, "page", j4["page_w"], "x", j4["page_h"])

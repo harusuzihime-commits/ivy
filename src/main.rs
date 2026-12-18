@@ -166,6 +166,12 @@ fn uji_layout(a: &[String]) -> anyhow::Result<()> {
     let kode = format!("{} - {size}", m.nama);
     let atur = atur_file.unwrap_or_default();
     let sus = layout::susun(&layout::Masukan { pola: &pola, cfg: &cfg, atur: &atur, src_w: src.w, src_h: src.h, dpi, kode: &kode, acuan: acuan.as_ref() })?;
+    let mut sus = sus;
+    if std::env::var("IVY_TANPA_IKUT").is_err() {
+        if let Some(t) = layout::susun_tampilan(&data, set, "default", &config, &size, &atur, src.w, src.h, dpi, &kode) {
+            layout::ikut_tampilan(&mut sus, &t);
+        }
+    }
     let sus = if std::env::var("IVY_EDITORIAL").is_ok() { layout::tata_editorial(&sus) } else { sus };
     for c in &sus.catatan {
         println!("{c}");

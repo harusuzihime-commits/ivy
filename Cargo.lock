@@ -1238,6 +1238,8 @@ dependencies = [
  "serde_json",
  "vtracer",
  "zip",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

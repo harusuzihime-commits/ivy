@@ -752,6 +752,129 @@ pub fn siapkan_set(data: &Path, set: &str, set_toko: &str, config_toko: &Value, 
     Ok((config_otomatis(pola, config_toko), acuan_set(data, set)))
 }
 
+/// Susunan pola tampilan (set tanpa HEMAT) di ukuran yang sama: persis yang dilihat user di layar.
+#[allow(clippy::too_many_arguments)]
+pub fn susun_tampilan(data: &Path, set: &str, set_toko: &str, config_toko: &Value, size: &str, atur: &AturPanel, src_w: usize, src_h: usize, dpi: f64, kode: &str) -> Option<Susunan> {
+    let t = set_tampilan(data, set)?;
+    let jalur = jalur_pola(data, &t, size);
+    if !jalur.exists() {
+        return None;
+    }
+    let pola = Pola::baca(&jalur).ok()?;
+    let (cfg, acuan) = siapkan_set(data, &t, set_toko, config_toko, &pola, size).ok()?;
+    let acuan = match acuan {
+        Some((s, u)) => Some(Pola::baca(&jalur_pola(data, &s, &u)).ok()?),
+        None => None,
+    };
+    susun(&Masukan { pola: &pola, cfg: &cfg, atur, src_w, src_h, dpi, kode, acuan: acuan.as_ref() }).ok()
+}
+
+fn di_dalam_tp(poly: &[Vec<(f64, f64)>], x: f64, y: f64) -> bool {
+    let mut dalam = false;
+    for sub in poly {
+        let n = sub.len();
+        let mut j = n.wrapping_sub(1);
+        for i in 0..n {
+            let (a, b) = (sub[i], sub[j]);
+            if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
+                dalam = !dalam;
+            }
+            j = i;
+        }
+    }
+    dalam
+}
+
+fn kotak_tp(poly: &[Vec<(f64, f64)>]) -> (f64, f64, f64, f64) {
+    let mut k = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in poly.iter().flatten() {
+        k = (k.0.min(p.0), k.1.min(p.1), k.2.max(p.0), k.3.max(p.1));
+    }
+    k
+}
+
+/// Ekspor = tampilan: isi gambar tiap potongan ekspor disalin dari potongan yang sama di susunan tampilan
+/// (dicocokkan lewat nama + bentuk, 4 putaran x cermin). Semua yang diatur user di layar ikut persis.
+pub fn ikut_tampilan(sus: &mut Susunan, tampil: &Susunan) {
+    const N: usize = 96;
+    let mut dipakai = vec![false; tampil.tempel.len()];
+    let mut gagal = Vec::new();
+    for e in sus.tempel.iter_mut() {
+        let ke = kotak_tp(&e.poly);
+        let (we, he) = (ke.2 - ke.0, ke.3 - ke.1);
+        let ce = ((ke.0 + ke.2) / 2.0, (ke.1 + ke.3) / 2.0);
+        // titik sampel di kotak potongan ekspor (sedikit lebih lebar)
+        let mut sampel = Vec::with_capacity(N * N);
+        for j in 0..N {
+            for i in 0..N {
+                let x = ke.0 - 0.03 * we + 1.06 * we * (i as f64 + 0.5) / N as f64;
+                let y = ke.1 - 0.03 * he + 1.06 * he * (j as f64 + 0.5) / N as f64;
+                sampel.push((x, y, di_dalam_tp(&e.poly, x, y)));
+            }
+        }
+        let mut terbaik: Option<(f64, usize, [f64; 4], (f64, f64))> = None;
+        for (ci, c) in tampil.tempel.iter().enumerate() {
+            let sama_nama = c.nama == e.nama || (c.nama.starts_with("<KERAH") && e.nama.starts_with("<KERAH"));
+            if !sama_nama {
+                continue;
+            }
+            let kc = kotak_tp(&c.poly);
+            let cc = ((kc.0 + kc.2) / 2.0, (kc.1 + kc.3) / 2.0);
+            let (wc, hc) = (kc.2 - kc.0, kc.3 - kc.1);
+            for k in 0..4 {
+                for cermin in [false, true] {
+                    // R: tampilan -> ekspor; Rt: ekspor -> tampilan
+                    let (cs, sn) = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][k];
+                    let fx = if cermin { -1.0 } else { 1.0 };
+                    let r = [cs * fx, -sn, sn * fx, cs];
+                    // ukuran setelah diputar harus mirip
+                    let (wr, hr) = if k % 2 == 0 { (wc, hc) } else { (hc, wc) };
+                    if (wr - we).abs() > 0.04 * we.max(1.0) + 2.0 || (hr - he).abs() > 0.04 * he.max(1.0) + 2.0 {
+                        continue;
+                    }
+                    let (mut irisan, mut gabung) = (0usize, 0usize);
+                    for &(x, y, a) in &sampel {
+                        let (dx, dy) = (x - ce.0, y - ce.1);
+                        let (px, py) = (r[0] * dx + r[2] * dy + cc.0, r[1] * dx + r[3] * dy + cc.1);
+                        let b = di_dalam_tp(&c.poly, px, py);
+                        irisan += (a && b) as usize;
+                        gabung += (a || b) as usize;
+                    }
+                    let mut skor = irisan as f64 / gabung.max(1) as f64;
+                    if cermin {
+                        skor -= 0.01;
+                    }
+                    if dipakai[ci] {
+                        skor -= 0.005;
+                    }
+                    if terbaik.map(|t| skor > t.0).unwrap_or(true) {
+                        terbaik = Some((skor, ci, r, cc));
+                    }
+                }
+            }
+        }
+        match terbaik {
+            Some((skor, ci, r, cc)) if skor > 0.85 => {
+                dipakai[ci] = true;
+                let c = &tampil.tempel[ci];
+                // titik ekspor q -> tampilan p = Rt (q - ce) + cc -> gambar c.inv(p)
+                let rt = [r[0], r[2], r[1], r[3]];
+                let l = [c.inv.a, c.inv.b, c.inv.d, c.inv.e];
+                let m = [l[0] * rt[0] + l[1] * rt[2], l[0] * rt[1] + l[1] * rt[3], l[2] * rt[0] + l[3] * rt[2], l[2] * rt[1] + l[3] * rt[3]];
+                let o = (cc.0 - (rt[0] * ce.0 + rt[1] * ce.1), cc.1 - (rt[2] * ce.0 + rt[3] * ce.1));
+                e.inv = Affine { a: m[0], b: m[1], c: l[0] * o.0 + l[1] * o.1 + c.inv.c, d: m[2], e: m[3], f: l[2] * o.0 + l[3] * o.1 + c.inv.f };
+                e.polos = c.polos;
+                e.warna = c.warna;
+                e.isi = c.isi;
+            }
+            _ => gagal.push(e.nama.clone()),
+        }
+    }
+    if !gagal.is_empty() {
+        sus.catatan.push(format!("Tidak cocok dengan tampilan (pakai arah otomatis): {}", gagal.join(", ")));
+    }
+}
+
 /// Set "X HEMAT" ditampilkan & diatur memakai set "X" (lebih mudah dibaca); ekspornya tetap HEMAT.
 pub fn set_tampilan(data: &Path, set: &str) -> Option<String> {
     let t = set.strip_suffix(" HEMAT")?;
@@ -1590,9 +1713,40 @@ pub fn render_utuh(p: &Pelukis) -> Vec<u8> {
 
 pub struct Mentahan {
     pub nama: String,
+    /// file asli; dipakai lagi saat ekspor supaya mentahan CMYK tidak dikonversi bolak-balik
+    pub jalur: std::path::PathBuf,
     pub rgb: Vec<u8>,
     pub w: usize,
     pub h: usize,
+}
+
+/// Baca JPG CMYK sebagai tinta (0 = kosong, 255 = penuh). None kalau bukan JPG CMYK.
+fn baca_jpg_cmyk(jalur: &Path, w: usize, h: usize) -> Option<Vec<u8>> {
+    use zune_core::colorspace::ColorSpace;
+    let data = std::fs::read(jalur).ok()?;
+    if data.len() < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+        return None;
+    }
+    let opsi = zune_core::options::DecoderOptions::default()
+        .set_max_width(1 << 20)
+        .set_max_height(1 << 20)
+        .jpeg_set_out_colorspace(ColorSpace::CMYK);
+    let mut d = zune_jpeg::JpegDecoder::new_with_options(zune_core::bytestream::ZCursor::new(&data[..]), opsi);
+    d.decode_headers().ok()?;
+    if !matches!(d.input_colorspace(), Some(ColorSpace::CMYK) | Some(ColorSpace::YCCK)) {
+        return None;
+    }
+    let mut px = d.decode().ok()?;
+    if px.len() != w * h * 4 {
+        return None;
+    }
+    // JPG CMYK dari Photoshop/Corel (penanda Adobe) menyimpan nilai terbalik
+    if std::env::var("IVY_CMYK_BALIK").map(|v| v == "1").unwrap_or(true) {
+        for v in px.iter_mut() {
+            *v = 255 - *v;
+        }
+    }
+    Some(px)
 }
 
 /// Buka gambar tanpa batas ukuran bawaan (mentahan cetak bisa puluhan ribu piksel / di atas 50 MB).
@@ -1608,6 +1762,7 @@ pub fn muat_mentahan(jalur: &Path) -> Result<Mentahan> {
     let (w, h) = (rgb.width() as usize, rgb.height() as usize);
     Ok(Mentahan {
         nama: jalur.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+        jalur: jalur.to_path_buf(),
         rgb: rgb.into_raw(),
         w,
         h,
@@ -1633,7 +1788,18 @@ impl Mentahan {
     }
 
     pub fn sumber_cmyk(&self, warna: &Warna) -> Result<Sumber> {
-        Ok(Sumber { w: self.w, h: self.h, px: warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)? })
+        // mentahan JPG CMYK: pakai nilai tinta aslinya apa adanya (hitam 100/100/100/100 tetap)
+        if let Some(px) = baca_jpg_cmyk(&self.jalur, self.w, self.h) {
+            return Ok(Sumber { w: self.w, h: self.h, px });
+        }
+        let mut px = warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)?;
+        // mentahan RGB: hitam pekat jadi hitam penuh CMYK 100/100/100/100
+        for (o, i) in px.chunks_exact_mut(4).zip(self.rgb.chunks_exact(3)) {
+            if i[0].max(i[1]).max(i[2]) <= 6 {
+                o.copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        Ok(Sumber { w: self.w, h: self.h, px })
     }
 }
 
