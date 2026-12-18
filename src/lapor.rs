@@ -13,6 +13,14 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "0.1.7",
+        &[
+            "Ukuran 4XL untuk Kemeja Lebar Revisi & Hemat.",
+            "Editorial: depan kanan dan kiri menyatu jadi satu badan depan dan digeser bersama; panel lain disusun di bawah.",
+            "Peringatan gambar kecil sekarang dihitung dari ukuran mentahan asli.",
+        ],
+    ),
+    (
         "0.1.6",
         &[
             "Layout pola tampil editorial: panel ditegakkan, depan dan belakang berjajar rapat dengan kelim sejajar. Hasil ekspor tetap susunan cetak.",
