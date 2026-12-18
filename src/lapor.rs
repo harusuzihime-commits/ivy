@@ -13,6 +13,13 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.1",
+        &[
+            "Mockup: lengan, kerah atau bagian lain bisa diblok satu warna polos (misalnya lengan hitam), lipatan kain tetap ada.",
+            "Pratinjau mockup jauh lebih cepat saat menggeser motif, sekitar 1 detik.",
+        ],
+    ),
+    (
         "1.2.0",
         &[
             "Halaman Mockup baru: gambar di kiri, pratinjau langsung di tengah, pengaturan dan simpan di kanan.",
