@@ -13,6 +13,12 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.8",
+        &[
+            "Layout Pola: pelapis Kemeja Lebar Revisi ukuran 3XL dan 4XL, serta plaket Koko Anak 3XL, tidak lagi terbalik. Motifnya sekarang tegak sama seperti ukuran lain.",
+        ],
+    ),
+    (
         "1.2.7",
         &[
             "Popup Apa yang baru sekarang bisa di-scroll, jadi tombol Mantap selalu kelihatan walau update dari versi lama sekali. Bisa juga ditutup dengan Esc.",
