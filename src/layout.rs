@@ -543,6 +543,18 @@ fn daun_kunci<'a>(c: &Container<'a>) -> &'a Shape {
         .expect("panel tanpa daun")
 }
 
+/// Semua potong sebuah grup panel sebagai satu bentuk (untuk mencocokkan arah grup).
+fn bentuk_gabung(c: &Container) -> Shape {
+    let (x0, y0, x1, y1) = bbox(&c.leaves);
+    let mut s = daun_kunci(c).clone();
+    s.segs = c.leaves.iter().flat_map(|l| l.segs.iter().cloned()).collect();
+    s.cx = (x0 + x1) / 2.0;
+    s.cy = (y0 + y1) / 2.0;
+    s.w = x1 - x0;
+    s.h = y1 - y0;
+    s
+}
+
 fn titik_di_dalam(poly: &[Vec<[f64; 2]>], x: f64, y: f64) -> bool {
     let mut dalam = false;
     for sub in poly {
@@ -999,7 +1011,23 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             };
             let rel = match pecahan {
                 Some((r, _)) => r,
-                None => acuan_conts.first().map(|r| putaran_relatif(daun_kunci(cont), daun_kunci(r))).unwrap_or(0.0),
+                None => acuan_conts
+                    .first()
+                    .map(|r| {
+                        let lama = putaran_relatif(daun_kunci(cont), daun_kunci(r));
+                        // panel berupa grup beberapa potong (mis. pelapis kanan+kiri): satu potong saja bisa
+                        // simetris sehingga arahnya ganda; cocokkan bentuk gabungan grupnya.
+                        let baru = if cont.leaves.len() >= 2 && cont.leaves.len() == r.leaves.len() {
+                            putaran_relatif(&bentuk_gabung(cont), &bentuk_gabung(r))
+                        } else {
+                            lama
+                        };
+                        if std::env::var("IVY_DEBUG_REL").is_ok() && baru != lama {
+                            eprintln!("REL {name}: satu potong {lama} -> grup {baru}");
+                        }
+                        baru
+                    })
+                    .unwrap_or(0.0),
             };
             let angle = pc.rotation.unwrap_or(sc.rotation_default) + at.putar + rel;
             let rad = angle.to_radians();
