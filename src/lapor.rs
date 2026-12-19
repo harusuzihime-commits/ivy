@@ -13,6 +13,12 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.7",
+        &[
+            "Popup Apa yang baru sekarang bisa di-scroll, jadi tombol Mantap selalu kelihatan walau update dari versi lama sekali. Bisa juga ditutup dengan Esc.",
+        ],
+    ),
+    (
         "1.2.6",
         &[
             "Vector dan Upscale ditata ulang: setelan di kiri, pratinjau besar di kanan, tidak lagi terpotong di pinggir jendela.",
