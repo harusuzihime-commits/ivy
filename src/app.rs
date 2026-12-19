@@ -667,10 +667,13 @@ impl App {
         }
         let Some(lama) = self.apa_baru.clone() else { return };
         let mut tutup = false;
-        egui::Modal::new(egui::Id::new("popup-apa-baru")).frame(App::bingkai_popup(tema::STABILO)).show(ctx, |ui| {
+        // daftar bisa panjang kalau melompat banyak versi: dibatasi setinggi layar dan bisa di-scroll
+        let tinggi_daftar = (ctx.content_rect().height() - 260.0).max(120.0);
+        let resp = egui::Modal::new(egui::Id::new("popup-apa-baru")).frame(App::bingkai_popup(tema::STABILO)).show(ctx, |ui| {
             ui.set_width(500.0);
             ui.label(RichText::new(format!("APA YANG BARU DI {}", update::VERSI)).font(tema::f_judul(32.0)).color(tema::HITAM));
             ui.add_space(6.0);
+            egui::ScrollArea::vertical().id_salt("apa-baru-gulir").max_height(tinggi_daftar).auto_shrink([false, true]).show(ui, |ui| {
             for (versi, isi) in lapor::APA_BARU {
                 // semua versi di antara versi lama dan sekarang
                 if update::lebih_baru(versi, update::VERSI) || (!lama.is_empty() && !update::lebih_baru(versi, &lama)) {
@@ -688,6 +691,7 @@ impl App {
                 }
                 ui.add_space(4.0);
             }
+            });
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 if tema::tombol_warna(ui, true, "Mantap", tema::PUTIH) {
@@ -700,6 +704,10 @@ impl App {
                 }
             });
         });
+        // Esc atau klik di luar popup juga menutup
+        if resp.should_close() {
+            tutup = true;
+        }
         if tutup {
             self.apa_baru = None;
         }
