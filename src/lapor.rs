@@ -13,6 +13,16 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.6",
+        &[
+            "Vector dan Upscale ditata ulang: setelan di kiri, pratinjau besar di kanan, tidak lagi terpotong di pinggir jendela.",
+            "Vector: jumlah warna bisa dipilih 4, 6, 8, 12, 16 atau Bebas (bawaan 8), jadi hasilnya lebih bersih untuk Corel dan sablon.",
+            "Pratinjau bisa di-zoom dengan roda mouse atau tombol + dan -. Sisi vector tetap tajam saat di-zoom, plus info jumlah warna, bentuk dan ukuran file.",
+            "Banyak file sekaligus: daftar file dengan status masing-masing, klik untuk melihat pratinjaunya.",
+            "Upscale lebih cepat: pratinjau hanya memproses potongan tengah, dan banyak file diproses AI dalam sekali jalan.",
+        ],
+    ),
+    (
         "1.2.5",
         &[
             "Layout Pola: Cermin kiri-kanan dan atas-bawah sekarang hanya membalik motif di dalam panel. Bentuk polanya tetap tegak di layar.",
