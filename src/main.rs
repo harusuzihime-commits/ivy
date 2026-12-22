@@ -168,6 +168,14 @@ fn main() -> eframe::Result {
             }
             return Ok(());
         }
+        #[cfg(debug_assertions)]
+        Some("--uji-foto") => {
+            match lapor::uji_foto(&args[2]) {
+                Ok(u) => println!("OK {u}"),
+                Err(e) => println!("GAGAL: {e:#}"),
+            }
+            return Ok(());
+        }
         Some("--layout") => {
             // ivy --layout <gambar> <SIZE> <set_pola> <out.jpg> [dpi]
             if let Err(e) = uji_layout(&args[2..]) {

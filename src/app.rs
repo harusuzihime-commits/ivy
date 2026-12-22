@@ -142,6 +142,8 @@ struct HalLapor {
     judul: String,
     isi: String,
     tanpa_log: bool,
+    foto: Vec<(String, egui::TextureHandle)>,
+    galat_foto: String,
     hasil: Arc<Mutex<Option<Result<String, String>>>>,
     jalan: bool,
     selesai: Option<Result<String, String>>,
@@ -482,13 +484,95 @@ impl App {
 
 impl App {
     /// Halaman Lapor & saran: masuk ke GitHub Issues repo ivy.
+    /// Lampiran foto laporan: pilih, Ctrl+V, atau seret.
+    fn lapor_foto(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let mut masuk: Vec<Result<image::DynamicImage, String>> = Vec::new();
+        let buka = |p: &Path| image::open(p).map_err(|_| format!("{} bukan gambar yang bisa dibaca.", p.file_name().unwrap_or_default().to_string_lossy()));
+        if !self.lapor.jalan {
+            ctx.input(|i| {
+                for f in &i.raw.dropped_files {
+                    if !f.path().as_os_str().is_empty() {
+                        masuk.push(buka(f.path()));
+                    }
+                }
+                for e in &i.events {
+                    if let egui::Event::PasteImage(g) = e {
+                        let rgba: Vec<u8> = g.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+                        if let Some(b) = image::RgbaImage::from_raw(g.size()[0] as u32, g.size()[1] as u32, rgba) {
+                            masuk.push(Ok(b.into()));
+                        }
+                    }
+                }
+            });
+        }
+        #[cfg(debug_assertions)]
+        if let Some(f) = std::env::var("IVY_FOTO").ok().filter(|_| self.lapor.foto.is_empty() && self.lapor.galat_foto.is_empty()) {
+            masuk.extend(f.split(';').map(|p| buka(Path::new(p))));
+        }
+        tema::label(ui, "Foto (boleh kosong)");
+        let mut buang = None;
+        ui.horizontal_wrapped(|ui| {
+            for (i, (_, t)) in self.lapor.foto.iter().enumerate() {
+                let s = t.size_vec2();
+                let (r, _) = ui.allocate_exact_size(Vec2::new((s.x * 84.0 / s.y).clamp(40.0, 180.0), 84.0), Sense::hover());
+                let k = (r.width() / s.x).min(r.height() / s.y);
+                let p = ui.painter();
+                p.rect_filled(r, 0.0, tema::lunak());
+                p.image(t.id(), egui::Rect::from_center_size(r.center(), s * k), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                p.rect_stroke(r, 0.0, Stroke::new(1.5, tema::hitam()), egui::StrokeKind::Inside);
+                let x = egui::Rect::from_min_size(r.right_top() + Vec2::new(-22.0, 2.0), Vec2::splat(20.0));
+                let rx = ui.interact(x, ui.id().with(("buang-foto", i)), Sense::click()).on_hover_text("Buang foto ini");
+                ui.painter().rect(x, 1.0, if rx.hovered() { tema::pink() } else { tema::putih() }, Stroke::new(1.5, tema::hitam()), egui::StrokeKind::Inside);
+                ui.painter().text(x.center(), egui::Align2::CENTER_CENTER, "×", tema::f_tebal(13.0), tema::hitam());
+                if rx.clicked() && !self.lapor.jalan {
+                    buang = Some(i);
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if self.lapor.foto.len() < lapor::MAKS_FOTO && tema::tombol(ui, "Tambah foto") && !self.lapor.jalan {
+                masuk.extend(pilih_gambar(true).iter().map(|p| buka(p)));
+            }
+            ui.label(RichText::new("Bisa juga tempel screenshot dengan Ctrl+V, atau seret gambar ke sini. Fotonya tidak terlihat publik.").small().color(tema::redup()));
+        });
+        if let Some(i) = buang {
+            let (nama, _) = self.lapor.foto.remove(i);
+            lapor::buang_foto(&nama);
+        }
+        if !masuk.is_empty() {
+            self.lapor.galat_foto.clear();
+        }
+        for m in masuk {
+            if self.lapor.foto.len() >= lapor::MAKS_FOTO {
+                self.lapor.galat_foto = format!("Paling banyak {} foto per laporan.", lapor::MAKS_FOTO);
+                break;
+            }
+            let hasil = m.and_then(|g| {
+                let k = g.thumbnail(360, 168).to_rgba8();
+                let nama = lapor::simpan_foto(g).map_err(|e| format!("Foto tidak bisa disimpan: {e:#}"))?;
+                Ok((nama, egui::ColorImage::from_rgba_unmultiplied([k.width() as usize, k.height() as usize], k.as_raw())))
+            });
+            match hasil {
+                Ok((nama, k)) => {
+                    let t = ctx.load_texture(&nama, k, egui::TextureOptions::LINEAR);
+                    self.lapor.foto.push((nama, t));
+                }
+                Err(e) => self.lapor.galat_foto = e,
+            }
+        }
+        if !self.lapor.galat_foto.is_empty() {
+            ui.colored_label(tema::merah(), &self.lapor.galat_foto);
+        }
+    }
+
     fn hal_lapor(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         tema::kepala_ikon(
             ui,
             Some(ikon_hal(Hal::Lapor)),
             "Lapor & saran",
-            "Laporan masuk ke daftar GitHub Issues repo ivy, yang bisa dilihat publik. Jangan tulis password, nomor rekening atau data pribadi pembeli.",
+            "Laporan masuk ke daftar GitHub Issues repo ivy, yang bisa dilihat publik. Foto disimpan terpisah dan tidak terlihat publik. Jangan tulis password, nomor rekening atau data pribadi pembeli.",
         );
         let selesai = self.lapor.hasil.lock().unwrap().take();
         if let Some(r) = selesai {
@@ -496,6 +580,7 @@ impl App {
             if r.is_ok() {
                 self.lapor.judul.clear();
                 self.lapor.isi.clear();
+                self.lapor.foto.clear();
             }
             self.lapor.selesai = Some(r);
         }
@@ -525,6 +610,10 @@ impl App {
                     .hint_text("Apa yang kamu lakukan, apa yang terjadi, dan apa yang seharusnya terjadi."),
             );
             ui.add_space(8.0);
+            if lapor::bisa_foto() || cfg!(debug_assertions) {
+                self.lapor_foto(ui);
+                ui.add_space(8.0);
+            }
             let log = lapor::ekor_log(60);
             if self.lapor.jenis == 0 {
                 let mut lampir = !self.lapor.tanpa_log;
@@ -547,6 +636,8 @@ impl App {
                     let judul = format!("[{jenis}] {}", self.lapor.judul.trim());
                     let lampiran = (self.lapor.jenis == 0 && !self.lapor.tanpa_log).then_some(log.as_str());
                     let isi = lapor::susun(jenis, &self.lapor.isi, &self.setelan.pemakai, &self.setelan.toko().nama, lampiran);
+                    let foto: Vec<String> = self.lapor.foto.iter().map(|f| f.0.clone()).collect();
+                    let isi = isi + &lapor::susun_foto(&foto);
                     if lapor::bisa_kirim_langsung() {
                         self.lapor.jalan = true;
                         self.lapor.selesai = None;

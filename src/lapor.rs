@@ -13,6 +13,10 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.3.1",
+        &["Lapor & saran bisa kirim foto: pilih gambar, tempel dengan Ctrl+V, atau seret ke halamannya. Sampai 5 foto, dikecilkan otomatis, dan tidak terlihat publik."],
+    ),
+    (
         "1.3.0",
         &[
             "Tampilan Ivy bisa diganti: 10 tema baru, dari Geng Kucing sampai Stasiun Alien. Buka menu Tampilan atau tombol Ganti tampilan di Beranda.",
@@ -158,12 +162,22 @@ pub const APA_BARU: &[(&str, &[&str])] = &[
 const TOKEN_SAMAR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/token_lapor.bin"));
 const KUNCI: &[u8] = b"ivy-lapor-samar";
 
-fn token() -> Option<String> {
-    if TOKEN_SAMAR.is_empty() {
-        return None;
-    }
-    let t: Vec<u8> = TOKEN_SAMAR.iter().enumerate().map(|(i, b)| b ^ KUNCI[i % KUNCI.len()]).collect();
+const TOKEN_FOTO_SAMAR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/token_foto.bin"));
+/// Foto laporan: repo privat terpisah, supaya motif yang belum rilis tidak terlihat publik.
+const REPO_FOTO: &str = "harusuzihime-commits/ivy-foto";
+pub const MAKS_FOTO: usize = 5;
+
+fn buka_samaran(samar: &[u8]) -> Option<String> {
+    let t: Vec<u8> = samar.iter().enumerate().map(|(i, b)| b ^ KUNCI[i % KUNCI.len()]).collect();
     String::from_utf8(t).ok().filter(|s| !s.trim().is_empty())
+}
+
+fn token() -> Option<String> {
+    buka_samaran(TOKEN_SAMAR)
+}
+
+pub fn bisa_foto() -> bool {
+    bisa_kirim_langsung() && buka_samaran(TOKEN_FOTO_SAMAR).is_some()
 }
 
 pub fn bisa_kirim_langsung() -> bool {
@@ -270,16 +284,39 @@ pub fn susun(jenis: &str, isi: &str, pemakai: &str, toko: &str, log: Option<&str
 /// Kirim laporan sebagai issue. Kembali: alamat issue.
 pub fn kirim(judul: &str, isi: &str) -> Result<String> {
     let Some(tok) = token() else { bail!("Ivy versi ini belum punya kunci laporan") };
+    let foto = daftar_foto(isi);
+    let mut isi = isi.to_string();
+    for (n, nama) in foto.iter().enumerate() {
+        let url = unggah_foto(nama).with_context(|| format!("foto {} belum terkirim", n + 1))?;
+        isi = isi.replace(&penanda(nama), &format!("[Foto {}]({url})", n + 1));
+    }
     let badan = serde_json::json!({ "title": judul, "body": isi });
-    let tmp = std::env::temp_dir().join(format!("ivy-lapor-{}.json", std::process::id()));
+    let v = panggil("POST", &format!("https://api.github.com/repos/{}/issues", update::REPO), &tok, &badan)?;
+    match v.get("html_url").and_then(|u| u.as_str()) {
+        Some(u) => {
+            for f in foto {
+                let _ = std::fs::remove_file(folder_foto().join(f));
+            }
+            Ok(u.to_string())
+        }
+        None => bail!("GitHub menolak: {}", pesan_tolak(&v)),
+    }
+}
+
+fn pesan_tolak(v: &serde_json::Value) -> &str {
+    v.get("message").and_then(|m| m.as_str()).unwrap_or("tanpa keterangan")
+}
+
+fn panggil(cara: &str, url: &str, tok: &str, badan: &serde_json::Value) -> Result<serde_json::Value> {
+    static NO: AtomicUsize = AtomicUsize::new(0);
+    let tmp = std::env::temp_dir().join(format!("ivy-lapor-{}-{}.json", std::process::id(), NO.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&tmp, badan.to_string())?;
-    let url = format!("https://api.github.com/repos/{}/issues", update::REPO);
     let out = diam(Command::new("curl.exe").args([
         "-sS",
         "--max-time",
-        "30",
+        "90",
         "-X",
-        "POST",
+        cara,
         "-H",
         "Accept: application/vnd.github+json",
         "-H",
@@ -289,16 +326,114 @@ pub fn kirim(judul: &str, isi: &str) -> Result<String> {
         "--data-binary",
     ]))
     .arg(format!("@{}", tmp.display()))
-    .arg(&url)
+    .arg(url)
     .output()
     .context("curl.exe tidak bisa dijalankan");
     let _ = std::fs::remove_file(&tmp);
-    let out = out?;
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).context("jawaban GitHub tidak terbaca (cek internet)")?;
-    match v.get("html_url").and_then(|u| u.as_str()) {
-        Some(u) => Ok(u.to_string()),
-        None => bail!("GitHub menolak: {}", v.get("message").and_then(|m| m.as_str()).unwrap_or("tanpa keterangan")),
+    serde_json::from_slice(&out?.stdout).context("jawaban GitHub tidak terbaca (cek internet)")
+}
+
+// ------------------------------------------------------------------ foto laporan
+// Foto disimpan dulu di PC (data/log/foto) dan ditulis sebagai penanda di isi laporan; kirim() mengunggahnya
+// lalu mengganti penanda dengan tautan. Dengan begitu laporan yang tertunda tetap membawa fotonya.
+
+fn folder_foto() -> PathBuf {
+    folder_log().join("foto")
+}
+
+fn penanda(nama: &str) -> String {
+    format!("{{{{foto:{nama}}}}}")
+}
+
+/// Nama foto buatan simpan_foto() yang disebut di isi laporan (nama lain diabaikan).
+fn daftar_foto(isi: &str) -> Vec<String> {
+    let mut v: Vec<String> = isi
+        .split("{{foto:")
+        .skip(1)
+        .filter_map(|p| p.split_once("}}").map(|(n, _)| n.to_string()))
+        .filter(|n| n.ends_with(".jpg") && n[..n.len() - 4].bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+        .filter(|n| folder_foto().join(n).is_file())
+        .collect();
+    v.dedup();
+    v.truncate(MAKS_FOTO);
+    v
+}
+
+/// Kecilkan foto (sisi terpanjang 1600 px) dan simpan sebagai JPG. Kembali: nama berkas.
+pub fn simpan_foto(img: image::DynamicImage) -> Result<String> {
+    static NO: AtomicUsize = AtomicUsize::new(0);
+    let img = if img.width().max(img.height()) > 1600 { img.resize(1600, 1600, image::imageops::FilterType::Triangle) } else { img };
+    // bagian transparan jadi putih, bukan hitam
+    let a = img.to_rgba8();
+    let rgb = image::RgbImage::from_fn(a.width(), a.height(), |x, y| {
+        let p = a.get_pixel(x, y).0;
+        let k = p[3] as u32;
+        image::Rgb([0, 1, 2].map(|i| ((p[i] as u32 * k + 255 * (255 - k)) / 255) as u8))
+    });
+    let nama = format!("{}-{}-{}.jpg", chrono::Local::now().format("%Y%m%d-%H%M%S%3f"), std::process::id(), NO.fetch_add(1, Ordering::Relaxed));
+    std::fs::create_dir_all(folder_foto())?;
+    let mut f = std::io::BufWriter::new(std::fs::File::create(folder_foto().join(&nama))?);
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut f, 85).encode_image(&rgb)?;
+    f.flush()?;
+    Ok(nama)
+}
+
+/// Buang foto lebih dari sehari yang tidak dipakai laporan tertunda (laporannya batal dikirim).
+fn bersihkan_foto() {
+    let antre = std::fs::read_to_string(file_antre()).unwrap_or_default();
+    for f in std::fs::read_dir(folder_foto()).into_iter().flatten().flatten() {
+        let nama = f.file_name().to_string_lossy().into_owned();
+        let tua = f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 86_400);
+        if tua && nama.ends_with(".jpg") && !antre.contains(&nama) {
+            let _ = std::fs::remove_file(f.path());
+        }
     }
+}
+
+pub fn buang_foto(nama: &str) {
+    let _ = std::fs::remove_file(folder_foto().join(nama));
+}
+
+/// Tambahan isi laporan untuk foto-foto yang dilampirkan.
+pub fn susun_foto(nama: &[String]) -> String {
+    if nama.is_empty() {
+        return String::new();
+    }
+    format!("\n**Foto** (hanya bisa dibuka pemilik repo)\n{}\n", nama.iter().map(|n| format!("- {}", penanda(n))).collect::<Vec<_>>().join("\n"))
+}
+
+fn unggah_foto(nama: &str) -> Result<String> {
+    let Some(tok) = buka_samaran(TOKEN_FOTO_SAMAR) else { bail!("Ivy versi ini belum punya kunci foto") };
+    let data = std::fs::read(folder_foto().join(nama))?;
+    let jalur = format!("{}/{nama}", nama.get(..6).unwrap_or("lain"));
+    let badan = serde_json::json!({ "message": format!("Foto laporan {nama}"), "content": base64(&data) });
+    let v = panggil("PUT", &format!("https://api.github.com/repos/{REPO_FOTO}/contents/{jalur}"), &tok, &badan)?;
+    let sudah = pesan_tolak(&v).contains("\"sha\" wasn't supplied"); // sudah terunggah di percobaan sebelumnya
+    if v.get("content").is_none() && !sudah {
+        bail!("GitHub menolak: {}", pesan_tolak(&v));
+    }
+    Ok(format!("https://github.com/{REPO_FOTO}/blob/main/{jalur}"))
+}
+
+/// Versi dev: coba unggah satu foto tanpa membuat laporan publik.
+#[cfg(debug_assertions)]
+pub fn uji_foto(jalur: &str) -> Result<String> {
+    let nama = simpan_foto(image::open(jalur)?)?;
+    let r = unggah_foto(&nama).and_then(|_| unggah_foto(&nama)); // dua kali: percobaan ulang harus tetap lolos
+    buang_foto(&nama);
+    r
+}
+
+fn base64(d: &[u8]) -> String {
+    const H: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(d.len().div_ceil(3) * 4);
+    for c in d.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            s.push(if i <= c.len() { H[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    s
 }
 
 fn kode_url(s: &str) -> String {
@@ -327,7 +462,7 @@ pub fn buka_url(url: &str) {
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 static IZIN: AtomicBool = AtomicBool::new(false);
 static PENGIRIM: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
@@ -424,6 +559,7 @@ pub fn jumlah_antre() -> usize {
 
 /// Coba kirim ulang semua laporan yang tertunda (di latar).
 pub fn kirim_antre() {
+    bersihkan_foto();
     if !bisa_kirim_langsung() {
         return;
     }
@@ -444,4 +580,15 @@ pub fn kirim_antre() {
         }
         let _ = std::fs::write(file_antre(), serde_json::to_string(&sisa).unwrap_or_default());
     });
+}
+
+#[cfg(test)]
+mod tes {
+    use super::*;
+    #[test]
+    fn base64_benar() {
+        for (a, b) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foobar", "Zm9vYmFy")] {
+            assert_eq!(base64(a.as_bytes()), b);
+        }
+    }
 }

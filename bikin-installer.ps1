@@ -7,6 +7,8 @@ $target = 'D:\Rust\target-ivy'
 # kunci laporan (GitHub Issues) dari variabel lingkungan user; tidak dicetak
 if (-not $env:IVY_TOKEN_LAPOR) { $env:IVY_TOKEN_LAPOR = [Environment]::GetEnvironmentVariable('IVY_TOKEN_LAPOR', 'User') }
 if (-not $env:IVY_TOKEN_LAPOR) { Write-Warning 'IVY_TOKEN_LAPOR kosong: tombol Kirim laporan akan membuka browser GitHub' }
+if (-not $env:IVY_TOKEN_FOTO) { $env:IVY_TOKEN_FOTO = [Environment]::GetEnvironmentVariable('IVY_TOKEN_FOTO', 'User') }
+if (-not $env:IVY_TOKEN_FOTO) { Write-Warning 'IVY_TOKEN_FOTO kosong: laporan tidak bisa melampirkan foto' }
 
 Write-Host '1/4 build Ivy (rilis)...'
 cargo build --release -j 4 2>&1 | Out-Host
