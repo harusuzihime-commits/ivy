@@ -13,6 +13,17 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.4.0",
+        &[
+            "Tujuh tema digambar ulang dari nol, ditambah tema baru Neo V.2. Tampilan bawaan Ivy tetap seperti biasa. Tombol, menu, slider, kotak gambar dan latarnya punya bentuk dan gerak sendiri di tiap tema itu.",
+            "Latarnya hidup dan ikut suasana kerja: ada kucing, beruang, gurita, alien dan lilin yang bereaksi saat antrian jalan, selesai atau gagal.",
+            "Huruf judul dan tulisan isi di tema-tema itu memakai huruf yang lebih jelas dibaca.",
+            "Di tema-tema itu, menu kiri menciut sendiri saat jendela kecil supaya halaman tidak berdesakan.",
+            "Kaca Hujan, Warung Malam, Mesin Dingdong dan Kerajaan Jamur dibuang, begitu juga menu Wallpaper. Yang memakainya kembali ke Neo Brutalism.",
+            "PC terasa berat? Matikan Hiasan bergerak di menu Tampilan.",
+        ],
+    ),
+    (
         "1.3.1",
         &["Lapor & saran bisa kirim foto: pilih gambar, tempel dengan Ctrl+V, atau seret ke halamannya. Sampai 5 foto, dikecilkan otomatis, dan tidak terlihat publik."],
     ),

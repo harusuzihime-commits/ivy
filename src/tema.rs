@@ -6,6 +6,8 @@ use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, RichText, Sense, Shadow,
     Stroke, TextStyle, Vec2,
 };
+use crate::kulit::ada;
+use crate::tema_kulit;
 use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
@@ -58,14 +60,11 @@ pub struct Palet {
 pub enum Tema {
     Neo,
     Kucing,
+    Saku,
     Beruang,
     Gelap,
-    Hujan,
-    Warung,
     Laut,
-    Dingdong,
     Penjahit,
-    Jamur,
     Alien,
 }
 
@@ -114,30 +113,24 @@ const fn hx(h: u32) -> Color32 {
 }
 
 #[rustfmt::skip]
-pub static PALET: [Palet; 11] = [
+pub static PALET: [Palet; 9] = [
     Palet { jenis: Tema::Neo, id: "neo", nama: "Neo Brutalism", ket: "Garis tebal, gaya asli Ivy", sorak: "SELESAI!", tinta: hx(0x0A0A0A), panel: hx(0xFFFFFF), latar: hx(0xE9E9E6), judul: hx(0x0A0A0A), redup: hx(0x555555), redup_latar: hx(0x555555), merah: hx(0xE03A2F), jingga: hx(0xB85C00), aksen: hx(0xD4FF1E), kuat: hx(0x9B5CFF), muda: hx(0xE6D9FF), hijau: hx(0x7DF09B), pink: hx(0xFFA6CF), bayang: hx(0x0A0A0A), lunak: hx(0xF4F4F1), side: hx(0x0A0A0A), side_teks: hx(0xFFFFFF), side_redup: hx(0x8A8A8A), side_lunak: hx(0x1C1C1C), side_aktif: hx(0x9B5CFF), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0xD4FF1E), tombol: hx(0xD4FF1E), tombol_teks: hx(0x0A0A0A), r: 2, rk: 2, tebal: 2.0, skala: 1.0, alas_maskot: 0.0, pemandangan: None, maskot: None, ikon: None },
-    Palet { jenis: Tema::Kucing, id: "kucing", nama: "Geng Kucing", ket: "Tombol bertelinga, kucing melirik", sorak: "MEONG!", tinta: hx(0x2B2233), panel: hx(0xFFFDFA), latar: hx(0x8FD0C6), judul: hx(0x2B2233), redup: hx(0x6A5F72), redup_latar: hx(0x2F4D4A), merah: hx(0xC4283A), jingga: hx(0xA34A00), aksen: hx(0xFFB36F), kuat: hx(0xB8325F), muda: hx(0xFFD9E4), hijau: hx(0xB9ECC8), pink: hx(0xFFB3C9), bayang: hx(0x2B2233), lunak: hx(0xF3EBE6), side: hx(0x2B2233), side_teks: hx(0xFFF3EA), side_redup: hx(0xB9A9BD), side_lunak: hx(0x443850), side_aktif: hx(0xFF9A4D), side_aktif_teks: hx(0x2B2233), side_aksen: hx(0xFF9A4D), tombol: hx(0xFF9A4D), tombol_teks: hx(0x2B2233), r: 14, rk: 8, tebal: 2.5, skala: 0.74, alas_maskot: 74.0, pemandangan: Some(&crate::tema_aset::KUCING_LATAR), maskot: Some(&crate::tema_aset::KUCING_HIAS), ikon: Some(crate::tema_aset::KUCING_IKON) },
-    Palet { jenis: Tema::Beruang, id: "beruang", nama: "Beruang Hutan", ket: "Papan kayu, madu, dan beruang", sorak: "MADU PENUH!", tinta: hx(0x3A1F0D), panel: hx(0xECC48C), latar: hx(0x2C5A49), judul: hx(0xFFF1CF), redup: hx(0x6B4122), redup_latar: hx(0xCFE6CF), merah: hx(0xA31515), jingga: hx(0x8A3B00), aksen: hx(0xFFB81C), kuat: hx(0x8A3B12), muda: hx(0xF7DDB0), hijau: hx(0xA9CF7A), pink: hx(0xF0A08A), bayang: hx(0x1B3A2F), lunak: hx(0xFBE5C2), side: hx(0x5B3216), side_teks: hx(0xFFE9C4), side_redup: hx(0xD9B487), side_lunak: hx(0x74451F), side_aktif: hx(0xFFB81C), side_aktif_teks: hx(0x3A1F0D), side_aksen: hx(0xFFB81C), tombol: hx(0xC9853F), tombol_teks: hx(0x2B1406), r: 7, rk: 5, tebal: 2.0, skala: 0.74, alas_maskot: 62.0, pemandangan: Some(&crate::tema_aset::BERUANG_LATAR), maskot: Some(&crate::tema_aset::BERUANG_HIAS), ikon: Some(crate::tema_aset::BERUANG_IKON) },
-    Palet { jenis: Tema::Gelap, id: "gelap", nama: "Gelap Gulita", ket: "Ada yang mengintip kursormu", sorak: "SELAMAT...", tinta: hx(0xD8D2DD), panel: hx(0x0C0B0F), latar: hx(0x000000), judul: hx(0xEFE9DC), redup: hx(0x9A93A3), redup_latar: hx(0x9A93A3), merah: hx(0xFF6B5E), jingga: hx(0xFFB05E), aksen: hx(0x7A0F18), kuat: hx(0xFF6A5A), muda: hx(0x2A2233), hijau: hx(0x1F4A33), pink: hx(0x5A1730), bayang: hx(0x1A1520), lunak: hx(0x17141C), side: hx(0x040405), side_teks: hx(0xA59DAE), side_redup: hx(0x8F8898), side_lunak: hx(0x17131C), side_aktif: hx(0x2A0A0F), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0xFF3B2E), tombol: hx(0x0F0D13), tombol_teks: hx(0xB9B1C2), r: 2, rk: 2, tebal: 1.0, skala: 0.8, alas_maskot: 30.0, pemandangan: Some(&crate::tema_aset::GELAP_LATAR), maskot: Some(&crate::tema_aset::GELAP_HIAS), ikon: Some(crate::tema_aset::GELAP_IKON) },
-    Palet { jenis: Tema::Hujan, id: "hujan", nama: "Kaca Hujan", ket: "Kaca buram, lampu kota, gerimis", sorak: "CERAH!", tinta: hx(0xF4F8FF), panel: hx(0x4A4F80), latar: hx(0x2A2F5A), judul: hx(0xFFFFFF), redup: hx(0xD3DEF2), redup_latar: hx(0xD3DEF2), merah: hx(0xFFC0BA), jingga: hx(0xFFD9A0), aksen: hx(0xA0622E), kuat: hx(0xFFD08A), muda: hx(0x5D67A3), hijau: hx(0x2F7F74), pink: hx(0x9A4A6E), bayang: hx(0x161A38), lunak: hx(0x3A4070), side: hx(0x1A2145), side_teks: hx(0xE4EDFC), side_redup: hx(0xAEBBD8), side_lunak: hx(0x303A6A), side_aktif: hx(0x5D67A3), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0xFFD08A), tombol: hx(0x8FB4E8), tombol_teks: hx(0xFFFFFF), r: 18, rk: 9, tebal: 1.0, skala: 0.78, alas_maskot: 6.0, pemandangan: Some(&crate::tema_aset::HUJAN_LATAR), maskot: Some(&crate::tema_aset::HUJAN_HIAS), ikon: Some(crate::tema_aset::HUJAN_IKON) },
-    Palet { jenis: Tema::Warung, id: "warung", nama: "Warung Malam", ket: "Neon, spanduk, dan sate", sorak: "PESANAN JADI!", tinta: hx(0x17234D), panel: hx(0xFFF6D8), latar: hx(0x141B33), judul: hx(0xFFE14A), redup: hx(0x4D567A), redup_latar: hx(0xC9D3F5), merah: hx(0xC4141F), jingga: hx(0xA34A00), aksen: hx(0xF6C30E), kuat: hx(0xD01A26), muda: hx(0xCDEAF7), hijau: hx(0xA8E39A), pink: hx(0xFFB0C0), bayang: hx(0x060A18), lunak: hx(0xFBE9B5), side: hx(0x0C1125), side_teks: hx(0xE8ECFF), side_redup: hx(0xA4AED0), side_lunak: hx(0x1C2649), side_aktif: hx(0xE4202C), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0xFFE14A), tombol: hx(0xFF7AD1), tombol_teks: hx(0x170D22), r: 3, rk: 3, tebal: 2.0, skala: 0.72, alas_maskot: 66.0, pemandangan: Some(&crate::tema_aset::WARUNG_LATAR), maskot: Some(&crate::tema_aset::WARUNG_HIAS), ikon: Some(crate::tema_aset::WARUNG_IKON) },
-    Palet { jenis: Tema::Laut, id: "laut", nama: "Dasar Laut", ket: "Kerang, kepiting, ubur-ubur", sorak: "HARTA KARUN!", tinta: hx(0x07304E), panel: hx(0xF2FBF4), latar: hx(0x0F7F9B), judul: hx(0xFFFFFF), redup: hx(0x3D6179), redup_latar: hx(0xE2FBFF), merah: hx(0xC4283A), jingga: hx(0xA34A00), aksen: hx(0xFF9F8A), kuat: hx(0x0B5D86), muda: hx(0xBFEADF), hijau: hx(0x9FE0B0), pink: hx(0xFFC0D2), bayang: hx(0x05203F), lunak: hx(0xDFF1EE), side: hx(0x052544), side_teks: hx(0xD2F3FB), side_redup: hx(0x8FB9CC), side_lunak: hx(0x0E3A63), side_aktif: hx(0xFF8A73), side_aktif_teks: hx(0x3A0D12), side_aksen: hx(0xFF8A73), tombol: hx(0xFF9F8A), tombol_teks: hx(0x3A0D12), r: 18, rk: 9, tebal: 2.0, skala: 0.74, alas_maskot: 58.0, pemandangan: Some(&crate::tema_aset::LAUT_LATAR), maskot: Some(&crate::tema_aset::LAUT_HIAS), ikon: Some(crate::tema_aset::LAUT_IKON) },
-    Palet { jenis: Tema::Dingdong, id: "dingdong", nama: "Mesin Dingdong", ket: "Piksel, nyawa, tombol amblas", sorak: "MENANG!", tinta: hx(0xFFFFFF), panel: hx(0x231769), latar: hx(0x140C3F), judul: hx(0xFFD23F), redup: hx(0xC3BAF2), redup_latar: hx(0xC3BAF2), merah: hx(0xFF9FAE), jingga: hx(0xFFC56B), aksen: hx(0xC21C39), kuat: hx(0xFFD23F), muda: hx(0x1F55C0), hijau: hx(0x14733F), pink: hx(0xA3268F), bayang: hx(0x0A0628), lunak: hx(0x170E4C), side: hx(0x0A0628), side_teks: hx(0xD8D2FF), side_redup: hx(0x9C92D6), side_lunak: hx(0x231769), side_aktif: hx(0xFF2E4C), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0x3FF0FF), tombol: hx(0xE0203E), tombol_teks: hx(0xFFFFFF), r: 0, rk: 0, tebal: 2.0, skala: 0.7, alas_maskot: 48.0, pemandangan: Some(&crate::tema_aset::DINGDONG_LATAR), maskot: Some(&crate::tema_aset::DINGDONG_HIAS), ikon: Some(crate::tema_aset::DINGDONG_IKON) },
-    Palet { jenis: Tema::Penjahit, id: "penjahit", nama: "Meja Penjahit", ket: "Kancing, jahitan, dan jarum", sorak: "RAPI!", tinta: hx(0x22304E), panel: hx(0xF4ECF0), latar: hx(0x33507E), judul: hx(0xFFFFFF), redup: hx(0x54607D), redup_latar: hx(0xDBE6FB), merah: hx(0xB81F35), jingga: hx(0xA34A00), aksen: hx(0xF7C64A), kuat: hx(0xC9304A), muda: hx(0xDBE4FA), hijau: hx(0xB5E0BD), pink: hx(0xF9B8C2), bayang: hx(0x15223D), lunak: hx(0xE6DFE8), side: hx(0x1F3358), side_teks: hx(0xDCE7FB), side_redup: hx(0x9FB3D6), side_lunak: hx(0x2F4877), side_aktif: hx(0xE2475B), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0xF7C64A), tombol: hx(0xD63A50), tombol_teks: hx(0xFFFFFF), r: 7, rk: 6, tebal: 2.0, skala: 0.74, alas_maskot: 46.0, pemandangan: Some(&crate::tema_aset::PENJAHIT_LATAR), maskot: Some(&crate::tema_aset::PENJAHIT_HIAS), ikon: Some(crate::tema_aset::PENJAHIT_IKON) },
-    Palet { jenis: Tema::Jamur, id: "jamur", nama: "Kerajaan Jamur", ket: "Siput, jamur, kunang-kunang", sorak: "AJAIB!", tinta: hx(0x2F1B4A), panel: hx(0xEFE6F7), latar: hx(0x251A47), judul: hx(0xFFE9A8), redup: hx(0x634F7D), redup_latar: hx(0xDCCFF2), merah: hx(0xB81F35), jingga: hx(0xA34A00), aksen: hx(0xFFC24A), kuat: hx(0xC22840), muda: hx(0xD9C7F2), hijau: hx(0xA9DCB4), pink: hx(0xF7A9B8), bayang: hx(0x2F7D4D), lunak: hx(0xE0D3EE), side: hx(0x170F31), side_teks: hx(0xE4D8F7), side_redup: hx(0xA898C9), side_lunak: hx(0x2A1D52), side_aktif: hx(0x2F7D4D), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0xFFE9A8), tombol: hx(0xD8324A), tombol_teks: hx(0xFFFFFF), r: 14, rk: 8, tebal: 2.0, skala: 0.74, alas_maskot: 60.0, pemandangan: Some(&crate::tema_aset::JAMUR_LATAR), maskot: Some(&crate::tema_aset::JAMUR_HIAS), ikon: Some(crate::tema_aset::JAMUR_IKON) },
-    Palet { jenis: Tema::Alien, id: "alien", nama: "Stasiun Alien", ket: "Lendir, UFO, mata bertangkai", sorak: "TERKIRIM!", tinta: hx(0xEFFFF0), panel: hx(0x2B2A55), latar: hx(0x0D0A2C), judul: hx(0xA8FF5C), redup: hx(0xB9C3E6), redup_latar: hx(0xB9C3E6), merah: hx(0xFF9AA8), jingga: hx(0xFFC56B), aksen: hx(0x3A7D1E), kuat: hx(0xA8FF5C), muda: hx(0x4A478C), hijau: hx(0x1C6E5E), pink: hx(0xA02C80), bayang: hx(0x06041A), lunak: hx(0x201F45), side: hx(0x08061D), side_teks: hx(0xCFD6F5), side_redup: hx(0x8F98C2), side_lunak: hx(0x1D1A45), side_aktif: hx(0xA8FF5C), side_aktif_teks: hx(0x10240A), side_aksen: hx(0xA8FF5C), tombol: hx(0x9BE84F), tombol_teks: hx(0x10240A), r: 4, rk: 6, tebal: 1.5, skala: 0.74, alas_maskot: 58.0, pemandangan: Some(&crate::tema_aset::ALIEN_LATAR), maskot: Some(&crate::tema_aset::ALIEN_HIAS), ikon: Some(crate::tema_aset::ALIEN_IKON) },
+    Palet { jenis: Tema::Neo, id: "balok", nama: "Neo V.2", ket: "Balok tebal di papan pasak", sorak: "SELESAI!", tinta: hx(0x111014), panel: hx(0xFFFDF5), latar: hx(0xEFE6D2), judul: hx(0x111014), redup: hx(0x55505C), redup_latar: hx(0x55505C), merah: hx(0xB3261E), jingga: hx(0xB85C00), aksen: hx(0xD4FF1E), kuat: hx(0x9B5CFF), muda: hx(0xE6D9FF), hijau: hx(0x7DF09B), pink: hx(0xFFA6CF), bayang: hx(0x111014), lunak: hx(0xF2EDE0), side: hx(0x221C2E), side_teks: hx(0xFFFDF5), side_redup: hx(0xBDB4CC), side_lunak: hx(0x3A3150), side_aktif: hx(0xD4FF1E), side_aktif_teks: hx(0x111014), side_aksen: hx(0xD4FF1E), tombol: hx(0xD4FF1E), tombol_teks: hx(0x111014), r: 2, rk: 2, tebal: 2.0, skala: 1.0, alas_maskot: 0.0, pemandangan: None, maskot: None, ikon: None },
+    Palet { jenis: Tema::Kucing, id: "kucing", nama: "Geng Kucing", ket: "Tombol bertelinga, kucing melirik", sorak: "MEONG!", tinta: hx(0x2B2233), panel: hx(0xFFFDFA), latar: hx(0x1F5A57), judul: hx(0xFFF6E6), redup: hx(0x6A5F72), redup_latar: hx(0xD5EDE4), merah: hx(0xC4283A), jingga: hx(0xA34A00), aksen: hx(0xFFB36F), kuat: hx(0xB8325F), muda: hx(0xFFD9E4), hijau: hx(0xB9ECC8), pink: hx(0xFFB3C9), bayang: hx(0x2B2233), lunak: hx(0xF3EBE6), side: hx(0x1C5552), side_teks: hx(0xFFF3EA), side_redup: hx(0xBFE0D6), side_lunak: hx(0x2E6F6A), side_aktif: hx(0xFF9A4D), side_aktif_teks: hx(0x2B2233), side_aksen: hx(0xFF9A4D), tombol: hx(0xFF9A4D), tombol_teks: hx(0x2B2233), r: 14, rk: 8, tebal: 2.5, skala: 0.74, alas_maskot: 74.0, pemandangan: Some(&crate::tema_aset::KUCING_LATAR), maskot: Some(&crate::tema_aset::KUCING_HIAS), ikon: Some(crate::tema_aset::KUCING_IKON) },
+    Palet { jenis: Tema::Saku, id: "saku", nama: "Saku", ket: "Mesin saku berlayar titik yang hidup", sorak: "TUNTAS!", tinta: hx(0x242328), panel: hx(0xEBE8DF), latar: hx(0x19191A), judul: hx(0xEBE8DF), redup: hx(0x5E5B62), redup_latar: hx(0xB9B5BF), merah: hx(0xB3261E), jingga: hx(0x9A4300), aksen: hx(0xFF9E70), kuat: hx(0x6B45B8), muda: hx(0xDCCDF7), hijau: hx(0xBFE3C0), pink: hx(0xF6C1CF), bayang: hx(0x0B0B0C), lunak: hx(0xDDD9CE), side: hx(0x29282E), side_teks: hx(0xEBE8DF), side_redup: hx(0xB3AFBA), side_lunak: hx(0x3A3941), side_aktif: hx(0xEBE8DF), side_aktif_teks: hx(0x242328), side_aksen: hx(0xFF6A2B), tombol: hx(0xFF6A2B), tombol_teks: hx(0x242328), r: 12, rk: 8, tebal: 1.5, skala: 0.86, alas_maskot: 0.0, pemandangan: None, maskot: None, ikon: None },
+    Palet { jenis: Tema::Beruang, id: "beruang", nama: "Beruang Hutan", ket: "Danau berkabut dan beruang tidur", sorak: "MADU PENUH!", tinta: hx(0x22302A), panel: hx(0xF7F4EA), latar: hx(0xE4EBE2), judul: hx(0x22302A), redup: hx(0x55655B), redup_latar: hx(0x3F4F46), merah: hx(0x9E3B25), jingga: hx(0x8A5A12), aksen: hx(0xE5A93B), kuat: hx(0x2F4A3C), muda: hx(0xE3E9D6), hijau: hx(0xA9CF8F), pink: hx(0xEDB9A0), bayang: hx(0x4C5B52), lunak: hx(0xECEBDD), side: hx(0xD9DDD2), side_teks: hx(0x22302A), side_redup: hx(0x4C5B52), side_lunak: hx(0xC6CDBE), side_aktif: hx(0x2F4A3C), side_aktif_teks: hx(0xF7F4EA), side_aksen: hx(0x2F4A3C), tombol: hx(0xE5A93B), tombol_teks: hx(0x22302A), r: 7, rk: 5, tebal: 2.0, skala: 0.74, alas_maskot: 62.0, pemandangan: Some(&crate::tema_aset::BERUANG_LATAR), maskot: Some(&crate::tema_aset::BERUANG_HIAS), ikon: Some(crate::tema_aset::BERUANG_IKON) },
+    Palet { jenis: Tema::Gelap, id: "gelap", nama: "Gelap Gulita", ket: "Rumah tua dan satu lilin", sorak: "SELAMAT...", tinta: hx(0xE3D5BC), panel: hx(0x2C201D), latar: hx(0x140E0D), judul: hx(0xE3D5BC), redup: hx(0xB5A591), redup_latar: hx(0xB5A591), merah: hx(0xE2968A), jingga: hx(0xE0A857), aksen: hx(0x8A5F2A), kuat: hx(0xE0A857), muda: hx(0x4A362F), hijau: hx(0x5C6B42), pink: hx(0x6E3036), bayang: hx(0x0A0706), lunak: hx(0x3D2D28), side: hx(0x1F1412), side_teks: hx(0xE3D5BC), side_redup: hx(0xB5A591), side_lunak: hx(0x3D2D28), side_aktif: hx(0xE0A857), side_aktif_teks: hx(0x1E1411), side_aksen: hx(0xE0A857), tombol: hx(0xE0A857), tombol_teks: hx(0x1E1411), r: 2, rk: 2, tebal: 1.0, skala: 0.8, alas_maskot: 30.0, pemandangan: Some(&crate::tema_aset::GELAP_LATAR), maskot: Some(&crate::tema_aset::GELAP_HIAS), ikon: Some(crate::tema_aset::GELAP_IKON) },
+    Palet { jenis: Tema::Laut, id: "laut", nama: "Dasar Laut", ket: "Jendela besar ke laut dalam", sorak: "HARTA KARUN!", tinta: hx(0x07304E), panel: hx(0xE6F4F1), latar: hx(0x071A2E), judul: hx(0xE6F4F1), redup: hx(0x466071), redup_latar: hx(0xB4D3DC), merah: hx(0xC4283A), jingga: hx(0xA34A00), aksen: hx(0xFF9F8A), kuat: hx(0x0B5D86), muda: hx(0xBFEADF), hijau: hx(0x9FE0B0), pink: hx(0xFFC0D2), bayang: hx(0x05203F), lunak: hx(0xDFF1EE), side: hx(0x0A1F33), side_teks: hx(0xE6F4F1), side_redup: hx(0x9FC3CF), side_lunak: hx(0x12395A), side_aktif: hx(0xFF8A73), side_aktif_teks: hx(0x3A0D12), side_aksen: hx(0xFF8A73), tombol: hx(0xFF9F8A), tombol_teks: hx(0x3A0D12), r: 18, rk: 9, tebal: 2.0, skala: 0.74, alas_maskot: 58.0, pemandangan: Some(&crate::tema_aset::LAUT_LATAR), maskot: Some(&crate::tema_aset::LAUT_HIAS), ikon: Some(crate::tema_aset::LAUT_IKON) },
+    Palet { jenis: Tema::Penjahit, id: "penjahit", nama: "Meja Penjahit", ket: "Meja potong pagi dan Si Jarum", sorak: "RAPI!", tinta: hx(0x2A2723), panel: hx(0xFBF6EA), latar: hx(0xE6DCC8), judul: hx(0x2A2723), redup: hx(0x6B6052), redup_latar: hx(0x5A5044), merah: hx(0xB81F35), jingga: hx(0xA34A00), aksen: hx(0xF7C64A), kuat: hx(0x9E3626), muda: hx(0xF0DCC6), hijau: hx(0xB5E0BD), pink: hx(0xF9B8C2), bayang: hx(0x4A3624), lunak: hx(0xF0E7D4), side: hx(0x4F3524), side_teks: hx(0xFBF6EA), side_redup: hx(0xDCC7AE), side_lunak: hx(0x6B4A32), side_aktif: hx(0xB5432F), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0xE9A08F), tombol: hx(0xB5432F), tombol_teks: hx(0xFFFFFF), r: 7, rk: 6, tebal: 2.0, skala: 0.74, alas_maskot: 46.0, pemandangan: Some(&crate::tema_aset::PENJAHIT_LATAR), maskot: Some(&crate::tema_aset::PENJAHIT_HIAS), ikon: Some(crate::tema_aset::PENJAHIT_IKON) },
+    Palet { jenis: Tema::Alien, id: "alien", nama: "Stasiun Alien", ket: "Halte fajar dan piring terbang", sorak: "TERKIRIM!", tinta: hx(0x2B2147), panel: hx(0xFFF8EC), latar: hx(0xCDBDF2), judul: hx(0x2B2147), redup: hx(0x5D5478), redup_latar: hx(0x2B2147), merah: hx(0xA32C2C), jingga: hx(0x8F4A12), aksen: hx(0xFFE57A), kuat: hx(0x14706A), muda: hx(0xDDEFE6), hijau: hx(0x8FE3B0), pink: hx(0xFFC2A8), bayang: hx(0x3D2F66), lunak: hx(0xF3EADD), side: hx(0x3D2F66), side_teks: hx(0xFFF8EC), side_redup: hx(0xC9BFE6), side_lunak: hx(0x55447F), side_aktif: hx(0xFFE57A), side_aktif_teks: hx(0x2B2147), side_aksen: hx(0xFFE57A), tombol: hx(0xB8432F), tombol_teks: hx(0xFFF8EC), r: 4, rk: 6, tebal: 1.5, skala: 0.74, alas_maskot: 58.0, pemandangan: Some(&crate::tema_aset::ALIEN_LATAR), maskot: Some(&crate::tema_aset::ALIEN_HIAS), ikon: Some(crate::tema_aset::ALIEN_IKON) },
 ];
 
-const FONT_TEMA: [(&str, &[u8]); 10] = [
+const FONT_TEMA: [(&str, &[u8]); 6] = [
     ("kucing", include_bytes!("../assets/tema/IvyKucing.ttf")),
     ("beruang", include_bytes!("../assets/tema/IvyBeruang.ttf")),
     ("gelap", include_bytes!("../assets/tema/IvyGelap.ttf")),
-    ("hujan", include_bytes!("../assets/tema/IvyHujan.ttf")),
-    ("warung", include_bytes!("../assets/tema/IvyWarung.ttf")),
     ("laut", include_bytes!("../assets/tema/IvyLaut.ttf")),
-    ("dingdong", include_bytes!("../assets/tema/IvyDingdong.ttf")),
     ("penjahit", include_bytes!("../assets/tema/IvyPenjahit.ttf")),
-    ("jamur", include_bytes!("../assets/tema/IvyJamur.ttf")),
     ("alien", include_bytes!("../assets/tema/IvyAlien.ttf")),
 ];
 
@@ -163,14 +156,19 @@ pub fn waktu(ctx: &egui::Context) -> f32 {
 
 /// Gambar ulang berkala untuk hiasan, hanya saat jendela Ivy sedang dipakai (hemat CPU).
 pub fn minta_gerak(ctx: &egui::Context) {
-    if animasi() && pal().jenis != Tema::Neo && ctx.input(|i| i.focused) {
+    if animasi() && (pal().jenis != Tema::Neo || ada("panel").is_some()) && ctx.input(|i| i.focused) {
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 }
 
 /// Pilih tema (id tidak dikenal = Neo).
 pub fn pakai(ctx: &egui::Context, id: &str, gerak: bool) {
+    let lama = pal().id;
     AKTIF.store(PALET.iter().position(|p| p.id == id).unwrap_or(0), Relaxed);
+    if lama != pal().id || crate::kulit::kini().is_none() {
+        crate::kulit::pakai(ctx, pal().id);
+        pasang_font(ctx);
+    }
     ANIMASI.store(gerak, Relaxed);
     gaya(ctx);
 }
@@ -192,7 +190,7 @@ pub fn warna_teks() -> Color32 {
     if DI_LATAR.get() { pal().judul } else { pal().tinta }
 }
 pub fn merah() -> Color32 {
-    if DI_LATAR.get() && pal().jenis != Tema::Neo && pal().jenis != Tema::Kucing { hx(0xFFB3A8) } else { pal().merah }
+    if DI_LATAR.get() && !matches!(pal().jenis, Tema::Neo | Tema::Penjahit | Tema::Beruang | Tema::Alien) { hx(0xFFB3A8) } else { pal().merah }
 }
 pub fn magenta_garis() -> Color32 {
     hx(0xFF3D9A)
@@ -222,11 +220,15 @@ impl Drop for Alas {
 pub const GESER: i8 = 4; // jarak bayangan keras
 
 pub fn f_judul(size: f32) -> FontId {
+    // huruf hias hanya untuk judul besar; judul kecil tetap huruf yang jelas
+    if size < 26.0 && ada("panel").is_some() {
+        return f_tebal(size * 0.88);
+    }
     FontId::new(size * pal().skala, FontFamily::Name(pal().id.into()))
 }
 /// Kode produk dan nama file: selalu huruf yang mudah dibaca, bukan huruf hias.
 pub fn f_kode(size: f32) -> FontId {
-    if pal().jenis == Tema::Neo { f_judul(size) } else { f_tebal(size * 0.78) }
+    if pal().jenis == Tema::Neo && ada("panel").is_none() { f_judul(size) } else { f_tebal(size * 0.78) }
 }
 pub fn f_tebal(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("tebal".into()))
@@ -243,6 +245,14 @@ fn muat_font(fonts: &mut FontDefinitions, nama: &str, file: &str) -> bool {
 }
 
 pub fn pasang(ctx: &egui::Context) {
+    pasang_font(ctx);
+    gaya(ctx);
+}
+
+const NUNITO: &[u8] = include_bytes!("../desain-tema/font/nunito/Nunito[wght].ttf");
+
+/// Huruf isi: Nunito untuk tema berkulit, Segoe UI untuk yang lain.
+fn pasang_font(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let dasar: Vec<String> = fonts.families[&FontFamily::Proportional].clone();
     let mut keluarga = |nama: &str, file: &[(&str, &str)]| -> Vec<String> {
@@ -254,10 +264,21 @@ pub fn pasang(ctx: &egui::Context) {
     let isi = keluarga("isi", &[("segoe", "segoeui.ttf"), ("simbol", "seguisym.ttf")]);
     let tebal = keluarga("tebal", &[("segoe-b", "segoeuib.ttf"), ("simbol", "seguisym.ttf")]);
     let judul = keluarga("judul", &[("impact", "impact.ttf"), ("segoe-b", "segoeuib.ttf")]);
+    let (mut isi, mut tebal) = (isi, tebal);
+    if crate::kulit::kini().is_some() {
+        for (nama, berat, v) in [("nunito", 560.0, &mut isi), ("nunito-b", 800.0, &mut tebal)] {
+            let mut d = FontData::from_static(NUNITO);
+            d.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", berat)]);
+            fonts.font_data.insert(nama.into(), Arc::new(d));
+            v.insert(0, nama.to_string());
+        }
+    }
     let tebal_v = tebal.clone();
     fonts.families.insert(FontFamily::Proportional, isi);
     fonts.families.insert(FontFamily::Name("tebal".into()), tebal);
+    fonts.families.insert(FontFamily::Name("balok".into()), judul.clone());
     fonts.families.insert(FontFamily::Name("neo".into()), judul);
+    fonts.families.insert(FontFamily::Name("saku".into()), tebal_v.clone());
     for (id, isi) in FONT_TEMA {
         fonts.font_data.insert(id.into(), Arc::new(FontData::from_static(isi)));
         let mut v = vec![id.to_string()];
@@ -265,8 +286,6 @@ pub fn pasang(ctx: &egui::Context) {
         fonts.families.insert(FontFamily::Name(id.into()), v);
     }
     ctx.set_fonts(fonts);
-
-    gaya(ctx);
 }
 
 fn gaya(ctx: &egui::Context) {
@@ -289,6 +308,9 @@ fn gaya(ctx: &egui::Context) {
 
         let v = &mut s.visuals;
         *v = egui::Visuals::light();
+        if ada("panel").is_some() {
+            v.clip_rect_margin = 9.0; // bayangan dan hiasan tepi panel tidak terpotong
+        }
         v.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Off;
         v.panel_fill = latar();
         v.window_fill = putih();
@@ -303,8 +325,8 @@ fn gaya(ctx: &egui::Context) {
         v.window_corner_radius = CornerRadius::same(pal().rk);
         v.menu_corner_radius = CornerRadius::same(pal().rk);
         v.window_stroke = Stroke::new(tebal(), hitam());
-        v.window_shadow = Shadow { offset: [GESER, GESER], blur: 0, spread: 0, color: bayang() };
-        v.popup_shadow = Shadow { offset: [GESER, GESER], blur: 0, spread: 0, color: bayang() };
+        v.window_shadow = bayangan(GESER);
+        v.popup_shadow = bayangan(GESER);
         let r = CornerRadius::same(pal().rk);
         let garis = Stroke::new(tebal(), hitam());
         let rel = if pal().jenis == Tema::Neo { hx(0xD9D9D3) } else { putih().lerp_to_gamma(hitam(), 0.2) };
@@ -352,7 +374,7 @@ pub fn kotak_warna<R>(ui: &mut egui::Ui, warna: Color32, isi: impl FnOnce(&mut e
         })
         .inner;
     let khusus = (warna != pal().panel).then_some(warna);
-    ui.painter().set(alas, egui::Shape::Vec(crate::tema_hidup::bentuk_panel(r.1, khusus)));
+    ui.painter().set(alas, egui::Shape::Vec(crate::tema_hidup::bentuk_panel_di(ui.ctx(), r.1, khusus, false)));
     r.0
 }
 
@@ -367,11 +389,13 @@ pub fn kepala_ikon(ui: &mut egui::Ui, ik: Option<(Ikon, Color32)>, judul: &str, 
         if let Some((ik, warna)) = ik {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
             let r = egui::Rect::from_min_size(r.min, Vec2::splat(48.0));
-            ui.painter().rect_filled(r.translate(Vec2::splat(4.0)), 1.0, bayang());
+            if ada("panel").is_none() {
+                ui.painter().rect_filled(r.translate(Vec2::splat(4.0)), 1.0, bayang());
+            }
             ubin_ikon(ui.painter(), r, ik, warna);
             ui.add_space(6.0);
         }
-        ui.label(RichText::new(judul.to_uppercase()).font(f_judul(40.0)).color(pal().judul));
+        ui.label(RichText::new(kap(judul)).font(f_judul(40.0)).color(pal().judul));
         if !penjelas.is_empty() {
             info(ui, penjelas);
         }
@@ -384,6 +408,9 @@ pub fn kepala_ikon(ui: &mut egui::Ui, ik: Option<(Ikon, Color32)>, judul: &str, 
 
 /// Tombol "i" kecil: arahkan kursor untuk membaca penjelasan.
 pub fn info(ui: &mut egui::Ui, teks: &str) {
+    if let Some(k) = ada("info") {
+        return tema_kulit::info(ui, &k, teks);
+    }
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
     let h = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.16);
     let k = egui::Rect::from_center_size(r.center() - Vec2::splat(1.5 * h), Vec2::splat(22.0 + 2.0 * h));
@@ -397,13 +424,36 @@ pub fn info(ui: &mut egui::Ui, teks: &str) {
     });
 }
 
+/// Judul kapital, kecuali tema berkulit yang hurufnya sudah berwatak sendiri.
+pub fn kap(t: &str) -> String {
+    if ada("panel").is_some() { t.to_string() } else { t.to_uppercase() }
+}
+
+/// Bayangan jendela dan kartu: keras untuk Neo, lembut untuk tema yang berbahan.
+pub fn bayangan(geser: i8) -> egui::Shadow {
+    if pal().jenis == Tema::Neo || ada("panel").is_none() {
+        egui::Shadow { offset: [geser, geser], blur: 0, spread: 0, color: bayang() }
+    } else {
+        egui::Shadow { offset: [0, geser / 2 + 2], blur: 10 + geser as u8 * 2, spread: 0, color: bayang().gamma_multiply(0.45) }
+    }
+}
+pub fn sudut() -> u8 {
+    if pal().jenis == Tema::Neo { 2 } else if ada("panel").is_some() { 10 } else { pal().r.min(8) }
+}
+pub fn tepi() -> Stroke {
+    if pal().jenis == Tema::Neo || ada("panel").is_none() { Stroke::new(tebal(), hitam()) } else { Stroke::new(1.0, hitam().gamma_multiply(0.35)) }
+}
+
 /// Judul kecil di dalam kotak.
 pub fn sub(ui: &mut egui::Ui, teks: &str) {
-    ui.label(RichText::new(teks.to_uppercase()).font(f_judul(19.0)).color(warna_teks()));
+    ui.label(RichText::new(kap(teks)).font(f_judul(19.0)).color(warna_teks()));
 }
 
 /// Tombol besar bergaris tebal dengan bayangan keras. Tekan = bayangan hilang.
 pub fn tombol_warna(ui: &mut egui::Ui, aktif: bool, teks: &str, warna: Color32) -> bool {
+    if let Some(k) = ada("utama") {
+        return tema_kulit::tombol(ui, &k, "utama", aktif, teks);
+    }
     if pal().jenis != Tema::Neo {
         return crate::tema_hidup::tombol_tema(ui, aktif, teks, warna, true);
     }
@@ -445,6 +495,9 @@ pub fn lencana(ui: &mut egui::Ui, teks: &str, warna: Color32) -> egui::Response 
 
 /// Item menu di sidebar hitam.
 pub fn item_nav(ui: &mut egui::Ui, teks: &str, ik: Ikon, aktif: bool, ciut: f32) -> bool {
+    if let Some(k) = ada("butir") {
+        return tema_kulit::item_nav(ui, &k, teks, ik, aktif, ciut);
+    }
     let lebar = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(lebar, 34.0), Sense::click());
     let ctx = ui.ctx().clone();
@@ -613,6 +666,9 @@ pub fn ikon(p: &egui::Painter, r: egui::Rect, ik: Ikon, warna: Color32, tebal: f
 
 /// Ikon di kotak berwarna bergaris hitam (untuk kartu & kepala halaman).
 pub fn ubin_ikon(p: &egui::Painter, r: egui::Rect, ik: Ikon, isi: Color32) {
+    if ada("panel").is_some() && ik == Ikon::Kaos {
+        return crate::tema_hidup::baju(p, r);
+    }
     p.rect(r, pal().rk, isi, Stroke::new(tebal(), hitam()), egui::StrokeKind::Inside);
     if ik == Ikon::Kaos {
         crate::tema_hidup::baju(p, r.shrink(r.width() * 0.1));
@@ -653,9 +709,62 @@ pub fn ikon_app(n: u32) -> Vec<u8> {
 }
 
 // ------------------------------------------------------------------ kontrol kecil
+// Pembungkus kontrol egui: tema berkulit memakai gambarnya, Neo tetap rupa egui biasa.
+
+pub fn centang(ui: &mut egui::Ui, nilai: &mut bool, teks: &str) -> egui::Response {
+    match ada("centang") {
+        Some(k) => tema_kulit::centang(ui, &k, nilai, teks),
+        None => ui.checkbox(nilai, teks),
+    }
+}
+
+/// Kotak angka yang digeser atau diketik.
+pub fn angka<N: egui::emath::Numeric>(ui: &mut egui::Ui, nilai: &mut N, laju: f64, batas: Option<std::ops::RangeInclusive<N>>, desimal: Option<usize>, akhiran: &str) -> egui::Response {
+    if let Some(k) = ada("angka") {
+        return tema_kulit::angka(ui, &k, nilai, laju, batas, desimal, akhiran);
+    }
+    let mut d = egui::DragValue::new(nilai).speed(laju).suffix(akhiran);
+    if let Some(b) = batas {
+        d = d.range(b);
+    }
+    if let Some(n) = desimal {
+        d = d.fixed_decimals(n);
+    }
+    ui.add(d)
+}
+
+pub fn geser<N: egui::emath::Numeric>(ui: &mut egui::Ui, nilai: &mut N, batas: std::ops::RangeInclusive<N>, desimal: usize, akhiran: &str) -> egui::Response {
+    match ada("slider") {
+        Some(k) => tema_kulit::geser(ui, &k, nilai, batas, desimal, akhiran),
+        None => ui.add(egui::Slider::new(nilai, batas).fixed_decimals(desimal).suffix(akhiran)),
+    }
+}
+
+pub fn isian(ui: &mut egui::Ui, t: egui::TextEdit<'_>) -> egui::Response {
+    match ada("isian") {
+        Some(k) => tema_kulit::isian(ui, &k, t),
+        None => ui.add(t),
+    }
+}
+
+pub fn turun(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, lebar: f32, teks: &str, isi: impl FnOnce(&mut egui::Ui)) {
+    match ada("turun") {
+        Some(k) => tema_kulit::turun(ui, &k, id, lebar, teks, isi),
+        None => {
+            egui::ComboBox::from_id_salt(id).width(lebar).selected_text(RichText::new(teks).font(if lebar == 320.0 { FontId::proportional(14.5) } else { f_tebal(if lebar == 240.0 { 13.0 } else { 14.0 }) })).show_ui(ui, isi);
+        }
+    }
+}
+
+pub fn sedang_kerja() -> bool {
+    crate::tema_hidup::suasana() == "kerja"
+}
 
 /// Deretan tab bergaris (seperti ALL / WOMEN / MEN di referensi). Yang terpilih hitam penuh.
 pub fn pilihan<T: PartialEq + Clone>(ui: &mut egui::Ui, nilai: &mut T, opsi: &[(T, &str)]) -> bool {
+    if let Some(k) = ada("opsi") {
+        return tema_kulit::pilihan(ui, &k, nilai, opsi);
+    }
     let mut berubah = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -682,6 +791,9 @@ pub fn pilihan<T: PartialEq + Clone>(ui: &mut egui::Ui, nilai: &mut T, opsi: &[(
 
 /// Tombol sekunder: putih, garis tebal, bayangan kecil.
 pub fn tombol(ui: &mut egui::Ui, teks: &str) -> bool {
+    if let Some(k) = ada("kecil") {
+        return tema_kulit::tombol(ui, &k, "kecil", true, teks);
+    }
     if pal().jenis != Tema::Neo {
         return crate::tema_hidup::tombol_tema(ui, true, teks, putih(), false);
     }
@@ -715,7 +827,7 @@ pub fn langkah(ui: &mut egui::Ui, no: u32, teks: &str) {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
         ui.painter().rect_filled(r, pal().rk, hitam());
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, no.to_string(), f_judul(16.0), if pal().jenis == Tema::Neo { stabilo() } else { putih() });
-        ui.label(RichText::new(teks.to_uppercase()).font(f_judul(19.0)).color(warna_teks()));
+        ui.label(RichText::new(kap(teks)).font(f_judul(19.0)).color(warna_teks()));
     });
     ui.add_space(6.0);
 }
@@ -730,6 +842,9 @@ pub fn kepala_tabel(ui: &mut egui::Ui, kolom: &[&str]) {
 
 /// Jalur file/folder dalam kotak abu bergaris.
 pub fn jalur(ui: &mut egui::Ui, teks: &str) {
+    if let Some(k) = ada("jalur") {
+        return tema_kulit::jalur(ui, &k, teks);
+    }
     egui::Frame::new()
         .fill(lunak())
         .stroke(Stroke::new(1.0, hitam()))
@@ -745,6 +860,9 @@ pub fn jalur(ui: &mut egui::Ui, teks: &str) {
 
 /// Chip kecil yang bisa dipilih (ukuran, nama panel). Terpilih = ungu.
 pub fn chip(ui: &mut egui::Ui, teks: &str, aktif: bool) -> bool {
+    if let Some(k) = ada("chip") {
+        return tema_kulit::chip(ui, &k, teks, aktif, false);
+    }
     let galley = ui.painter().layout_no_wrap(teks.to_uppercase(), f_tebal(12.0), hitam());
     let (rect, resp) = ui.allocate_exact_size(Vec2::new((galley.size().x + 18.0).max(34.0), 28.0), Sense::click());
     let isi = if aktif { ungu() } else if resp.hovered() { stabilo() } else { putih() };
@@ -758,6 +876,9 @@ pub fn chip(ui: &mut egui::Ui, teks: &str, aktif: bool) -> bool {
 
 /// Chip pilihan yang belum ada pasangannya: pudar, tetap bisa diketuk.
 pub fn chip_pudar(ui: &mut egui::Ui, teks: &str) -> bool {
+    if let Some(k) = ada("chip") {
+        return tema_kulit::chip(ui, &k, teks, false, true);
+    }
     let redup = redup_panel().gamma_multiply(0.7);
     let galley = ui.painter().layout_no_wrap(teks.to_uppercase(), f_tebal(12.0), redup);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new((galley.size().x + 18.0).max(34.0), 28.0), Sense::click());
@@ -772,6 +893,9 @@ pub fn chip_pudar(ui: &mut egui::Ui, teks: &str) -> bool {
 
 /// Garis pemisah hitam tipis.
 pub fn pemisah(ui: &mut egui::Ui) {
+    if let Some(k) = ada("pemisah") {
+        return tema_kulit::pemisah(ui, &k);
+    }
     ui.add_space(10.0);
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), tebal()), Sense::hover());
     ui.painter().rect_filled(r, 0.0, hitam());
@@ -780,6 +904,9 @@ pub fn pemisah(ui: &mut egui::Ui) {
 
 /// Bilah progres tegas: kotak hitam, isi stabilo, persen + keterangan di tengah.
 pub fn progres(ui: &mut egui::Ui, f: f32, teks: &str) {
+    if let Some(k) = ada("progres") {
+        return tema_kulit::progres(ui, &k, f, teks);
+    }
     if pal().jenis != Tema::Neo {
         return crate::tema_hidup::progres_tema(ui, f, teks);
     }
@@ -858,7 +985,8 @@ pub fn roda_warna(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
     p.circle_stroke(titik, 9.0, Stroke::new(1.5, putih()));
     ui.horizontal(|ui| {
         ui.label("Terang");
-        if ui.add(egui::Slider::new(&mut hsv.v, 0.0..=1.0).show_value(false)).changed() {
+        let r = if ada("slider").is_some() { geser(ui, &mut hsv.v, 0.0..=1.0, 2, "") } else { ui.add(egui::Slider::new(&mut hsv.v, 0.0..=1.0).show_value(false)) };
+        if r.changed() {
             ubah = true;
         }
     });
@@ -871,7 +999,7 @@ pub fn roda_warna(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> bool {
         ui.painter().rect(sw, 0.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]), Stroke::new(1.5, hitam()), egui::StrokeKind::Inside);
         let mut hex = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
         let lama = hex.clone();
-        ui.add(egui::TextEdit::singleline(&mut hex).desired_width(86.0).font(egui::TextStyle::Monospace));
+        isian(ui, egui::TextEdit::singleline(&mut hex).desired_width(86.0).font(egui::TextStyle::Monospace));
         if hex != lama {
             let t = hex.trim().trim_start_matches('#');
             if t.len() == 6 {

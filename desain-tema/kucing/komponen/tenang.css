@@ -1,0 +1,8 @@
+/* Penyederhanaan (arahan user 22 Des 2026: "kadang terlalu penuh").
+   Aturan: hiasan hanya di satu tempat per area; menu diam polos, bahan muncul saat disentuh atau aktif. */
+.k-menuKiri__butir:not(.is-aktif):not(:hover):not(.is-sentuh):not(:active):not(.is-tekan) .k-menuKiri__rak{opacity:0}
+.k-menuKiri__rak{transition:opacity .16s}
+.k-menuKiri__butir:not(.is-aktif):not(:hover):not(.is-sentuh):not(:active):not(.is-tekan) .k-menuKiri__teks{color:#FFF9EE}
+.k-menuKiri__tiang,.k-panel__gelkanan,.k-panel .k-panel__cap,.k-panel__selotip--kanan,#kanan .k-panel__telinga,.k-pemisah__simpul{display:none!important}
+.k-panel__serat{opacity:.45}
+.k-pemisah__benang{opacity:.5}

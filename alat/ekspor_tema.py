@@ -34,6 +34,8 @@ JS = r'''() => {
  hati:sp(0,0,42,36,px(HATI,6,'#ff2e4c')),kaos:sp(0,0,42,42,px(KAOS,5,'#ffd23f',1,0)+px(['.##.'],5,'#fff',11,30)),
  mukakucing:sp(-6,12,48,16,'<path d="M15.500 16h5L18 19Z" fill="#d6336c"/><path d="M18 19q-3 5-6 2M18 19q3 5 6 2M4 18-3 16M4 21l-7 2M32 18l7-2M32 21l7 2" fill="none" stroke="#2b2233" stroke-width="1.700" stroke-linecap="round"/>')};
  return [hasil,S0]}'''
+# dibuang dari Ivy di 1.3.2 (contoh-tema.html masih menyimpannya sebagai arsip)
+BUANG = {'hujan', 'warung', 'dingdong', 'jamur', 'awan', 'sate', 'siput', 'hati', 'kaos'}
 ARGB = lambda h: f'0x{h}'
 with sync_playwright() as p:
     try:
@@ -43,6 +45,7 @@ with sync_playwright() as p:
     g = b.new_page(viewport={'width': 1280, 'height': 900})
     g.goto((AKAR / 'desain-tema/contoh-tema.html').as_uri())
     hasil, sprit = g.evaluate(JS)
+    hasil, sprit = ({k: v for k, v in d.items() if k not in BUANG} for d in (hasil, sprit))
     b.close()
 for f in OUT.glob('*.svg'):
     if not f.name.startswith('baju-'):  # milik alat/baju_tema.py

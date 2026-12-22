@@ -22,6 +22,8 @@ Copy-Item (Join-Path $target 'release\ivy.exe') $isi
 Copy-Item -Recurse data (Join-Path $isi 'data')
 Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\setelan.json')
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\log')
+# lisensi huruf Nunito wajib ikut dibagikan
+Copy-Item desain-tema\font\nunito\OFL.txt (Join-Path $isi 'data\Nunito-OFL.txt')
 if (Test-Path ai) { Copy-Item -Recurse ai (Join-Path $isi 'ai') } else { Write-Warning 'folder ai tidak ada: installer tanpa upscale AI' }
 
 Write-Host '3/4 zip...'

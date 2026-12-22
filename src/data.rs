@@ -116,9 +116,6 @@ pub struct Setelan {
 #[serde(default)]
 pub struct Tampilan {
     pub tema: String,
-    pub wallpaper: String,
-    pub redup: f32,
-    pub buram: f32,
     pub tanpa_animasi: bool,
     /// 0 kecil, 1 normal, 2 besar
     pub ukuran: usize,
@@ -126,7 +123,7 @@ pub struct Tampilan {
 
 impl Default for Tampilan {
     fn default() -> Self {
-        Tampilan { tema: "neo".into(), wallpaper: String::new(), redup: 0.35, buram: 0.0, tanpa_animasi: false, ukuran: 1 }
+        Tampilan { tema: "neo".into(), tanpa_animasi: false, ukuran: 1 }
     }
 }
 

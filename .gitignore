@@ -17,3 +17,11 @@ data/setelan.json
 # video promo (dikerjakan terpisah, jangan ikut repo)
 promo/
 data/log/
+
+# bahan rujukan tema dan halaman contoh hasil bungkus: tidak dibagikan
+desain-tema/*/latar/
+desain-tema/kucing/perbandingan.png
+desain-tema/semua-tema.jpg
+desain-tema/*/*-*.html
+desain-tema/*/Saku.html
+_kulit*.html

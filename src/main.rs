@@ -7,6 +7,7 @@ mod app;
 mod cocok;
 mod data;
 mod lapor;
+mod kulit;
 mod layout;
 mod mockup;
 mod psd;
@@ -14,6 +15,7 @@ mod po;
 mod tema;
 mod tema_aset;
 mod tema_hidup;
+mod tema_kulit;
 mod update;
 
 use std::path::PathBuf;
@@ -169,6 +171,29 @@ fn main() -> eframe::Result {
             return Ok(());
         }
         #[cfg(debug_assertions)]
+        Some("--uji-svg") => {
+            // ivy --uji-svg <folder svg> <folder png>: cek aset tema di resvg, 2x, beserta lama render
+            use resvg::{tiny_skia, usvg};
+            let _ = std::fs::create_dir_all(&args[3]);
+            for f in std::fs::read_dir(&args[2]).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "svg")) {
+                let nama = f.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                let t = std::time::Instant::now();
+                let teks = std::fs::read_to_string(&f).unwrap_or_default();
+                match usvg::Tree::from_str(&teks, &usvg::Options::default(), &usvg::Resolvers::default()) {
+                    Ok(pohon) => {
+                        let s = pohon.size();
+                        let k = (2.0f32).min(1600.0 / s.width());
+                        let Some(mut pm) = tiny_skia::Pixmap::new((s.width() * k).ceil() as u32, (s.height() * k).ceil() as u32) else { continue };
+                        resvg::render(&pohon, tiny_skia::Transform::from_scale(k, k), &mut pm.as_mut());
+                        let _ = pm.save_png(PathBuf::from(&args[3]).join(format!("{nama}.png")));
+                        println!("{:>6} ms  {}x{}  {nama}", t.elapsed().as_millis(), pm.width(), pm.height());
+                    }
+                    Err(e) => println!("GAGAL {nama}: {e}"),
+                }
+            }
+            return Ok(());
+        }
+        #[cfg(debug_assertions)]
         Some("--uji-foto") => {
             match lapor::uji_foto(&args[2]) {
                 Ok(u) => println!("OK {u}"),
@@ -186,11 +211,12 @@ fn main() -> eframe::Result {
         _ => {}
     }
     lapor::pasang_penangkap();
+    let kecil = cfg!(debug_assertions) && std::env::var("IVY_KECIL").is_ok();
     let opsi = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Ivy")
-            .with_inner_size([1280.0, 780.0])
-            .with_maximized(true)
+            .with_inner_size(if kecil { [960.0, 600.0] } else { [1280.0, 780.0] })
+            .with_maximized(!kecil)
             .with_min_inner_size([960.0, 600.0])
             .with_icon(eframe::egui::IconData { rgba: tema::ikon_app(64), width: 64, height: 64 }),
         ..Default::default()

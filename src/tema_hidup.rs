@@ -9,19 +9,19 @@ use eframe::egui::{
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-struct Dinding {
-    kunci: String,
-    tajam: TextureHandle,
-    buram: TextureHandle,
-    ukuran: Vec2,
+thread_local! {
+    static TEX: RefCell<HashMap<(usize, u32), TextureHandle>> = RefCell::new(HashMap::new());
+    static MISI: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
 }
 
 thread_local! {
-    static TEX: RefCell<HashMap<(usize, u32), TextureHandle>> = RefCell::new(HashMap::new());
-    static DINDING: RefCell<Option<Dinding>> = const { RefCell::new(None) };
-    /// tekstur latar buram + letaknya di layar, untuk panel kaca
-    static KACA: Cell<Option<(TextureId, Rect)>> = const { Cell::new(None) };
-    static MISI: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    static SUASANA: Cell<&'static str> = const { Cell::new("santai") };
+}
+pub fn suasana() -> &'static str {
+    SUASANA.get()
+}
+pub fn atur_suasana(s: &'static str) {
+    SUASANA.set(s);
 }
 
 pub fn atur_misi(selesai: usize, total: usize) {
@@ -82,16 +82,13 @@ pub fn ikon_tema(p: &Painter, r: Rect) {
 /// Ikon kemeja bergambar, motifnya ikut tema (alat/baju_tema.py).
 pub fn baju(p: &Painter, r: Rect) {
     let svg = match tema::pal().jenis {
-        Tema::Neo => include_str!("../assets/tema/baju-neo.svg"),
+        Tema::Neo if tema::pal().id == "balok" => include_str!("../assets/tema/baju-balok.svg"),
+        Tema::Neo | Tema::Saku => include_str!("../assets/tema/baju-neo.svg"),
         Tema::Kucing => include_str!("../assets/tema/baju-kucing.svg"),
         Tema::Beruang => include_str!("../assets/tema/baju-beruang.svg"),
         Tema::Gelap => include_str!("../assets/tema/baju-gelap.svg"),
-        Tema::Hujan => include_str!("../assets/tema/baju-hujan.svg"),
-        Tema::Warung => include_str!("../assets/tema/baju-warung.svg"),
         Tema::Laut => include_str!("../assets/tema/baju-laut.svg"),
-        Tema::Dingdong => include_str!("../assets/tema/baju-dingdong.svg"),
         Tema::Penjahit => include_str!("../assets/tema/baju-penjahit.svg"),
-        Tema::Jamur => include_str!("../assets/tema/baju-jamur.svg"),
         Tema::Alien => include_str!("../assets/tema/baju-alien.svg"),
     };
     tempel(p, svg, r, 0.0, r.center(), Color32::WHITE);
@@ -151,50 +148,19 @@ fn adegan(p: &Painter, a: &Pemandangan, asal: Pos2, k: f32, lebar_asli: f32, tex
 
 // ------------------------------------------------------------------ latar
 
-/// Muat wallpaper pilihan pemakai (sekali per file / tingkat buram). Kosong = pakai pemandangan tema.
-pub fn atur_wallpaper(ctx: &egui::Context, jalur: &str, buram: f32) -> Result<(), String> {
-    if jalur.is_empty() {
-        DINDING.set(None);
-        return Ok(());
-    }
-    let kunci = format!("{jalur}|{buram:.2}");
-    if DINDING.with_borrow(|d| d.as_ref().is_some_and(|d| d.kunci == kunci)) {
-        return Ok(());
-    }
-    let img = image::open(jalur).map_err(|e| format!("Wallpaper tidak bisa dibuka: {e}"))?;
-    let maks = if buram > 0.01 { 960 } else { 1920 };
-    let img = if img.width().max(img.height()) > maks { img.resize(maks, maks, image::imageops::FilterType::Triangle) } else { img }.to_rgba8();
-    let ke = |i: &image::RgbaImage| egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], i.as_raw());
-    let tajam = if buram > 0.01 { image::imageops::fast_blur(&image::DynamicImage::ImageRgba8(img.clone()).to_rgb8(), 1.0 + buram * 24.0) } else { image::DynamicImage::ImageRgba8(img.clone()).to_rgb8() };
-    let kecil = image::DynamicImage::ImageRgba8(img).thumbnail(320, 320).to_rgb8();
-    let lembut = image::DynamicImage::ImageRgb8(image::imageops::fast_blur(&kecil, 6.0)).to_rgba8();
-    let tajam = image::DynamicImage::ImageRgb8(tajam).to_rgba8();
-    let ukuran = vec2(tajam.width() as f32, tajam.height() as f32);
-    let d = Dinding {
-        kunci,
-        tajam: ctx.load_texture("wallpaper", ke(&tajam), TextureOptions::LINEAR),
-        buram: ctx.load_texture("wallpaper-buram", ke(&lembut), TextureOptions::LINEAR),
-        ukuran,
-    };
-    DINDING.set(Some(d));
-    Ok(())
-}
-
 fn acak(i: usize, j: u32) -> f32 {
     let x = (i as u32).wrapping_mul(747_796_405).wrapping_add(j.wrapping_mul(2_891_336_453)).wrapping_add(277_803_737);
     let x = (x ^ (x >> 15)).wrapping_mul(2_246_822_519);
     ((x ^ (x >> 13)) % 10_000) as f32 / 10_000.0
 }
 
-/// Butiran melayang: hujan, daun, gelembung, kunang-kunang, bintang, debu.
+/// Butiran melayang: daun, gelembung, bintang, debu.
 fn butiran(p: &Painter, r: Rect, t: f32) {
     let (n, laju) = match tema::pal().jenis {
         Tema::Beruang => (22, 0.05),
         Tema::Gelap => (40, -0.012),
-        Tema::Hujan => (120, 1.1),
         Tema::Laut => (26, -0.07),
-        Tema::Dingdong | Tema::Alien => (90, 0.0),
-        Tema::Jamur => (32, 0.0),
+        Tema::Alien => (90, 0.0),
         _ => return,
     };
     for i in 0..n {
@@ -212,58 +178,34 @@ fn butiran(p: &Painter, r: Rect, t: f32) {
             Tema::Gelap => {
                 p.circle_filled(c + vec2(12.0 * (t + f).sin(), 0.0), 0.9, Color32::from_white_alpha((50.0 * s) as u8));
             }
-            Tema::Hujan => {
-                p.line_segment([c, c + vec2(3.0, -22.0) * s], Stroke::new(1.3 * s, Color32::from_rgba_unmultiplied(207, 230, 255, (90.0 * s) as u8)));
-            }
             Tema::Laut => {
                 p.circle_stroke(c + vec2(9.0 * (t + f).sin(), 0.0), 7.0 * s, Stroke::new(1.4, Color32::from_rgba_unmultiplied(230, 253, 255, 150)));
             }
-            Tema::Jamur => {
-                let c = c + vec2(46.0 * (t * 0.6 + f).sin(), 30.0 * (t * 0.8 + f * 2.0).sin());
-                let al = 0.35 + 0.6 * (t * 1.7 + f).sin().abs();
-                for (q, o) in [(9.0, 28.0), (5.0, 60.0), (2.0, 220.0)] {
-                    p.circle_filled(c, q * s, Color32::from_rgba_unmultiplied(255, 246, 160, (o * al) as u8));
-                }
-            }
             _ => {
-                let u = if tema::pal().jenis == Tema::Dingdong { 4.0 } else { 2.4 * s };
+                let u = 2.4 * s;
                 p.rect_filled(Rect::from_min_size(c, Vec2::splat(u)), 0.0, Color32::from_white_alpha((230.0 * (0.4 + 0.5 * (t * 1.5 + f).sin().abs())) as u8));
             }
         }
     }
 }
 
-/// Latar halaman penuh. true = sudah digambar (Neo tanpa wallpaper memakai titik-titik lama).
-pub fn latar(ui: &egui::Ui, r: Rect, redup: f32) -> bool {
+/// Latar halaman penuh. true = sudah digambar (Neo memakai titik-titik lama).
+pub fn latar(ui: &egui::Ui, r: Rect) -> bool {
     let ctx = ui.ctx().clone();
     let t = tema::waktu(&ctx);
     let p = ui.painter().with_clip_rect(r);
     let c = tema::pal();
-    let ada = DINDING.with_borrow(|d| {
-        let Some(d) = d else { return false };
-        let k = (r.width() / d.ukuran.x).max(r.height() / d.ukuran.y);
-        let q = Rect::from_center_size(r.center(), d.ukuran * k);
-        p.image(d.tajam.id(), q, uv_penuh(), Color32::WHITE);
-        p.rect_filled(r, 0.0, c.latar.gamma_multiply(redup.clamp(0.0, 0.95)));
-        KACA.set(Some((d.buram.id(), q)));
-        true
-    });
-    if !ada {
-        let Some(a) = c.pemandangan else {
-            KACA.set(None);
-            return false;
-        };
-        let k = (r.width() / 1280.0).max(r.height() / 800.0);
-        let asal = pos2(r.center().x - 640.0 * k, r.bottom() - 800.0 * k);
-        adegan(&p, a, asal, k, 1280.0, 1600, t, false);
-        if c.jenis == Tema::Warung {
-            p.text(asal + vec2(640.0, 762.0) * k, egui::Align2::CENTER_CENTER, "SEDIA LAYOUT + MOCKUP + VECTOR", f_judul(52.0 * k), Color32::from_rgb(0xFF, 0xF6, 0xD8));
-        }
-        if c.jenis == Tema::Hujan {
-            // latar kota dikecilkan lalu dibesarkan lagi: buram gratis untuk panel kaca
-            KACA.set(tekstur(&ctx, a.svg, 48).map(|(id, _)| (id, Rect::from_min_size(asal, vec2(1280.0, 800.0) * k))));
-        }
+    if let Some(k) = crate::kulit::ada("latar") {
+        k.terima(&ctx);
+        p.rect_filled(r, 0.0, c.latar);
+        k.latar(&p, ctx.content_rect(), suasana());
+        tema::minta_gerak(&ctx);
+        return true;
     }
+    let Some(a) = c.pemandangan else { return false };
+    let k = (r.width() / 1280.0).max(r.height() / 800.0);
+    let asal = pos2(r.center().x - 640.0 * k, r.bottom() - 800.0 * k);
+    adegan(&p, a, asal, k, 1280.0, 1600, t, false);
     if tema::animasi() {
         butiran(&p, r, t);
     }
@@ -289,19 +231,15 @@ fn keliling(r: Rect) -> [Pos2; 5] {
     [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()]
 }
 
-fn kaca(r: Rect, sudut: CornerRadius, garis: Stroke) -> Vec<Shape> {
-    let mut v = Vec::new();
-    if let Some((id, q)) = KACA.get() {
-        let uv = Rect::from_min_max(((r.min - q.min) / q.size()).to_pos2(), ((r.max - q.min) / q.size()).to_pos2());
-        v.push(egui::epaint::RectShape::filled(r, sudut, Color32::from_gray(165)).with_texture(id, uv).into());
-        // wallpaper pemakai bisa terang: digelapkan ke warna panel supaya tulisan putih terbaca
-        let lapis = if DINDING.with_borrow(|d| d.is_some()) { tema::putih().gamma_multiply(0.62) } else { Color32::from_white_alpha(26) };
-        v.push(Shape::rect_filled(r, sudut, lapis));
-    } else {
-        v.push(Shape::rect_filled(r, sudut, tema::putih()));
+/// Seperti `bentuk_panel`, dari kulit tema kalau ada. Di sana kartu tidak diwarnai: bahannya sudah berwatak.
+pub fn bentuk_panel_di(ctx: &egui::Context, r: Rect, isi: Option<Color32>, lega: bool) -> Vec<Shape> {
+    if let Some(k) = crate::kulit::ada("panel") {
+        if k.siap("panel") {
+            return k.bentuk_panel(ctx, r, false, lega);
+        }
+        k.bentuk_panel(ctx, r, false, lega);
     }
-    v.push(Shape::rect_stroke(r, sudut, garis, StrokeKind::Inside));
-    v
+    bentuk_panel(r, isi)
 }
 
 /// Bentuk kotak isi sesuai tema. `isi` None = warna panel biasa.
@@ -317,19 +255,11 @@ pub fn bentuk_panel(r: Rect, isi: Option<Color32>) -> Vec<Shape> {
         v.push(egui::epaint::RectShape::new(r, cr, w, garis, StrokeKind::Inside).into());
     };
     match c.jenis {
-        Tema::Neo | Tema::Dingdong => dasar(Vec2::splat(g), if c.jenis == Tema::Neo { garis } else { Stroke::new(3.0, warna(0x5a49d6ff)) }),
-        Tema::Kucing => dasar(vec2(0.0, g), garis),
+        Tema::Neo => dasar(Vec2::splat(g), garis),
+        Tema::Kucing | Tema::Saku => dasar(vec2(0.0, g), garis),
         Tema::Gelap => {
             v.push(Shape::rect_filled(r, cr, if isi.is_some() { w } else { Color32::from_rgba_unmultiplied(12, 11, 15, 212) }));
             v.push(Shape::rect_stroke(r, cr, Stroke::new(1.0, warna(0x3a3443ff)), StrokeKind::Inside));
-        }
-        Tema::Hujan => {
-            let g = Stroke::new(1.0, Color32::from_white_alpha(110));
-            if isi.is_some() {
-                v.push(egui::epaint::RectShape::new(r, cr, w.gamma_multiply(0.85), g, StrokeKind::Inside).into());
-            } else {
-                v = kaca(r, cr, g);
-            }
         }
         Tema::Beruang => {
             dasar(vec2(0.0, 5.0), Stroke::new(2.5, warna(0x5b3216ff)));
@@ -342,17 +272,11 @@ pub fn bentuk_panel(r: Rect, isi: Option<Color32>) -> Vec<Shape> {
                 v.push(Shape::circle_filled(pos2(x, r.top() + 9.0), 3.0, warna(0x5b3216ff)));
             }
         }
-        Tema::Warung => {
-            dasar(vec2(0.0, 5.0), Stroke::NONE);
-            v.push(Shape::rect_filled(Rect::from_min_size(r.min, vec2(r.width(), 8.0)), 0.0, warna(0x0d9ecbff)));
-            v.push(Shape::rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 5.0), r.max), 0.0, warna(0xf6c30eff)));
-        }
         Tema::Laut => dasar(vec2(0.0, 6.0), Stroke::NONE),
         Tema::Penjahit => {
             dasar(vec2(0.0, 4.0), Stroke::NONE);
             v.extend(putus(&keliling(r.shrink(6.0)), Stroke::new(1.6, warna(0xe2475bff)), 7.0, 5.0));
         }
-        Tema::Jamur => dasar(vec2(0.0, 6.0), Stroke::NONE),
         Tema::Alien => {
             let q = 16f32.min(r.height() / 3.0);
             let titik = vec![pos2(r.left() + q, r.top()), r.right_top(), pos2(r.right(), r.bottom() - q), pos2(r.right() - q, r.bottom()), r.left_bottom(), pos2(r.left(), r.top() + q)];
@@ -363,7 +287,7 @@ pub fn bentuk_panel(r: Rect, isi: Option<Color32>) -> Vec<Shape> {
 }
 
 pub fn panel(p: &Painter, r: Rect) {
-    p.extend(bentuk_panel(r, None));
+    p.extend(bentuk_panel_di(p.ctx(), r, None, true));
 }
 
 // ------------------------------------------------------------------ kepala halaman
@@ -371,7 +295,7 @@ pub fn panel(p: &Painter, r: Rect) {
 /// Maskot duduk di tepi atas panel pertama, plus misi antrian di sebelahnya. `y` = tepi atas panel.
 pub fn hias_kepala(ui: &egui::Ui, y: f32, maks: f32) {
     let c = tema::pal();
-    let Some(a) = c.maskot else { return };
+    let Some(a) = c.maskot.filter(|_| crate::kulit::ada("latar").is_none()) else { return };
     let r = ui.max_rect();
     if r.width() < 620.0 {
         return;
@@ -404,21 +328,18 @@ fn oval(r: Rect, atas: u8, bawah: u8) -> (Rect, CornerRadius) {
     (r, CornerRadius { nw: atas, ne: atas, sw: bawah, se: bawah })
 }
 
-pub fn tombol_tema(ui: &mut egui::Ui, aktif: bool, teks: &str, warna_isi: Color32, besar: bool) -> bool {
+pub fn tombol_tema(ui: &mut egui::Ui, aktif: bool, teks: &str, warnaisi: Color32, besar: bool) -> bool {
     let c = tema::pal();
     let j = c.jenis;
-    let utama = besar && warna_isi == c.aksen;
+    let utama = besar && warnaisi == c.aksen;
     let font = if besar {
-        f_judul(if matches!(j, Tema::Gelap | Tema::Hujan) { 22.0 } else { 20.0 })
-    } else if matches!(j, Tema::Gelap | Tema::Hujan | Tema::Dingdong) {
+        f_judul(if j == Tema::Gelap { 22.0 } else { 20.0 })
+    } else if j == Tema::Gelap {
         f_tebal(13.0)
     } else {
         f_judul(17.0)
     };
-    let (mut isi, mut tinta) = if utama { (c.tombol, c.tombol_teks) } else { (if warna_isi == c.panel { c.muda } else { warna_isi }, c.tinta) };
-    if j == Tema::Warung {
-        (isi, tinta) = (warna(0x150c20ff), if utama { warna(0xff7ad1ff) } else { warna(0x6df0ffff) });
-    }
+    let (mut isi, mut tinta) = if utama { (c.tombol, c.tombol_teks) } else { (if warnaisi == c.panel { c.muda } else { warnaisi }, c.tinta) };
     if !aktif {
         (isi, tinta) = (c.lunak, c.redup);
     }
@@ -428,9 +349,6 @@ pub fn tombol_tema(ui: &mut egui::Ui, aktif: bool, teks: &str, warna_isi: Color3
     let (atas, bawah): (f32, f32) = match (j, besar) {
         (Tema::Kucing | Tema::Laut | Tema::Alien, true) => (12.0, if j == Tema::Alien { 12.0 } else { 5.0 }),
         (Tema::Beruang, true) => (15.0, 5.0),
-        (Tema::Warung, true) => (9.0, 4.0),
-        (Tema::Jamur, true) => (2.0, 15.0),
-        (Tema::Dingdong, _) => (2.0, 7.0),
         (Tema::Kucing, false) => (5.0, 3.0),
         (Tema::Alien, false) => (1.0, 6.0),
         _ => (1.0, 4.0),
@@ -441,7 +359,7 @@ pub fn tombol_tema(ui: &mut egui::Ui, aktif: bool, teks: &str, warna_isi: Color3
     let h = ctx.animate_bool_with_time(resp.id, aktif && resp.hovered(), 0.18);
     let t = ctx.animate_bool_with_time(resp.id.with("t"), resp.is_pointer_button_down_on(), 0.06);
     let now = tema::waktu(&ctx);
-    let tekan = if j == Tema::Dingdong { 5.0 } else { 3.0 };
+    let tekan = 3.0;
     let mut b = Rect::from_min_size(rect.min + vec2(0.0, atas + tekan * t), ukuran);
     let p = ui.painter().clone();
     let garis = |w: f32, h: u32| Stroke::new(w, if aktif { warna(h) } else { c.redup.gamma_multiply(0.6) });
@@ -507,36 +425,6 @@ pub fn tombol_tema(ui: &mut egui::Ui, aktif: bool, teks: &str, warna_isi: Color3
                 }
             }
         }
-        Tema::Hujan => {
-            let s = (tinggi / 2.0) as u8;
-            let cr = CornerRadius { nw: s, ne: s - (3.0 * h) as u8, sw: s - (4.0 * h) as u8, se: s };
-            p.extend(kaca(b, cr, Stroke::new(1.0, Color32::from_white_alpha(170))));
-            if warna_isi != c.panel {
-                p.rect_filled(b, cr, isi.gamma_multiply(0.55));
-            }
-            let kilau = Rect::from_min_size(b.min + vec2(9.0, 3.0), vec2(b.width() - 18.0, b.height() * 0.38));
-            p.rect_filled(kilau, 9.0, Color32::from_white_alpha(34 + (30.0 * h) as u8));
-            if besar {
-                let q = p.with_clip_rect(b.intersect(p.clip_rect()));
-                for i in 0..((b.width() / 34.0) as usize) {
-                    let d = pos2(b.left() + 16.0 + i as f32 * 34.0 + 9.0 * acak(i, 7), b.bottom() - 9.0 + 5.0 * acak(i, 8) + 26.0 * h * (0.6 + acak(i, 9)));
-                    p_tetes(&q, d, 3.4, Color32::from_rgba_unmultiplied(234, 247, 255, 190));
-                }
-            }
-        }
-        Tema::Warung => {
-            if besar {
-                for x in [b.left() + b.width() * 0.17, b.right() - b.width() * 0.17] {
-                    p.extend(putus(&[pos2(x, rect.top()), pos2(x, b.top())], Stroke::new(1.6, warna(0x7d86a8ff)), 3.0, 1.5));
-                }
-            }
-            let padam = if h > 0.0 && (now * 23.0).sin() * (now * 7.0).sin() > 0.55 { 0.35 } else { 1.0 };
-            tinta = tinta.gamma_multiply(padam);
-            for i in 1..5 {
-                p.rect_stroke(b.expand(i as f32), 10 + i, Stroke::new(1.4, tinta.gamma_multiply(if aktif { 0.26 / i as f32 * (1.0 + h) } else { 0.0 })), StrokeKind::Middle);
-            }
-            p.rect(b, 10.0, isi, Stroke::new(2.4, tinta), StrokeKind::Inside);
-        }
         Tema::Laut => {
             let (_, cr) = oval(b, 5, 18);
             bayang(&p, cr, c.bayang);
@@ -562,16 +450,6 @@ pub fn tombol_tema(ui: &mut egui::Ui, aktif: bool, teks: &str, warna_isi: Color3
                 x += 15.0;
             }
         }
-        Tema::Dingdong => {
-            let alas = Rect::from_min_size(rect.min + vec2(0.0, atas + 6.0), ukuran);
-            p.rect_filled(alas.expand(2.0), 0.0, c.bayang);
-            p.rect_filled(alas, 0.0, isi.lerp_to_gamma(Color32::BLACK, 0.55));
-            p.rect(b, 0.0, terang, Stroke::new(if besar { 3.0 } else { 2.0 }, if aktif { Color32::WHITE } else { c.redup }), StrokeKind::Inside);
-            if besar {
-                p.rect_filled(Rect::from_min_size(b.min + vec2(6.0, 6.0), vec2(14.0, 4.0)), 0.0, Color32::from_white_alpha(150));
-                p.rect_filled(Rect::from_min_size(b.min + vec2(23.0, 6.0), vec2(4.0, 4.0)), 0.0, Color32::from_white_alpha(150));
-            }
-        }
         Tema::Penjahit => {
             let cr = CornerRadius::same((tinggi / 2.0) as u8);
             bayang(&p, cr, c.bayang);
@@ -585,25 +463,6 @@ pub fn tombol_tema(ui: &mut egui::Ui, aktif: bool, teks: &str, warna_isi: Color3
             if besar {
                 let r = 31.0 - 5.0 * t;
                 sprit(&p, S_KANCING, b.left_center() + vec2(22.0, 0.0), r, 1.0, 3.1416 * h);
-            }
-        }
-        Tema::Jamur => {
-            let m = (h * 3.1416).sin();
-            b = Rect::from_center_size(b.center() + vec2(0.0, 1.5 * m), b.size() + vec2(5.0, -4.0) * m);
-            if besar {
-                let (x, y) = (b.center().x, b.bottom() - 3.0);
-                p.add(Shape::convex_polygon(vec![pos2(x - 17.0, y), pos2(x + 17.0, y), pos2(x + 23.0, rect.bottom()), pos2(x - 23.0, rect.bottom())], warna(0xf6ead2ff), Stroke::NONE));
-                for dx in [-7.0, 7.0] {
-                    p.line_segment([pos2(x + dx, y + 4.0), pos2(x + dx * 1.2, rect.bottom() - 3.0)], Stroke::new(1.5, warna(0xd9c7a3ff)));
-                }
-            }
-            let (_, cr) = oval(b, (tinggi * 0.5) as u8, 7);
-            p.rect_filled(b, cr, isi.lerp_to_gamma(Color32::BLACK, 0.22));
-            p.rect_filled(Rect::from_min_max(b.min, b.max - vec2(0.0, 5.0)), cr, terang);
-            let q = p.with_clip_rect(b.shrink(1.0).intersect(p.clip_rect()));
-            let titik = if utama { Color32::from_white_alpha(225) } else { Color32::from_white_alpha(130) };
-            for i in 0..((b.width() / 27.0) as usize) {
-                q.circle_filled(pos2(b.left() + 17.0 + i as f32 * 27.0, b.top() + 4.5 + 2.0 * (i % 2) as f32), 2.6 + 0.8 * (i % 3) as f32, titik);
             }
         }
         Tema::Alien => {
@@ -624,13 +483,13 @@ pub fn tombol_tema(ui: &mut egui::Ui, aktif: bool, teks: &str, warna_isi: Color3
             p.rect_filled(b, cr, terang);
             p.rect_filled(Rect::from_min_size(b.min + vec2(11.0, 4.0), vec2(b.width() * 0.4, 4.0)), 2.0, Color32::from_white_alpha(80));
         }
-        Tema::Neo => {}
+        Tema::Neo | Tema::Saku => {}
     }
-    let pusat = b.center() + vec2(muka / 2.0, if j == Tema::Jamur { -1.0 } else { 0.0 });
+    let pusat = b.center() + vec2(muka / 2.0, 0.0);
     p.galley_with_override_text_color(pusat - galley.size() / 2.0, galley, tinta);
     if aktif && resp.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        if tema::animasi() && matches!(j, Tema::Warung | Tema::Beruang | Tema::Alien) {
+        if tema::animasi() && matches!(j, Tema::Beruang | Tema::Alien) {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
     }
@@ -693,10 +552,9 @@ pub fn progres_tema(ui: &mut egui::Ui, f: f32, teks: &str) {
             }
             sprit(&p, S_KUCING, pos2(x + 12.0, y(36.0)), 52.0, 80.0 / 88.0, if jalan { 0.05 * (t * 7.0).sin() } else { 0.0 });
         }
-        Tema::Beruang | Tema::Hujan | Tema::Laut => {
+        Tema::Beruang | Tema::Laut => {
             let (dasar, tepi, w1, w2) = match c.jenis {
                 Tema::Beruang => (0xfff1d3ff, 0x5b3216ff, 0xf79c0cff, 0xffb81cff),
-                Tema::Hujan => (0xffffff22, 0xffffffcc, 0x8fd9ffaa, 0xd9f3ffdd),
                 _ => (0xd3f0eeff, 0x07304eff, 0x0f8fa3ff, 0x19a7b8ff),
             };
             p.rect_filled(tabung, 11.0, warna(dasar));
@@ -714,15 +572,6 @@ pub fn progres_tema(ui: &mut egui::Ui, f: f32, teks: &str) {
                     let jejak: Vec<Pos2> = (0..9).map(|i| pos2((x - 56.0 + i as f32 * 5.0).max(l), y(18.0) + 4.0 * (i as f32 * 0.9 + t * 3.0).sin())).collect();
                     p.extend(putus(&jejak, Stroke::new(1.3, c.tinta), 2.0, 4.0));
                     sprit(&p, S_LEBAH, pos2(x, y(15.0) + 4.0 * (t * 3.0).sin()), 25.0, 1.0, 0.12 * (t * 25.0).sin());
-                }
-                Tema::Hujan => {
-                    if jalan {
-                        for i in 0..3 {
-                            let u = (t * 0.9 + i as f32 / 3.0).fract();
-                            p_tetes(&p, pos2(x - 9.0 + i as f32 * 9.0, y(18.0) + u * 16.0), 2.0, Color32::from_rgba_unmultiplied(223, 245, 255, 220));
-                        }
-                    }
-                    sprit(&p, S_AWAN, pos2(x, y(13.0)), 40.0, 38.0 / 64.0, 0.0);
                 }
                 _ => {
                     let d = (t * 4.0).sin();
@@ -748,32 +597,6 @@ pub fn progres_tema(ui: &mut egui::Ui, f: f32, teks: &str) {
                 }
             }
         }
-        Tema::Warung => {
-            p.line_segment([pos2(l, y(38.0)), pos2(l + w, y(38.0))], Stroke::new(4.0, warna(0xa9793fff)));
-            let n = (w / 42.0) as usize;
-            for i in 0..n {
-                let b = (f * n as f32 - i as f32).clamp(0.0, 1.0);
-                if b > 0.0 {
-                    sprit(&p, S_SATE, pos2(l + (i as f32 + 0.5) * w / n as f32, y(38.0) - (1.0 - b) * 22.0), 34.0, 38.0 / 52.0, (1.0 - b) * 1.5);
-                }
-            }
-            for i in 0..(w / 24.0) as usize {
-                let x = l + 12.0 + i as f32 * 24.0;
-                let q = 9.0 + 4.0 * (t * 9.0 + i as f32 * 2.0).sin();
-                p_tetes(&p, pos2(x, y(76.0)), q * 0.32, warna(if jalan { 0xff7a1aff } else { 0xff7a1a55 }));
-            }
-        }
-        Tema::Dingdong => {
-            let n = ((w / 34.0) as usize).min(14);
-            let lb = w / n as f32;
-            for i in 0..n {
-                let o = pos2(l + (i as f32 + 0.5) * lb, y(56.0));
-                let r = Rect::from_center_size(o, vec2(25.0, 21.5));
-                tempel(&p, S_HATI, r, 0.0, o, if f * n as f32 >= i as f32 + 0.99 { Color32::WHITE } else { Color32::from_rgb(70, 60, 200) });
-            }
-            let loncat = if jalan && (t * 5.0) as i32 % 2 == 0 { 4.0 } else { 0.0 };
-            sprit(&p, S_KAOS, pos2(l + 13.0 + ((f * (w - 26.0)) / 4.0).round() * 4.0, y(17.0) - loncat), 24.0, 1.0, 0.0);
-        }
         Tema::Penjahit => {
             let naik = |x: f32| y(44.0) + 8.0 * ((x - l) / 25.0).sin();
             let garis = |a: f32, b: f32| -> Vec<Pos2> { let n = ((b - a) / 5.0).max(1.0) as usize; (0..=n).map(|i| { let x = a + (b - a) * i as f32 / n as f32; pos2(x, naik(x)) }).collect() };
@@ -785,24 +608,6 @@ pub fn progres_tema(ui: &mut egui::Ui, f: f32, teks: &str) {
             let a = 0.3 * ((x - l) / 25.0).cos() + if jalan { 0.12 * (t * 12.0).sin() } else { 0.0 };
             let ujung = pos2(x, naik(x));
             tempel(&p, S_JARUM, Rect::from_min_size(ujung - vec2(5.0, 4.0), vec2(37.0, 37.0 * 12.0 / 56.0)), a, ujung, Color32::WHITE);
-        }
-        Tema::Jamur => {
-            let x = l + 26.0 + f * (w - 58.0);
-            p.rect_filled(Rect::from_min_max(pos2(l, y(67.0)), pos2(l + w, y(76.0))), 3.0, warna(0x2f7d4dff));
-            p.line_segment([pos2(l + 4.0, y(65.0)), pos2(x, y(65.0))], Stroke::new(3.5, warna(0xb8f0d2ff)));
-            let n = (w / 56.0) as usize;
-            for i in 0..n {
-                let q = l + 20.0 + i as f32 * 56.0;
-                let b = ((x - 34.0 - q) / 24.0).clamp(0.0, 1.0);
-                if b > 0.0 {
-                    let s = 20.0 * b;
-                    sprit(&p, S_JAMUR, pos2(q, y(67.0) - s * 0.46), s, 0.92, 0.0);
-                }
-            }
-            let m = if jalan { 1.0 + 0.05 * (t * 5.0).sin() } else { 1.0 };
-            let s = vec2(56.0 * m, 56.0 * 62.0 / 92.0);
-            let r = Rect::from_min_max(pos2(x - 26.0, y(68.0) - s.y), pos2(x - 26.0 + s.x, y(68.0)));
-            tempel(&p, S_SIPUT, r, 0.0, r.center(), Color32::WHITE);
         }
         Tema::Alien => {
             let x = l + 30.0 + f * (w - 60.0);
@@ -819,7 +624,7 @@ pub fn progres_tema(ui: &mut egui::Ui, f: f32, teks: &str) {
             }
             sprit(&p, S_UFO, pos2(x, y(18.0) + 2.0 * (t * 3.0).sin()), 58.0, 50.0 / 96.0, 0.06 * (t * 2.0).sin());
         }
-        Tema::Neo => {}
+        Tema::Neo | Tema::Saku => {}
     }
     p.text(pos2(rect.center().x, rect.bottom() - 8.0), egui::Align2::CENTER_CENTER, format!("{:.0}%   {teks}", f * 100.0), f_tebal(12.5), tema::warna_teks());
     if tema::animasi() {
@@ -863,6 +668,37 @@ pub fn sorak(ctx: &egui::Context, t: f32) -> bool {
     true
 }
 
+fn kartu_gambar(id: &str) -> Option<&'static [u8]> {
+    Some(match id {
+        "kucing" => include_bytes!("../assets/kulit/kucing.jpg"),
+        "saku" => include_bytes!("../assets/kulit/saku.jpg"),
+        "laut" => include_bytes!("../assets/kulit/laut.jpg"),
+        "penjahit" => include_bytes!("../assets/kulit/penjahit.jpg"),
+        "beruang" => include_bytes!("../assets/kulit/beruang.jpg"),
+        "alien" => include_bytes!("../assets/kulit/alien.jpg"),
+        "gelap" => include_bytes!("../assets/kulit/gelap.jpg"),
+        "balok" => include_bytes!("../assets/kulit/balok.jpg"),
+        _ => return None,
+    })
+}
+
+/// Potret tema memenuhi kartu, membesar sedikit saat disentuh.
+fn kartu_lukis(p: &Painter, id: &str, jpg: &'static [u8], r: Rect, h: f32) {
+    let kunci = egui::Id::new(("kartu-tema", id));
+    let t: Option<TextureHandle> = p.ctx().data(|d| d.get_temp(kunci));
+    let t = t.or_else(|| {
+        let g = image::load_from_memory(jpg).ok()?.to_rgba8();
+        let c = egui::ColorImage::from_rgba_unmultiplied([g.width() as usize, g.height() as usize], g.as_raw());
+        let t = p.ctx().load_texture(format!("kartu-{id}"), c, TextureOptions::LINEAR);
+        p.ctx().data_mut(|d| d.insert_temp(kunci, t.clone()));
+        Some(t)
+    });
+    let Some(t) = t else { return };
+    let u = t.size_vec2();
+    let s = (r.width() / u.x).max(r.height() / u.y) * (1.0 + 0.06 * h);
+    p.image(t.id(), Rect::from_min_size(pos2(r.center().x - u.x * s / 2.0, r.top()), u * s), uv_penuh(), Color32::WHITE);
+}
+
 /// Kartu pilihan tema: potongan pemandangan, maskot, dan nama dengan huruf temanya.
 pub fn kartu_tema(ui: &mut egui::Ui, i: usize, dipakai: bool, ukuran: Vec2) -> bool {
     let c = &PALET[i];
@@ -873,7 +709,9 @@ pub fn kartu_tema(ui: &mut egui::Ui, i: usize, dipakai: bool, ukuran: Vec2) -> b
     let q = p.with_clip_rect(gbr.intersect(ui.clip_rect()));
     q.rect_filled(gbr, 0.0, c.latar);
     let t = if h > 0.0 { tema::waktu(ui.ctx()) } else { 0.0 };
-    if let Some(a) = c.pemandangan {
+    if let Some(g) = kartu_gambar(c.id) {
+        kartu_lukis(&q, c.id, g, gbr, h);
+    } else if let Some(a) = c.pemandangan {
         let k = gbr.width() / 1000.0 * (1.0 + 0.06 * h);
         adegan(&q, a, pos2(gbr.center().x - 700.0 * k, gbr.bottom() - 800.0 * k), k, 1280.0, 480, t, false);
     } else {
@@ -890,7 +728,7 @@ pub fn kartu_tema(ui: &mut egui::Ui, i: usize, dipakai: bool, ukuran: Vec2) -> b
     }
     let kaki = Rect::from_min_max(pos2(r.left(), gbr.bottom()), r.max);
     p.rect_filled(kaki, 0.0, c.panel);
-    if let Some(m) = c.maskot {
+    if let Some(m) = c.maskot.filter(|_| kartu_gambar(c.id).is_none()) {
         adegan(&p, m, pos2(r.right() - 112.0, gbr.bottom() - c.alas_maskot * 0.68), 0.68, 150.0, 150, t, c.jenis == Tema::Kucing);
     }
     p.text(kaki.min + vec2(12.0, 18.0), egui::Align2::LEFT_CENTER, c.nama.to_uppercase(), egui::FontId::new(if i == 0 { 19.0 } else { 14.5 }, egui::FontFamily::Name(c.id.into())), c.tinta);

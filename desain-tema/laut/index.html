@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ivy: Dasar Laut</title>
+<link rel="stylesheet" href="komponen/kontrol.css">
+<link rel="stylesheet" href="komponen/ruang.css">
+<style>
+@font-face{font-family:IvyLaut;src:url(../../assets/tema/IvyLaut.ttf)}
+@font-face{font-family:Nunito;src:url('../font/nunito/Nunito[wght].ttf');font-weight:200 1000}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:500 14px/1.45 Nunito,"Segoe UI",sans-serif;color:#0B2233;background:#071A2E;overflow:hidden}
+/* ukuran mengikuti Ivy pada jendela 1280x657 (acuan promo/tema-kucing.jpg / 1,5) */
+.jendela{display:grid;grid-template-columns:max-content 1fr;height:100vh;position:relative}
+#latar{position:absolute;inset:0}
+#menu,.hal{position:relative}
+.hal{padding:26px 32px 16px;display:grid;grid-template-rows:52px 1fr;gap:22px;min-width:0;min-height:0}
+.kepala{display:flex;align-items:center;gap:18px}
+.kepala img{width:50px;height:50px}
+h1{font:400 32px/1 IvyLaut,"Segoe UI";margin:0;color:#E6F4F1}
+.kolom{display:grid;grid-template-columns:246px minmax(0,1fr) 326px;gap:22px;min-height:0}
+.kolom>div{min-height:0}
+.tumpuk{display:flex;flex-direction:column;gap:5px;align-items:stretch}
+.baris{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dua{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.atur{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;justify-items:start;font-weight:700}
+.sub{font:800 16px/1.1 Nunito,"Segoe UI";margin:4px 0 0}
+.redup{color:#466071;margin:0}.kecil{font-size:12px}
+.kosong{display:grid;place-items:center;align-content:center;gap:10px;text-align:center;height:100%}
+.kosong img{width:76px}
+</style>
+<body>
+<div class="jendela">
+  <div id="latar"></div>
+  <div id="menu"></div>
+  <main class="hal">
+    <div class="kepala"><img src="../../assets/tema/baju-laut.svg" alt=""><h1 id="judul">Layout pola</h1><span id="infoJudul"></span></div>
+    <div class="kolom"><div id="kiri"></div><div id="tengah"></div><div id="kanan"></div></div>
+  </main>
+</div>
+<script src="komponen/kontrol.js"></script>
+<script src="komponen/ruang.js"></script>
+<script>
+const $=id=>document.getElementById(id), K=window.Laut;
+const buat=(induk,html)=>{induk.insertAdjacentHTML('beforeend',html);return induk.lastElementChild};
+const wadah=(induk,kelas='')=>buat(induk,`<div class="${kelas}"></div>`);
+const sub=(induk,t,info)=>{const b=wadah(induk,'baris');buat(b,`<h2 class="sub">${t}</h2>`);if(info)K.info(wadah(b),{teks:info})};
+const UK=['S','M','L','XL','2XL','3XL','4XL'];
+const L=K.latar($('latar'),{});
+K.info($('infoJudul'),{teks:'Atur posisi motif per panel, ukuran lain ikut.'});
+K.menuKiri($('menu'),{aktif:'layout',versi:'1.3.2',toko:['LOOKCOOL','EXELPE','Umum'],tokoAktif:0,daftar:[
+  ['beranda','Beranda','KERJA'],['antrian','Antrian','KERJA'],['layout','Layout pola','KERJA'],['mockup','Mockup','KERJA'],['po','Ganti PO','KERJA'],
+  ['vector','Vector','GAMBAR'],['upscale','Upscale','GAMBAR'],['konversi','Konversi & nama','GAMBAR'],
+  ['toko','Toko','PENGATURAN'],['tampilan','Tampilan','PENGATURAN'],['lapor','Lapor & saran','PENGATURAN'],['tentang','Tentang & update','PENGATURAN']].map(([id,teks,grup])=>({id,teks,grup,ikon:id==='layout'?'pola':id})),ubah(){}});
+
+// kolom kiri
+const a=K.panel($('kiri'),{judul:'Gambar mentahan',rupa:'biasa'}).isi; a.classList.add('tumpuk');
+const foto=K.kotakGambar(wadah(a),{teks:'Pilih gambar',ket:'klik, atau seret file ke sini',tinggi:172,besar:true,klik:()=>muat(true),seret:()=>muat(true)});
+buat(a,'<p class="redup">Kode diambil dari nama file.</p>');
+sub(a,'Mentahan 2','Tidak wajib. Untuk motif belakang yang beda dari depan.'); K.tombolKecil(wadah(a),{teks:'Pilih mentahan 2',klik(){}});
+sub(a,'Mockup acuan','Tidak wajib. Ivy mencocokkan posisi motif dengan foto mockup.');
+const dua=wadah(a,'dua'); for(const t of ['Depan','Belakang'])K.kotakGambar(wadah(dua),{teks:t,tinggi:108,klik(){}});
+
+// pratinjau
+const b=K.panel($('tengah'),{judul:'Pratinjau',rupa:'layar'}).isi;
+
+// kolom kanan: sebelum dan sesudah ada gambar, persis urutan Ivy
+const c=K.panel($('kanan'),{judul:'Ukuran',rupa:'biasa'}).isi;
+let jam;
+function muat(ada){
+  clearInterval(jam); b.replaceChildren(); c.replaceChildren(); c.classList.add('tumpuk');
+  foto.atur({gambar:ada?'../../assets/tema/baju-laut.svg':null});
+  buat(b,`<div class="kosong"><img src="../../assets/tema/baju-laut.svg" alt=""><h2 class="sub">${ada?'Contoh motif':'Belum ada gambar'}</h2><p class="redup">${ada?'Di Ivy, pratinjau polanya tampil di sini.':'Pilih gambar di kolom kiri, atau seret file gambar ke sini.'}</p></div>`);
+  K.ukuran(wadah(c),{daftar:UK,aktif:'L'});
+  K.pemisah(wadah(c),{}); sub(c,'Tampilan','Editorial: posisi baju jadi. Susunan cetak: posisi di kain.'); K.pilihan(wadah(c),{daftar:['Editorial','Susunan cetak'],aktif:0});
+  K.pemisah(wadah(c),{}); sub(c,'Panel');
+  if(!ada)buat(c,'<p class="redup">Klik panel di pratinjau atau pilih di atas untuk mengatur posisinya.</p>');
+  else{
+    const g=wadah(c,'atur');
+    for(const [t,o] of [['Geser kanan (cm)',{nilai:0,langkah:.1,desimal:1}],['Geser atas (cm)',{nilai:0,langkah:.1,desimal:1}],['Putar (°)',{nilai:0,langkah:1,desimal:0,min:-360,maks:360}],['Skala',{nilai:1,langkah:.01,desimal:2,min:.2,maks:5}]]){buat(g,`<span>${t}</span>`);K.angka(wadah(g),o)}
+    const x=wadah(c,'baris'); K.centang(wadah(x),{teks:'Cermin kiri-kanan'}); K.centang(wadah(x),{teks:'atas-bawah'});
+    K.centang(wadah(c),{teks:'Polos (tanpa motif, satu warna)'});
+    const y=wadah(c,'baris'); for(const t of ['Putar 90°','Reset panel'])K.tombolKecil(wadah(y),{teks:t,klik(){}});
+  }
+  K.pemisah(wadah(c),{}); sub(c,'Ekspor siap cetak'); buat(c,'<p class="redup kecil">JPG CMYK, 300 DPI, profil Japan Color 2001 Coated</p>');
+  K.ukuran(wadah(c),{daftar:UK,aktif:UK,banyak:true});
+  K.jalur(wadah(c),{teks:'D:\\Ivy Personal asisten Marketing\\ivy\\hasil\\LOOKCOOL'});
+  const r=wadah(c,'baris'), kerja=wadah(c);
+  K.tombolUtama(wadah(r),{teks:'Ekspor',mati:!ada,klik(){
+    clearInterval(jam); kerja.replaceChildren(); let f=0; const P=K.progres(kerja,{nilai:0,teks:'Antrian: contoh'}); L.suasana('kerja');
+    kerja.scrollIntoView({block:'end',behavior:'smooth'});
+    jam=setInterval(()=>{f=Math.min(1,f+.02);P.atur(f);if(f>=1){clearInterval(jam);L.suasana('selesai')}},90)}});
+  K.tombolKecil(wadah(r),{teks:'Buka folder',klik(){}});
+}
+muat(new URLSearchParams(location.search).has('gambar'));
+</script>
+</body>
+</html>

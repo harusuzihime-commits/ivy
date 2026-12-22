@@ -1,0 +1,170 @@
+/* Grup tombol. Rupa = SVG di ../aset/. Gerak = translate, scale, rotate, opacity saja. */
+.k-tombolUtama, .k-tombolKecil, .k-ukuran .chip, .k-pilihan .opsi {
+  -webkit-appearance: none; appearance: none; border: 0; margin: 0; padding: 0; background: none; position: relative;
+  display: inline-block; cursor: pointer; color: #2B2233; font-family: Nunito,"Segoe UI", sans-serif; outline: none;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; vertical-align: top;
+}
+/* <button> menengahkan isinya secara vertikal; kolom flex menjaga posisi lapisan tetap pasti */
+.k-tombolUtama, .k-tombolKecil, .k-pilihan .opsi { display: inline-flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
+.k-tombolUtama > *, .k-tombolKecil > *, .k-pilihan .opsi > * { flex: none; }
+.k-tombolUtama i, .k-tombolKecil i, .k-ukuran i, .k-pilihan i { position: absolute; display: block; box-sizing: border-box; pointer-events: none; font-style: normal; }
+.k-tombolUtama .label, .k-tombolKecil .label, .k-ukuran .label, .k-pilihan .label { position: relative; display: block; white-space: nowrap; font-weight: 800; z-index: 1; }
+
+/* ===== tombol utama: bantalan kaki (44px) ===== */
+.k-tombolUtama { height: 44px; min-width: 126px; }
+.k-tombolUtama .bayang { left: -7px; right: -11px; top: 8px; height: 44px; border-style: solid; border-width: 20px 34px; border-image: url("../aset/tombol-utama-bayang.svg") 20 34 fill stretch;
+  transform-origin: 50% 60%; transition: transform .26s, opacity .26s; }
+.k-tombolUtama .sisi, .k-tombolUtama .muka { border-style: solid; border-width: 13px 24px; }
+.k-tombolUtama .sisi { left: 0; right: 0; top: 16px; height: 28px; border-image: url("../aset/tombol-utama-sisi-diam.svg") 13 24 fill stretch; }
+.k-tombolUtama .empuk { display: block; position: relative; margin-top: 10px; height: 28px; transform-origin: 50% 100%; transition: transform .24s cubic-bezier(.2,1.7,.4,1); }
+.k-tombolUtama .muka { inset: 0; opacity: 0; }
+.k-tombolUtama .muka.diam { border-image: url("../aset/tombol-utama-bantal-diam.svg") 13 24 fill stretch; opacity: 1; }
+.k-tombolUtama .muka.sentuh { border-image: url("../aset/tombol-utama-bantal-sentuh.svg") 13 24 fill stretch; transition: opacity .15s; }
+.k-tombolUtama .muka.tekan { border-image: url("../aset/tombol-utama-bantal-tekan.svg") 13 24 fill stretch; }
+.k-tombolUtama .muka.mati { border-image: url("../aset/tombol-utama-bantal-mati.svg") 13 24 fill stretch; }
+.k-tombolUtama .label { padding: 0 30px; font-size: 14px; line-height: 30px; text-align: center; letter-spacing: .1px; }
+.k-tombolUtama .kaki { position: absolute; left: 50%; top: -1.5px; width: 0; height: 0; z-index: 2; pointer-events: none; }
+.k-tombolUtama .jari { position: absolute; width: 22px; height: 22px; margin-left: -10px; transform-origin: 10px 16px;
+  transform: translate(var(--x), var(--y)) rotate(var(--r)); transition: transform .28s cubic-bezier(.2,1.9,.4,1); }
+.k-tombolUtama .j1 { --x: -31px; --y: -.5px; --r: -24deg; }
+.k-tombolUtama .j2 { --x: -11px; --y: -5px; --r: -8deg; }
+.k-tombolUtama .j3 { --x: 11px;  --y: -5px; --r: 8deg; }
+.k-tombolUtama .j4 { --x: 31px;  --y: -.5px; --r: 24deg; }
+.k-tombolUtama .kubah { inset: 0; background: url("../aset/tombol-utama-jari-diam.svg") 0 0 / 22px 22px no-repeat; }
+.k-tombolUtama .cakar { left: 5.5px; top: 1px; width: 9px; height: 13px; background: url("../aset/tombol-utama-cakar.svg") 0 0 / 9px 13px no-repeat; opacity: 0; transform: translateY(5px); }
+/* sentuh: jari merekah */
+.k-tombolUtama.is-sentuh .muka.sentuh { opacity: 1; }
+.k-tombolUtama.is-sentuh .j1 { transform: translate(-37px, -2px) rotate(-36deg); }
+.k-tombolUtama.is-sentuh .j2 { transform: translate(-13px, -7px) rotate(-12deg); }
+.k-tombolUtama.is-sentuh .j3 { transform: translate(13px, -7px) rotate(12deg); }
+.k-tombolUtama.is-sentuh .j4 { transform: translate(37px, -2px) rotate(36deg); }
+/* tekan: empuk memipih */
+.k-tombolUtama.is-tekan .empuk { transform: translateY(4px) scale(1.025, .9); transition: transform .06s ease-out; }
+.k-tombolUtama.is-tekan .muka.tekan { opacity: 1; }
+.k-tombolUtama.is-tekan .sisi { transform: translateY(1px) scale(.99, .88); transform-origin: 50% 100%; }
+.k-tombolUtama.is-tekan .bayang { transform: scale(.95, .84); opacity: .75; transition-duration: .06s; }
+.k-tombolUtama.is-tekan .jari { transition: transform .06s ease-out; }
+.k-tombolUtama.is-tekan .j1 { transform: translate(-35px, 4px) rotate(-32deg) scale(1.1, .84); }
+.k-tombolUtama.is-tekan .j2 { transform: translate(-12px, .5px) rotate(-10deg) scale(1.1, .84); }
+.k-tombolUtama.is-tekan .j3 { transform: translate(12px, .5px) rotate(10deg) scale(1.1, .84); }
+.k-tombolUtama.is-tekan .j4 { transform: translate(35px, 4px) rotate(32deg) scale(1.1, .84); }
+/* lepas: membal, cakar keluar sekejap */
+.k-tombolUtama.is-lepas .empuk { animation: k-utama-membal .3s ease-out; }
+.k-tombolUtama.is-lepas .cakar { animation: k-utama-cakar .32s cubic-bezier(.2,.9,.3,1); }
+@keyframes k-utama-membal { 0% { transform: translateY(4px) scale(1.025,.9); } 38% { transform: translateY(-2px) scale(.985,1.07); } 70% { transform: translateY(.6px) scale(1.006,.98); } 100% { transform: none; } }
+@keyframes k-utama-cakar { 0% { opacity: 0; transform: translateY(5px); } 18%, 68% { opacity: 1; transform: translateY(-6px); } 100% { opacity: 0; transform: translateY(4px); } }
+/* mati */
+.k-tombolUtama.is-mati { cursor: default; color: #4A4154; }
+.k-tombolUtama.is-mati .muka { opacity: 0; }
+.k-tombolUtama.is-mati .muka.mati { opacity: 1; }
+.k-tombolUtama.is-mati .sisi { border-image-source: url("../aset/tombol-utama-sisi-mati.svg"); }
+.k-tombolUtama.is-mati .kubah { background-image: url("../aset/tombol-utama-jari-mati.svg"); }
+.k-tombolUtama.is-mati .bayang { opacity: .5; }
+.k-tombolUtama .fokus { left: -5px; right: -5px; top: 8px; height: 40px; border-style: solid; border-width: 19px 24px; border-image: url("../aset/tombol-utama-fokus.svg") 19 24 stretch; opacity: 0; }
+.k-tombolUtama.is-fokus .fokus { opacity: 1; }
+
+/* ===== tombol kecil: pouch camilan (32px) ===== */
+.k-tombolKecil { height: 32px; min-width: 76px; }
+.k-tombolKecil .bayang { left: -8px; right: -12px; top: -2px; height: 40px; border-style: solid; border-width: 18px 30px; border-image: url("../aset/tombol-kecil-bayang.svg") 18 30 fill stretch; transform-origin: 50% 60%; transition: transform .26s, opacity .26s; }
+.k-tombolKecil .sisi, .k-tombolKecil .muka { border-style: solid; border-width: 13px 22px; }
+.k-tombolKecil .sisi { left: 0; right: 0; top: 4px; height: 28px; border-image: url("../aset/tombol-kecil-sisi-diam.svg") 13 22 fill stretch; }
+.k-tombolKecil .empuk { display: block; position: relative; height: 28px; transform-origin: 50% 110%; transition: transform .26s cubic-bezier(.2,1.8,.4,1); }
+.k-tombolKecil .muka { inset: 0; opacity: 0; }
+.k-tombolKecil .muka.diam { border-image: url("../aset/tombol-kecil-kantong-diam.svg") 13 22 fill stretch; opacity: 1; }
+.k-tombolKecil .muka.sentuh { border-image: url("../aset/tombol-kecil-kantong-sentuh.svg") 13 22 fill stretch; transition: opacity .15s; }
+.k-tombolKecil .muka.tekan { border-image: url("../aset/tombol-kecil-kantong-tekan.svg") 13 22 fill stretch; }
+.k-tombolKecil .muka.mati { border-image: url("../aset/tombol-kecil-kantong-mati.svg") 13 22 fill stretch; }
+.k-tombolKecil .penyok { left: 50%; top: 3px; width: 46px; height: 22px; margin-left: -23px; background: url("../aset/tombol-kecil-penyok.svg") 0 0 / 46px 22px no-repeat; opacity: 0; transform: scale(.5); transition: opacity .2s, transform .2s; }
+.k-tombolKecil .ikan { left: -6px; top: -5px; width: 23px; height: 17px; z-index: 2; background: url("../aset/tombol-kecil-ikan.svg") 0 0 / 23px 17px no-repeat; transform: rotate(-22deg); transition: transform .28s cubic-bezier(.2,1.9,.4,1); }
+.k-tombolKecil.is-sentuh .ikan { transform: translate(-1px, -2px) rotate(-36deg); }
+.k-tombolKecil.is-tekan .ikan { transform: translate(0, 1px) rotate(-8deg); transition-duration: .06s; }
+.k-tombolKecil.is-lepas .ikan { animation: k-ikan .32s ease-out; }
+.k-tombolKecil.is-mati .ikan { opacity: .4; }
+@keyframes k-ikan { 0% { transform: translate(0,1px) rotate(-8deg); } 30% { transform: translate(-2px,-5px) rotate(-44deg); } 60% { transform: rotate(-12deg); } 80% { transform: rotate(-28deg); } 100% { transform: rotate(-22deg); } }
+.k-tombolKecil .label { padding: 0 23px; font-size: 14px; line-height: 27px; text-align: center; }
+.k-tombolKecil.is-sentuh .muka.sentuh { opacity: 1; }
+.k-tombolKecil.is-sentuh .empuk { transform: translateY(-1px) rotate(-1.2deg); }
+.k-tombolKecil.is-tekan .empuk { transform: translateY(3.5px) scale(1.035, .88); transition: transform .06s ease-out; }
+.k-tombolKecil.is-tekan .muka.tekan { opacity: 1; }
+.k-tombolKecil.is-tekan .penyok { opacity: 1; transform: scale(1); transition-duration: .06s; }
+.k-tombolKecil.is-tekan .bayang { transform: scale(.96, .82); opacity: .75; transition-duration: .06s; }
+.k-tombolKecil.is-lepas .empuk { animation: k-kecil-membal .32s ease-out; }
+@keyframes k-kecil-membal { 0% { transform: translateY(3.5px) scale(1.035,.88); } 34% { transform: translateY(-2.5px) scale(.96,1.1); } 62% { transform: translateY(.8px) scale(1.015,.96); } 82% { transform: translateY(-.4px) scale(.995,1.015); } 100% { transform: none; } }
+.k-tombolKecil.is-mati { cursor: default; color: #4A4154; }
+.k-tombolKecil.is-mati .muka { opacity: 0; }
+.k-tombolKecil.is-mati .muka.mati { opacity: 1; }
+.k-tombolKecil.is-mati .sisi { border-image-source: url("../aset/tombol-kecil-sisi-mati.svg"); }
+.k-tombolKecil.is-mati .bayang { opacity: .5; }
+.k-tombolKecil .fokus { left: -5px; right: -5px; top: -4px; height: 38px; border-style: solid; border-width: 14px 22px; border-image: url("../aset/tombol-kecil-fokus.svg") 14 22 stretch; opacity: 0; }
+.k-tombolKecil.is-fokus .fokus { opacity: 1; }
+
+/* ===== ukuran: liontin kalung & lonceng (34px) ===== */
+.k-ukuran { position: relative; display: inline-flex; gap: 0; padding: 0 10px 0 8px; margin-left: 8px; height: 40px; }
+.k-ukuran .tali { left: 0; right: 12px; top: 0; height: 11px; border-style: solid; border-width: 5px 10px; border-image: url("../aset/ukuran-tali.svg") 5 10 fill stretch; }
+.k-ukuran .gesper { left: -8px; top: -3px; width: 18px; height: 17px; background: url("../aset/ukuran-gesper.svg") 0 0 / 18px 17px no-repeat; }
+.k-ukuran .ujung { right: -4px; top: 0; width: 23px; height: 11px; background: url("../aset/ukuran-ujung.svg") 0 0 / 23px 11px no-repeat; }
+.k-ukuran .chip { width: 36px; height: 34px; }
+.k-ukuran .gantung { display: block; position: absolute; inset: 0; transform-origin: 50% 4px; }
+.k-ukuran .cincin { left: 12px; top: -1px; width: 12px; height: 13px; z-index: 1; background: url("../aset/ukuran-cincin.svg") 0 0 / 12px 13px no-repeat; }
+.k-ukuran .tag { left: 0; top: 6px; width: 36px; height: 31px; background: 0 0 / 36px 31px no-repeat; opacity: 0; transition: transform .24s cubic-bezier(.2,1.8,.4,1); }
+.k-ukuran .tag.diam { background-image: url("../aset/ukuran-liontin-diam.svg"); opacity: 1; }
+.k-ukuran .tag.sentuh { background-image: url("../aset/ukuran-liontin-sentuh.svg"); }
+.k-ukuran .tag.tekan { background-image: url("../aset/ukuran-liontin-tekan.svg"); }
+.k-ukuran .lonceng { left: -1px; top: 0; width: 38px; height: 36px; background: 0 0 / 38px 36px no-repeat; opacity: 0; z-index: 1; }
+.k-ukuran .lonceng.biasa { background-image: url("../aset/ukuran-lonceng-aktif.svg"); }
+.k-ukuran .lonceng.terang { background-image: url("../aset/ukuran-lonceng-sentuh.svg"); }
+.k-ukuran .label { position: absolute; left: 0; right: 0; top: 12.5px; z-index: 2; font-size: 12.5px; line-height: 17px; text-align: center; letter-spacing: -.2px; transition: transform .24s cubic-bezier(.2,1.8,.4,1); }
+.k-ukuran .is-sentuh .tag.sentuh { opacity: 1; }
+.k-ukuran .is-aktif .tag { opacity: 0; }
+.k-ukuran .is-aktif .lonceng.biasa { opacity: 1; }
+.k-ukuran .is-aktif.is-sentuh .lonceng.terang { opacity: 1; }
+.k-ukuran .is-aktif .cincin { opacity: 0; }
+.k-ukuran .is-aktif .label { top: 10px; }
+.k-ukuran .is-aktif .tag.sentuh { opacity: 0; }
+.k-ukuran .chip.is-tekan:not(.is-aktif) .tag.tekan { opacity: 1; }
+.k-ukuran .chip.is-tekan .tag, .k-ukuran .chip.is-tekan .label { transform: translateY(2.5px); transition-duration: .06s; }
+.k-ukuran .chip.is-tekan .lonceng { transform: translateY(2.5px) scale(1.05, .92); }
+.k-ukuran .fokus { left: -2px; top: -2px; width: 40px; height: 40px; background: url("../aset/ukuran-fokus.svg") 0 0 / 40px 40px no-repeat; opacity: 0; }
+.k-ukuran .is-fokus .fokus { opacity: 1; }
+
+/* ===== pilihan: rak kayu, bantal, kucing (64px) ===== */
+.k-pilihan { position: relative; display: inline-block; height: 64px; vertical-align: top; }
+.k-pilihan .rakbayang { left: -8px; right: -12px; top: 47px; height: 26px; border-style: solid; border-width: 12px 24px; border-image: url("../aset/pilihan-rak-bayang.svg") 12 24 fill stretch; }
+.k-pilihan .rak { left: 0; right: 0; top: 50px; height: 14px; border-style: solid; border-width: 6px 14px; border-image: url("../aset/pilihan-rak.svg") 6 14 fill stretch; }
+.k-pilihan .baris { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; padding: 0 12px; }
+.k-pilihan .opsi { height: 56px; min-width: 100px; }
+.k-pilihan .empuk { display: block; position: relative; margin-top: 22px; height: 34px; transform-origin: 50% 88%; transition: transform .26s cubic-bezier(.2,1.8,.4,1); }
+.k-pilihan .bantal { inset: 0; border-style: solid; border-width: 15px 22px; opacity: 0; }
+.k-pilihan .bantal.diam { border-image: url("../aset/pilihan-bantal-diam.svg") 15 22 fill stretch; opacity: 1; }
+.k-pilihan .bantal.sentuh { border-image: url("../aset/pilihan-bantal-sentuh.svg") 15 22 fill stretch; transition: opacity .15s; }
+.k-pilihan .bantal.tekan { border-image: url("../aset/pilihan-bantal-tekan.svg") 15 22 fill stretch; }
+.k-pilihan .bantal.aktif { border-image: url("../aset/pilihan-bantal-aktif.svg") 15 22 fill stretch; }
+.k-pilihan .label { padding: 0 14px; font-size: 14px; line-height: 29px; text-align: center; }
+.k-pilihan .opsi.is-sentuh .bantal.sentuh { opacity: 1; }
+.k-pilihan .opsi.is-sentuh:not(.is-aktif) .empuk { transform: translateY(-1.5px); }
+.k-pilihan .opsi.is-aktif .bantal.aktif { opacity: 1; }
+.k-pilihan .opsi.is-tekan:not(.is-aktif) .bantal.tekan { opacity: 1; }
+.k-pilihan .opsi.is-tekan .empuk { transform: translateY(2px) scale(1.03, .88); transition: transform .06s ease-out; }
+.k-pilihan .opsi.is-lepas .empuk, .k-pilihan .opsi.is-mendarat .empuk { animation: k-bantal-membal .32s ease-out; }
+@keyframes k-bantal-membal { 0% { transform: translateY(2px) scale(1.03,.88); } 40% { transform: translateY(-1px) scale(.985,1.07); } 72% { transform: scale(1.005,.985); } 100% { transform: none; } }
+.k-pilihan .fokus { left: -3px; right: -3px; top: 20px; height: 38px; border-style: solid; border-width: 15px 22px; border-image: url("../aset/pilihan-fokus.svg") 15 22 stretch; opacity: 0; }
+.k-pilihan .is-fokus .fokus { opacity: 1; }
+.k-pilihan .kucing { position: absolute; left: 0; top: -2px; width: 52px; height: 32px; z-index: 3; pointer-events: none; }
+.k-pilihan .badan { display: block; position: absolute; inset: 0; transform-origin: 50% 90%; }
+.k-pilihan .tidur { display: block; position: absolute; inset: 0; }
+.k-pilihan .rebah { inset: 0; background: url("../aset/pilihan-kucing-tidur.svg") 0 0 / 52px 32px no-repeat; transform-origin: 50% 91%; animation: k-napas 3.4s ease-in-out infinite; }
+.k-pilihan .ekor { inset: 0; background: url("../aset/pilihan-kucing-ekor.svg") 0 0 / 52px 32px no-repeat; transform-origin: 46px 18px; animation: k-ekor 7s ease-in-out infinite; }
+.k-pilihan .lompat { left: -2px; top: -2px; width: 56px; height: 32px; background: 0 0 / 56px 32px no-repeat; opacity: 0; }
+.k-pilihan .kucing.ke-kanan .lompat { background-image: url("../aset/pilihan-kucing-lompat-kanan.svg"); }
+.k-pilihan .kucing.ke-kiri .lompat { background-image: url("../aset/pilihan-kucing-lompat-kiri.svg"); }
+.k-pilihan .kucing.is-lompat .lompat { opacity: 1; }
+.k-pilihan .kucing.is-lompat .tidur { opacity: 0; }
+@keyframes k-napas { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.012, 1.045); } }
+@keyframes k-ekor { 0%, 70%, 100% { transform: rotate(0deg); } 76% { transform: rotate(9deg); } 82% { transform: rotate(-3deg); } 88% { transform: rotate(5deg); } }
+
+/* lapisan bergerak diberi lapisan komposit sendiri supaya SVG tidak digambar ulang tiap frame */
+.k-tombolUtama .empuk, .k-tombolUtama .jari, .k-ukuran .gantung, .k-pilihan .empuk, .k-pilihan .kucing, .k-pilihan .badan, .k-pilihan .rebah, .k-pilihan .ekor, .k-tombolKecil .empuk { will-change: transform; }
+
+@media (prefers-reduced-motion: reduce) {
+  .k-tombolUtama *, .k-tombolKecil *, .k-ukuran *, .k-pilihan * { animation: none !important; transition: none !important; }
+}
