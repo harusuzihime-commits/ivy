@@ -13,6 +13,13 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.2.9",
+        &[
+            "Mockup: background, bayangan, dan hiasan di luar baju sekarang mengikuti gambar Photoshop-nya, jadi tidak lagi hilang atau putih. Simpan PSD dengan pilihan Maximize Compatibility menyala.",
+            "Layout Pola: kotak kode menyesuaikan panjang kodenya, tidak lagi kepanjangan.",
+        ],
+    ),
+    (
         "1.2.8",
         &[
             "Layout Pola: pelapis Kemeja Lebar Revisi ukuran 3XL dan 4XL, serta plaket Koko Anak 3XL, tidak lagi terbalik. Motifnya sekarang tegak sama seperti ukuran lain.",

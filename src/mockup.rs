@@ -125,6 +125,53 @@ pub struct Mockup {
     simpan_sumber: std::cell::RefCell<HashMap<usize, Option<Buf>>>,
     simpan_mask: std::cell::RefCell<HashMap<usize, Option<(Mask, Vec<u8>)>>>,
     simpan_kecil: SimpanKecil,
+    /// koreksi latar dari gambar jadi Photoshop, dihitung sekali per susunan slot
+    latar: Option<(Vec<String>, Option<Latar>)>,
+    /// smart object latar/background (bukan tempat motif)
+    uid_latar: std::collections::HashSet<String>,
+}
+
+/// Selisih gambar jadi Photoshop dengan render Ivy (motif asli) di luar area motif, per kanal RGB.
+/// Ditambahkan ke hasil supaya background, bayangan lantai, properti dsb. sama persis dengan Photoshop
+/// walaupun PSD memakai layer yang belum didukung (gradasi, pattern, ...).
+struct Latar {
+    selisih: Vec<i16>,
+}
+
+/// Smart object yang menutupi seluruh kanvas tanpa mask/klip = foto latar, bukan tempat motif.
+fn cari_uid_latar(doc: &Doc) -> std::collections::HashSet<String> {
+    let luas_kanvas = doc.w as f64 * doc.h as f64;
+    let mut induk: Vec<bool> = Vec::new();
+    let mut latar = std::collections::HashSet::new();
+    let mut lain: HashMap<String, f64> = HashMap::new();
+    for ly in doc.layers.iter().rev() {
+        match ly.bagian {
+            1 | 2 => {
+                induk.push(ly.mask.as_ref().is_some_and(|m| !m.mati) || ly.clip);
+                continue;
+            }
+            3 => {
+                induk.pop();
+                continue;
+            }
+            _ => {}
+        }
+        let (false, Some(s)) = (ly.sembunyi, &ly.slot) else { continue };
+        let xs = [s.quad[0], s.quad[2], s.quad[4], s.quad[6]];
+        let ys = [s.quad[1], s.quad[3], s.quad[5], s.quad[7]];
+        let rentang = |v: &[f64; 4], maks: f64| (v.iter().cloned().fold(f64::MIN, f64::max).min(maks) - v.iter().cloned().fold(f64::MAX, f64::min).max(0.0)).max(0.0);
+        let luas = rentang(&xs, doc.w as f64) * rentang(&ys, doc.h as f64) / luas_kanvas;
+        let bebas = !ly.clip && !ly.mask.as_ref().is_some_and(|m| !m.mati) && !induk.iter().any(|x| *x);
+        if luas > 0.95 && bebas && &ly.blend == b"norm" {
+            latar.insert(s.uid.clone());
+        } else {
+            let e = lain.entry(s.uid.clone()).or_default();
+            *e = e.max(luas);
+        }
+    }
+    latar.retain(|u| !lain.contains_key(u));
+    // hanya kalau ada smart object lain yang cukup besar untuk jadi tempat motif
+    if lain.values().any(|l| *l > 0.1) { latar } else { Default::default() }
 }
 
 /// Satu bagian baju di mockup (gabungan layer smart object yang areanya sama), dikenali dari bentuk & letaknya.
@@ -177,9 +224,10 @@ impl Mockup {
         let pohon = tumpuk.pop().unwrap();
         // slot motif = smart object dengan isi yang paling banyak dipakai
         // seri -> pilih yang total luasnya terbesar (motif, bukan logo)
+        let uid_latar = cari_uid_latar(&doc);
         let mut hitung: HashMap<String, (usize, f64)> = HashMap::new();
         for ly in doc.layers.iter().filter(|l| !l.sembunyi) {
-            if let Some(s) = &ly.slot {
+            if let Some(s) = ly.slot.as_ref().filter(|s| !uid_latar.contains(&s.uid)) {
                 let q = s.quad;
                 let luas = 0.5 * ((q[0] * q[3] - q[2] * q[1]) + (q[2] * q[5] - q[4] * q[3]) + (q[4] * q[7] - q[6] * q[5]) + (q[6] * q[1] - q[0] * q[7])).abs();
                 let e = hitung.entry(s.uid.clone()).or_default();
@@ -207,7 +255,7 @@ impl Mockup {
                 peringatan.push(format!("Layer \"{}\": mode blend {} dianggap Normal", ly.nama, String::from_utf8_lossy(&ly.blend)));
             }
         }
-        Ok(Mockup { doc, pohon, uid_motif, peringatan, geser_layer: HashMap::new(), warna_layer: HashMap::new(), simpan_sumber: Default::default(), simpan_mask: Default::default(), simpan_kecil: Default::default() })
+        Ok(Mockup { doc, pohon, uid_motif, peringatan, geser_layer: HashMap::new(), warna_layer: HashMap::new(), simpan_sumber: Default::default(), simpan_mask: Default::default(), simpan_kecil: Default::default(), latar: None, uid_latar })
     }
 
     /// Layer smart object yang bisa diganti motif: (indeks layer, nama, kotak x0 y0 x1 y1).
@@ -464,7 +512,7 @@ impl Mockup {
     pub fn slot_gabungan(&self) -> Option<(String, String, u32)> {
         let mut luas: HashMap<String, (f64, f64, f64, f64)> = HashMap::new(); // uid -> (luas, minx, maxx, jumlah cx)
         for ly in self.doc.layers.iter().filter(|l| !l.sembunyi) {
-            if let Some(s) = &ly.slot {
+            if let Some(s) = ly.slot.as_ref().filter(|s| !self.uid_latar.contains(&s.uid)) {
                 let q = s.quad;
                 let a = 0.5 * ((q[0] * q[3] - q[2] * q[1]) + (q[2] * q[5] - q[4] * q[3]) + (q[4] * q[7] - q[6] * q[5]) + (q[6] * q[1] - q[0] * q[7])).abs();
                 let xs = [q[0], q[2], q[4], q[6]];
@@ -486,14 +534,69 @@ impl Mockup {
     }
 
     pub fn render_isi(&mut self, isi: Option<&Isi>) -> Result<Hasil> {
+        let mut rgb = self.render_mentah(isi)?;
+        if let Some(isi) = isi {
+            let mut kunci: Vec<String> = isi.keys().cloned().collect();
+            kunci.sort();
+            if self.latar.as_ref().is_none_or(|(k, _)| *k != kunci) {
+                let l = self.hitung_latar(isi)?;
+                self.latar = Some((kunci, l));
+            }
+            if let Some((_, Some(l))) = &self.latar {
+                for (a, d) in rgb.iter_mut().zip(&l.selisih) {
+                    *a = (*a as i16 + d).clamp(0, 255) as u8;
+                }
+            }
+        }
+        Ok(Hasil { w: self.doc.w, h: self.doc.h, rgb, peringatan: self.peringatan.clone(), slot: self.jumlah_slot() })
+    }
+
+    fn render_mentah(&mut self, isi: Option<&Isi>) -> Result<Vec<u8>> {
         let (w, h) = (self.doc.w as i32, self.doc.h as i32);
         let mut kanvas = Buf::baru(0, 0, w, h, [1.0, 1.0, 1.0, 1.0]);
         let pohon = std::mem::take(&mut self.pohon);
         let r = self.gambar(&pohon, &mut kanvas, isi);
         self.pohon = pohon;
         r?;
-        let rgb = kanvas.d.iter().flat_map(|p| [0, 1, 2].map(|c| (p[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
-        Ok(Hasil { w: self.doc.w, h: self.doc.h, rgb, peringatan: self.peringatan.clone(), slot: self.jumlah_slot() })
+        Ok(kanvas.d.iter().flat_map(|p| [0, 1, 2].map(|c| (p[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect())
+    }
+
+    /// Cari area yang tidak kena motif (render dengan motif putih vs hitam = sama), lalu hitung koreksinya
+    /// terhadap gambar jadi yang disimpan Photoshop. None = PSD disimpan tanpa gambar jadi.
+    fn hitung_latar(&mut self, isi: &Isi) -> Result<Option<Latar>> {
+        let Ok(Some(ps)) = self.doc.gabungan() else { return Ok(None) };
+        // tanpa "Maximize Compatibility" gambar jadinya kosong satu warna
+        if ps.chunks_exact(3).all(|p| p == &ps[..3]) {
+            return Ok(None);
+        }
+        let lama = self.render_mentah(None)?;
+        let slot: Vec<usize> = (0..self.doc.layers.len()).filter(|&i| self.doc.layers[i].slot.as_ref().is_some_and(|s| isi.contains_key(&s.uid))).collect();
+        let simpan_warna = std::mem::take(&mut self.warna_layer);
+        let mut uji = |c: u8| {
+            self.warna_layer = slot.iter().map(|&i| (i, [c; 3])).collect();
+            self.render_mentah(Some(isi))
+        };
+        let (putih, hitam) = (uji(255), uji(0));
+        self.warna_layer = simpan_warna;
+        let (putih, hitam) = (putih?, hitam?);
+        let (w, h) = (self.doc.w as usize, self.doc.h as usize);
+        let bebas: Vec<bool> = putih.chunks_exact(3).zip(hitam.chunks_exact(3)).map(|(a, b)| (0..3).all(|c| a[c].abs_diff(b[c]) <= 2)).collect();
+        // tepi motif (2 px) ikut dikoreksi: di sana latar masih tembus sebagian
+        const R: usize = 2;
+        let mut selisih = vec![0i16; w * h * 3];
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                let kena = bebas[i]
+                    || (y.saturating_sub(R)..(y + R + 1).min(h)).any(|yy| bebas[yy * w + x.saturating_sub(R)..yy * w + (x + R + 1).min(w)].iter().any(|b| *b));
+                if kena {
+                    for c in 0..3 {
+                        selisih[i * 3 + c] = ps[i * 3 + c] as i16 - lama[i * 3 + c] as i16;
+                    }
+                }
+            }
+        }
+        Ok(Some(Latar { selisih }))
     }
 
     /// Selisih rata-rata (0..255) render tanpa ganti motif vs gabungan Photoshop.

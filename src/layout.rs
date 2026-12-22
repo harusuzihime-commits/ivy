@@ -1150,6 +1150,8 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         })
         .collect();
     let mut terpakai: Vec<usize> = Vec::new();
+    // kotak kode dipaskan ke panjang tulisannya: (benda, bentuk baru)
+    let mut pas: Vec<(*const Shape, Shape)> = Vec::new();
     for t in &texts {
         // kotak putih/bingkai yang memuat teks ini ikut pindah
         let ikut: Vec<&Shape> = labels
@@ -1165,10 +1167,33 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             ex * ex + ey * ey
         };
         let pilih = (0..pelapis.len()).filter(|i| !terpakai.contains(i)).min_by(|&a, &b| jarak(&pelapis[a]).total_cmp(&jarak(&pelapis[b])));
-        let Some(i) = pilih else { continue };
-        if jarak(&pelapis[i]) > 25.0 {
-            continue;
+        let pilih = pilih.filter(|&i| jarak(&pelapis[i]) <= 25.0);
+        let putih = ikut.iter().find(|b| b.fill_type == 1).copied();
+        // tulisan diukur di 50 px/cm supaya ukuran kotak sama di semua DPI
+        if let (Some(k), Some(tk)) = (putih, render_kode(t, m.kode, 50.0, &|x, y, dx, dy| ((x + dx) * 50.0, -(y + dy) * 50.0))) {
+            let berdiri = k.h > k.w;
+            // sisa 0,3 cm di tiap ujung tulisan
+            let mut panjang = if berdiri { tk.h } else { tk.w } as f64 / 50.0 + 0.6;
+            let mut c = (k.cx, k.cy);
+            if let Some(i) = pilih {
+                panjang = panjang.min(if berdiri { pelapis[i].3 } else { pelapis[i].2 });
+            } else {
+                // tanpa pelapis: tulisan tetap di tempatnya, asal kotaknya tidak keluar dari kotak asli
+                let sisa = ((if berdiri { k.h } else { k.w } - panjang) / 2.0).max(0.0);
+                if berdiri {
+                    c.1 = (-(tk.y0 as f64 + tk.h as f64 / 2.0) / 50.0).clamp(k.cy - sisa, k.cy + sisa);
+                } else {
+                    c.0 = ((tk.x0 as f64 + tk.w as f64 / 2.0) / 50.0).clamp(k.cx - sisa, k.cx + sisa);
+                }
+            }
+            for b in &ikut {
+                pas.push((*b as *const Shape, kotak_panjang(b, c, panjang + if berdiri { b.h - k.h } else { b.w - k.w }, berdiri)));
+            }
+            let mut tengah = (*t).clone();
+            (tengah.cx, tengah.cy, tengah.alignment) = (c.0, c.1, 3);
+            pas.push((*t as *const Shape, tengah));
         }
+        let Some(i) = pilih else { continue };
         terpakai.push(i);
         let (ox, oy) = (pelapis[i].0 - gx, pelapis[i].1 - gy);
         geser_statis.push((*t as *const Shape, ox, oy));
@@ -1180,6 +1205,12 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         geser_statis.iter().find(|(p, _, _)| std::ptr::eq(*p, s)).map(|(_, x, y)| (*x, *y)).unwrap_or((0.0, 0.0))
     };
 
+    // benda statis akhir: (bentuk yang sudah dipaskan, geser)
+    let akhir = |v: &[&Shape]| -> Vec<(Shape, (f64, f64))> {
+        v.iter().map(|s| (pas.iter().find(|(p, _)| std::ptr::eq(*p, *s)).map(|(_, b)| b.clone()).unwrap_or_else(|| (*s).clone()), off(s))).collect()
+    };
+    let (labels, frames, texts) = (akhir(&labels), akhir(&frames), akhir(&texts));
+
     // kanvas = kotak pembatas semua pola (+ tebal garis)
     let hw_of = |s: &Shape| if s.outline_type != 0 { s.outline_w / 2.0 } else { 0.0 };
     let mut ext: Vec<(f64, f64, f64, f64)> = Vec::new();
@@ -1189,9 +1220,8 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         let l = j.leaf;
         ext.push((l.cx - l.w / 2.0 + dx - hw, l.cy - l.h / 2.0 + dy - hw, l.cx + l.w / 2.0 + dx + hw, l.cy + l.h / 2.0 + dy + hw));
     }
-    for s in labels.iter().chain(frames.iter()) {
+    for (s, (ox, oy)) in labels.iter().chain(frames.iter()) {
         let hw = hw_of(s);
-        let (ox, oy) = off(s);
         ext.push((s.cx - s.w / 2.0 - hw + ox, s.cy - s.h / 2.0 - hw + oy, s.cx + s.w / 2.0 + hw + ox, s.cy + s.h / 2.0 + hw + oy));
     }
     if ext.is_empty() {
@@ -1260,8 +1290,8 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
     }
 
     let mut label = Vec::new();
-    for s in &labels {
-        let (ox, oy) = off(s);
+    for (s, (ox, oy)) in &labels {
+        let (ox, oy) = (*ox, *oy);
         let (xa, ya) = to_px(s.cx - s.w / 2.0, s.cy + s.h / 2.0, ox, oy);
         let (xb, yb) = to_px(s.cx + s.w / 2.0, s.cy - s.h / 2.0, ox, oy);
         label.push((xa.round() as i64, ya.round() as i64, xb.round() as i64, yb.round() as i64));
@@ -1285,14 +1315,12 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         let (dx, dy) = moved(j.leaf);
         tambah_garis(j.leaf, dx, dy);
     }
-    for s in labels.iter().chain(frames.iter()) {
-        let (ox, oy) = off(s);
-        tambah_garis(s, ox, oy);
+    for (s, (ox, oy)) in labels.iter().chain(frames.iter()) {
+        tambah_garis(s, *ox, *oy);
     }
 
     let mut teks = Vec::new();
-    for t in &texts {
-        let (ox, oy) = off(t);
+    for (t, (ox, oy)) in &texts {
         let tp = |x: f64, y: f64, dx: f64, dy: f64| to_px(x, y, dx + ox, dy + oy);
         if let Some(tk) = render_kode(t, m.kode, ppc, &tp) {
             teks.push(tk);
@@ -1379,6 +1407,17 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         left,
         top,
     })
+}
+
+/// Kotak yang sama dengan panjang baru (sisi panjang `berdiri` atau mendatar), berpusat di `c`.
+fn kotak_panjang(b: &Shape, c: (f64, f64), panjang: f64, berdiri: bool) -> Shape {
+    let mut s = b.clone();
+    (s.cx, s.cy) = c;
+    if berdiri { s.h = panjang } else { s.w = panjang }
+    let (x0, x1, y0, y1) = (c.0 - s.w / 2.0, c.0 + s.w / 2.0, c.1 - s.h / 2.0, c.1 + s.h / 2.0);
+    let t = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    s.segs = (0..4).map(|i| Seg::L(t[i], t[(i + 1) % 4])).collect();
+    s
 }
 
 fn render_kode(t: &Shape, text: &str, ppc: f64, to_px: &dyn Fn(f64, f64, f64, f64) -> (f64, f64)) -> Option<TeksKode> {
