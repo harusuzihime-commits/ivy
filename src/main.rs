@@ -12,6 +12,8 @@ mod mockup;
 mod psd;
 mod po;
 mod tema;
+mod tema_aset;
+mod tema_hidup;
 mod update;
 
 use std::path::PathBuf;

@@ -107,11 +107,32 @@ pub struct Setelan {
     /// izin kirim catatan error otomatis (None = belum ditanya)
     #[serde(default)]
     pub kirim_otomatis: Option<bool>,
+    #[serde(default)]
+    pub tampilan: Tampilan,
+}
+
+/// Rupa Ivy di PC ini.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Tampilan {
+    pub tema: String,
+    pub wallpaper: String,
+    pub redup: f32,
+    pub buram: f32,
+    pub tanpa_animasi: bool,
+    /// 0 kecil, 1 normal, 2 besar
+    pub ukuran: usize,
+}
+
+impl Default for Tampilan {
+    fn default() -> Self {
+        Tampilan { tema: "neo".into(), wallpaper: String::new(), redup: 0.35, buram: 0.0, tanpa_animasi: false, ukuran: 1 }
+    }
 }
 
 impl Default for Setelan {
     fn default() -> Self {
-        Setelan { toko: vec![Toko::bawaan()], toko_aktif: 0, pemakai: String::new(), folder_po_terakhir: String::new(), versi_terakhir: String::new(), kirim_otomatis: None }
+        Setelan { toko: vec![Toko::bawaan()], toko_aktif: 0, pemakai: String::new(), folder_po_terakhir: String::new(), versi_terakhir: String::new(), kirim_otomatis: None, tampilan: Tampilan::default() }
     }
 }
 

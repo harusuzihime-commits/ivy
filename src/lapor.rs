@@ -13,6 +13,14 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.3.0",
+        &[
+            "Tampilan Ivy bisa diganti: 10 tema baru, dari Geng Kucing sampai Stasiun Alien. Buka menu Tampilan atau tombol Ganti tampilan di Beranda.",
+            "Bisa pakai wallpaper sendiri, diredupkan atau diburamkan. Ukuran tampilan bisa kecil, normal atau besar.",
+            "PC terasa berat? Matikan Hiasan bergerak di menu Tampilan. Punya ide tema? Tekan Request tema.",
+        ],
+    ),
+    (
         "1.2.9",
         &[
             "Mockup: background, bayangan, dan hiasan di luar baju sekarang mengikuti gambar Photoshop-nya, jadi tidak lagi hilang atau putih. Simpan PSD dengan pilihan Maximize Compatibility menyala.",

@@ -10,6 +10,7 @@ use crate::update;
 use crate::layout::{self, Atur, AturPanel, IsiTepi, Mentahan, Pelukis, Pola, Sumber, Susunan};
 use crate::po;
 use crate::tema;
+use crate::tema_hidup;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, Vec2};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -66,7 +67,7 @@ fn tampil_tugas(ui: &mut egui::Ui, t: &Tugas) {
         ui.add_space(8.0);
         egui::ScrollArea::vertical().max_height(220.0).stick_to_bottom(true).id_salt(ui.next_auto_id()).show(ui, |ui| {
             for l in &k.log {
-                let warna = if l.starts_with("GAGAL") { tema::MERAH } else { ui.visuals().text_color() };
+                let warna = if l.starts_with("GAGAL") { tema::merah() } else { ui.visuals().text_color() };
                 ui.label(RichText::new(l).color(warna).monospace());
             }
         });
@@ -89,6 +90,7 @@ enum Hal {
     Corel,
     Tentang,
     Lapor,
+    Tampilan,
 }
 
 pub struct App {
@@ -129,6 +131,9 @@ pub struct App {
     apa_baru: Option<String>,
     /// popup izin kirim catatan error otomatis sedang tampil
     izin_tanya: bool,
+    antri_tadi: bool,
+    sorak: Option<f64>,
+    galat_tampilan: String,
 }
 
 #[derive(Default)]
@@ -147,7 +152,7 @@ impl App {
         tema::pasang(&cc.egui_ctx);
         let data = data::folder_data();
         let setelan = Setelan::muat(&data);
-        let app = App {
+        let mut app = App {
             data,
             setelan,
             hal: Hal::Asisten,
@@ -179,9 +184,31 @@ impl App {
             lapor: HalLapor::default(),
             crash: lapor::ambil_crash(),
             izin_tanya: false,
+            antri_tadi: false,
+            sorak: None,
+            galat_tampilan: String::new(),
             apa_baru: None,
         };
         let mut app = app;
+        #[cfg(debug_assertions)]
+        {
+            if let Ok(t) = std::env::var("IVY_TEMA") {
+                app.setelan.tampilan.tema = t;
+            }
+            app.hal = match std::env::var("IVY_HAL").as_deref() {
+                Ok("tampilan") => Hal::Tampilan,
+                Ok("antrian") => Hal::Antrian,
+                Ok("layout") => Hal::Layout,
+                Ok("upscale") => Hal::Upscale,
+                Ok("lapor") => Hal::Lapor,
+                _ => app.hal,
+            };
+            if let Ok(w) = std::env::var("IVY_WALL") {
+                app.setelan.tampilan.wallpaper = w;
+            }
+            app.sorak = std::env::var("IVY_SORAK").is_ok().then_some(5.0);
+        }
+        app.terapkan_tampilan(&cc.egui_ctx);
         lapor::kirim_antre();
         lapor::atur_kirim_otomatis(app.setelan.kirim_otomatis == Some(true), &app.setelan.pemakai, &app.setelan.toko().nama);
         if let Some(ket) = &app.crash {
@@ -214,26 +241,26 @@ impl App {
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui, ciut: f32) {
-        let abu = Color32::from_rgb(0x8A, 0x8A, 0x8A);
+        let abu = tema::side_redup();
         let tampak = (1.0 - ciut * 2.0).clamp(0.0, 1.0);
         ui.add_space(18.0);
         ui.horizontal(|ui| {
             if ciut < 0.5 {
-                ui.label(RichText::new("IVY").font(tema::f_judul(44.0)).color(tema::PUTIH.gamma_multiply(tampak)));
+                ui.label(RichText::new("IVY").font(tema::f_judul(44.0)).color(tema::side_teks().gamma_multiply(tampak)));
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
-                ui.painter().rect_filled(r.translate(Vec2::new(0.0, 8.0)), 0.0, tema::STABILO);
+                ui.painter().rect_filled(r.translate(Vec2::new(0.0, 8.0)), 0.0, tema::side_aksen());
             }
             // tombol ciutkan / lebarkan
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (r, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
                 let h = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.15);
                 let p = ui.painter();
-                p.rect(r, 2.0, tema::ABU_GELAP.lerp_to_gamma(tema::STABILO, h), Stroke::new(1.5, tema::PUTIH.lerp_to_gamma(tema::HITAM, h)), egui::StrokeKind::Inside);
+                p.rect(r, 2.0, tema::side_lunak().lerp_to_gamma(tema::side_aksen(), h), Stroke::new(1.5, tema::side_teks().lerp_to_gamma(tema::side(), h)), egui::StrokeKind::Inside);
                 // panah berputar mengikuti keadaan
                 let a = std::f32::consts::PI * ciut;
                 let c = r.center();
                 let rot = |x: f32, y: f32| c + Vec2::new(x * a.cos() - y * a.sin(), x * a.sin() + y * a.cos());
-                let w = tema::PUTIH.lerp_to_gamma(tema::HITAM, h);
+                let w = tema::side_teks().lerp_to_gamma(tema::side(), h);
                 for dx in [-3.0, 3.0] {
                     p.line_segment([rot(dx + 3.0, -6.0), rot(dx - 3.0, 0.0)], Stroke::new(2.0, w));
                     p.line_segment([rot(dx - 3.0, 0.0), rot(dx + 3.0, 6.0)], Stroke::new(2.0, w));
@@ -244,7 +271,7 @@ impl App {
             });
         });
         if tampak > 0.0 {
-            ui.label(RichText::new("Asisten tim marketing").color(Color32::from_rgb(0x9A, 0x9A, 0x9A).gamma_multiply(tampak)));
+            ui.label(RichText::new("Asisten tim marketing").color(tema::side_redup().gamma_multiply(tampak)));
         }
         ui.add_space(16.0);
 
@@ -255,7 +282,7 @@ impl App {
             let mut aktif = self.setelan.toko_aktif.min(nama.len() - 1);
             ui.scope(|ui| {
                 ui.multiply_opacity(tampak);
-                ui.visuals_mut().override_text_color = Some(tema::HITAM);
+                ui.visuals_mut().override_text_color = Some(tema::hitam());
                 egui::ComboBox::from_id_salt("toko-aktif")
                     .selected_text(RichText::new(&nama[aktif]).font(tema::f_tebal(14.0)))
                     .width(ui.available_width() - 4.0)
@@ -278,7 +305,7 @@ impl App {
         let grup = [
             ("KERJA", vec![(Hal::Asisten, "Beranda"), (Hal::Antrian, "Antrian"), (Hal::Layout, "Layout pola"), (Hal::Mockup, "Mockup"), (Hal::Po, "Ganti PO")]),
             ("GAMBAR", vec![(Hal::Vector, "Vector"), (Hal::Upscale, "Upscale"), (Hal::Konversi, "Konversi & nama")]),
-            ("PENGATURAN", vec![(Hal::Toko, "Toko"), (Hal::Lapor, "Lapor & saran"), (Hal::Tentang, "Tentang & update")]),
+            ("PENGATURAN", vec![(Hal::Toko, "Toko"), (Hal::Tampilan, "Tampilan"), (Hal::Lapor, "Lapor & saran"), (Hal::Tentang, "Tentang & update")]),
         ];
         let sisa = (ui.available_height() - if self.antrian.lock().unwrap().jalan { 110.0 } else { 70.0 }).max(120.0);
         egui::ScrollArea::vertical().id_salt("menu-samping").max_height(sisa).auto_shrink([false, true]).show(ui, |ui| {
@@ -287,7 +314,7 @@ impl App {
                 ui.label(RichText::new(judul).font(tema::f_tebal(11.0)).color(abu.gamma_multiply(tampak)));
             } else {
                 let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 14.0), Sense::hover());
-                ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, tema::ABU_GELAP));
+                ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, tema::side_lunak()));
             }
             ui.add_space(2.0);
             for (h, t) in isi {
@@ -307,17 +334,17 @@ impl App {
             if jalan {
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 4.0, 34.0), Sense::click());
                 let p = ui.painter();
-                p.rect_filled(r, 0.0, tema::ABU_GELAP);
+                p.rect_filled(r, 0.0, tema::side_lunak());
                 let f = if tot > 0 { sel as f32 / tot as f32 } else { 0.0 };
                 let mut isi = r.shrink(4.0);
                 isi.set_width(isi.width() * f.max(0.02));
-                p.rect_filled(isi, 0.0, tema::STABILO);
+                p.rect_filled(isi, 0.0, tema::side_aksen());
                 // garis berjalan tanda masih bekerja
                 let t = ui.input(|i| i.time) as f32;
                 let x = r.left() + (t * 90.0).rem_euclid(r.width());
-                p.rect_filled(egui::Rect::from_min_size(egui::pos2(x, r.bottom() - 3.0), Vec2::new(18.0, 3.0)).intersect(r), 0.0, tema::PUTIH);
+                p.rect_filled(egui::Rect::from_min_size(egui::pos2(x, r.bottom() - 3.0), Vec2::new(18.0, 3.0)).intersect(r), 0.0, tema::side_teks());
                 let teks = if ciut < 0.5 { format!("ANTRIAN {sel}/{tot}") } else { format!("{sel}/{tot}") };
-                p.text(r.left_center() + Vec2::new(8.0, 0.0), egui::Align2::LEFT_CENTER, teks, tema::f_tebal(11.0), if f > 0.35 { tema::HITAM } else { tema::PUTIH });
+                p.text(r.left_center() + Vec2::new(8.0, 0.0), egui::Align2::LEFT_CENTER, teks, tema::f_tebal(11.0), if f > 0.35 { tema::side() } else { tema::side_teks() });
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     self.hal = Hal::Antrian;
@@ -326,18 +353,22 @@ impl App {
             if ciut < 0.5 {
                 ui.label(RichText::new(format!("Versi {}", env!("CARGO_PKG_VERSION"))).small().color(abu));
                 if let update::Status::Ada(r) = &*self.update.lock().unwrap() {
-                    ui.label(RichText::new(format!("Versi {} tersedia", r.versi)).small().color(tema::STABILO));
+                    ui.label(RichText::new(format!("Versi {} tersedia", r.versi)).small().color(tema::side_aksen()));
                 }
                 if !self.pesan.is_empty() {
-                    ui.label(RichText::new(&self.pesan).small().color(tema::STABILO));
+                    ui.label(RichText::new(&self.pesan).small().color(tema::side_aksen()));
                 }
             }
         });
     }
 
     /// Latar halaman: titik-titik halus + bayangan dari sidebar.
-    fn latar(ui: &egui::Ui) {
+    fn latar(ui: &egui::Ui, redup: f32) {
         let r = ui.max_rect().expand2(Vec2::new(40.0, 30.0));
+        let m = ui.max_rect();
+        if tema_hidup::latar(ui, egui::Rect::from_min_max(m.min - Vec2::new(32.0, 24.0), m.max + Vec2::new(28.0, 16.0)), redup) {
+            return;
+        }
         let p = ui.painter();
         let titik = Color32::from_rgb(0xD3, 0xD3, 0xCC);
         let jarak = 26.0;
@@ -376,9 +407,9 @@ impl App {
         // pita stabilo menyusul tirai
         if keluar > 0.0 {
             let pita = egui::Rect::from_min_max(tirai.left_bottom(), egui::pos2(tirai.right(), tirai.bottom() + 90.0 * (1.0 - keluar) + 10.0));
-            p.rect_filled(pita, 0.0, tema::STABILO);
+            p.rect_filled(pita, 0.0, tema::side_aksen());
         }
-        p.rect_filled(tirai, 0.0, tema::HITAM);
+        p.rect_filled(tirai, 0.0, tema::side());
         let c = tirai.center();
         let huruf = ["I", "V", "Y"];
         let jendela = egui::Rect::from_center_size(c + Vec2::new(0.0, -12.0), Vec2::new(420.0, 150.0));
@@ -386,17 +417,17 @@ impl App {
         for (i, h) in huruf.iter().enumerate() {
             let a = mulus(((t - 0.12 - i as f32 * 0.1) / 0.45).clamp(0.0, 1.0));
             let x = c.x - 95.0 + i as f32 * 82.0;
-            pj.text(egui::pos2(x, c.y - 12.0 + (1.0 - a) * 140.0), egui::Align2::CENTER_CENTER, *h, tema::f_judul(132.0), tema::PUTIH);
+            pj.text(egui::pos2(x, c.y - 12.0 + (1.0 - a) * 140.0), egui::Align2::CENTER_CENTER, *h, tema::f_judul(132.0), tema::side_teks());
         }
         // kotak stabilo meletup
         let k = pegas(((t - 0.5) / 0.4).clamp(0.0, 1.0));
         if k > 0.0 {
-            p.rect_filled(egui::Rect::from_center_size(egui::pos2(c.x + 158.0, c.y + 30.0), Vec2::splat(30.0 * k)), 0.0, tema::STABILO);
+            p.rect_filled(egui::Rect::from_center_size(egui::pos2(c.x + 158.0, c.y + 30.0), Vec2::splat(30.0 * k)), 0.0, tema::side_aksen());
         }
         let a = mulus(((t - 0.7) / 0.4).clamp(0.0, 1.0));
         let garis = 260.0 * a;
-        p.rect_filled(egui::Rect::from_min_size(egui::pos2(c.x - garis / 2.0, c.y + 76.0), Vec2::new(garis, 3.0)), 0.0, tema::STABILO);
-        p.text(c + Vec2::new(0.0, 100.0 + (1.0 - a) * 12.0), egui::Align2::CENTER_CENTER, "ASISTEN TIM MARKETING", tema::f_tebal(14.0), tema::PUTIH.gamma_multiply(a));
+        p.rect_filled(egui::Rect::from_min_size(egui::pos2(c.x - garis / 2.0, c.y + 76.0), Vec2::new(garis, 3.0)), 0.0, tema::side_aksen());
+        p.text(c + Vec2::new(0.0, 100.0 + (1.0 - a) * 12.0), egui::Align2::CENTER_CENTER, "ASISTEN TIM MARKETING", tema::f_tebal(14.0), tema::side_teks().gamma_multiply(a));
         ctx.request_repaint();
     }
 
@@ -409,15 +440,15 @@ impl App {
         egui::Modal::new(egui::Id::new("kenalan"))
             .frame(
                 egui::Frame::new()
-                    .fill(tema::STABILO)
-                    .stroke(Stroke::new(tema::TEBAL, tema::HITAM))
-                    .shadow(egui::Shadow { offset: [8, 8], blur: 0, spread: 0, color: tema::HITAM })
+                    .fill(tema::stabilo())
+                    .stroke(Stroke::new(tema::tebal(), tema::hitam()))
+                    .shadow(egui::Shadow { offset: [8, 8], blur: 0, spread: 0, color: tema::bayang() })
                     .inner_margin(28),
             )
             .show(ctx, |ui| {
                 ui.set_width(460.0);
-                ui.label(RichText::new("HALO! AKU IVY.").font(tema::f_judul(40.0)).color(tema::HITAM));
-                ui.label(RichText::new("Asisten tim marketing: layout pola, mockup, upscale, vector, ganti PO. Kenalan dulu ya.").color(tema::HITAM));
+                ui.label(RichText::new("HALO! AKU IVY.").font(tema::f_judul(40.0)).color(tema::hitam()));
+                ui.label(RichText::new("Asisten tim marketing: layout pola, mockup, upscale, vector, ganti PO. Kenalan dulu ya.").color(tema::hitam()));
                 ui.add_space(14.0);
                 tema::label(ui, "Namamu");
                 let r = ui.add(egui::TextEdit::singleline(&mut self.isian_nama).desired_width(f32::INFINITY).font(tema::f_tebal(18.0)).hint_text("mis. Lufky"));
@@ -437,7 +468,7 @@ impl App {
                 ui.add_space(16.0);
                 let siap = !self.isian_nama.trim().is_empty();
                 let enter = siap && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if tema::tombol_warna(ui, siap, "Mulai kerja", tema::PUTIH) || enter {
+                if tema::tombol_warna(ui, siap, "Mulai kerja", tema::putih()) || enter {
                     selesai = true;
                 }
             });
@@ -545,7 +576,7 @@ impl App {
                 Some(Ok(u)) if !u.is_empty() => {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        tema::lencana(ui, "Terkirim", tema::HIJAU);
+                        tema::lencana(ui, "Terkirim", tema::hijau());
                         ui.label("Terima kasih. Laporanmu sudah masuk.");
                         if tema::tombol(ui, "Lihat laporan") {
                             lapor::buka_url(u);
@@ -554,11 +585,11 @@ impl App {
                 }
                 Some(Ok(_)) => {
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Halaman GitHub terbuka di browser. Masuk ke GitHub lalu klik Submit new issue.").color(tema::REDUP));
+                    ui.label(RichText::new("Halaman GitHub terbuka di browser. Masuk ke GitHub lalu klik Submit new issue.").color(tema::redup()));
                 }
                 Some(Err(e)) => {
                     ui.add_space(6.0);
-                    ui.colored_label(tema::MERAH, format!("Belum terkirim: {e}. Laporanmu disimpan dan dikirim ulang otomatis saat Ivy dibuka lagi."));
+                    ui.colored_label(tema::merah(), format!("Belum terkirim: {e}. Laporanmu disimpan dan dikirim ulang otomatis saat Ivy dibuka lagi."));
                 }
                 None => {}
             }
@@ -571,7 +602,7 @@ impl App {
             });
             let log = lapor::ekor_log(12);
             if log.trim().is_empty() {
-                ui.label(RichText::new("Belum ada catatan.").color(tema::REDUP));
+                ui.label(RichText::new("Belum ada catatan.").color(tema::redup()));
             } else {
                 ui.label(RichText::new(log).monospace().small());
             }
@@ -593,8 +624,8 @@ impl App {
     fn bingkai_popup(warna: Color32) -> egui::Frame {
         egui::Frame::new()
             .fill(warna)
-            .stroke(Stroke::new(tema::TEBAL, tema::HITAM))
-            .shadow(egui::Shadow { offset: [8, 8], blur: 0, spread: 0, color: tema::HITAM })
+            .stroke(Stroke::new(tema::tebal(), tema::hitam()))
+            .shadow(egui::Shadow { offset: [8, 8], blur: 0, spread: 0, color: tema::bayang() })
             .inner_margin(26)
     }
 
@@ -602,13 +633,13 @@ impl App {
     fn popup_crash(&mut self, ctx: &egui::Context) {
         let Some(ket) = self.crash.clone() else { return };
         let mut tutup = false;
-        egui::Modal::new(egui::Id::new("popup-crash")).frame(App::bingkai_popup(tema::PINK)).show(ctx, |ui| {
+        egui::Modal::new(egui::Id::new("popup-crash")).frame(App::bingkai_popup(tema::pink())).show(ctx, |ui| {
             ui.set_width(460.0);
-            ui.label(RichText::new("IVY TADI TERTUTUP MENDADAK").font(tema::f_judul(30.0)).color(tema::HITAM));
-            ui.label(RichText::new("Maaf. Kirim laporan supaya bisa diperbaiki? Catatan error ikut terlampir.").color(tema::HITAM));
+            ui.label(RichText::new("IVY TADI TERTUTUP MENDADAK").font(tema::f_judul(30.0)).color(tema::hitam()));
+            ui.label(RichText::new("Maaf. Kirim laporan supaya bisa diperbaiki? Catatan error ikut terlampir.").color(tema::hitam()));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if tema::tombol_warna(ui, true, "Laporkan", tema::PUTIH) {
+                if tema::tombol_warna(ui, true, "Laporkan", tema::putih()) {
                     self.lapor.jenis = 0;
                     self.lapor.tanpa_log = false;
                     if self.lapor.judul.is_empty() {
@@ -636,17 +667,17 @@ impl App {
             return;
         }
         let mut pilih = None;
-        egui::Modal::new(egui::Id::new("popup-izin")).frame(App::bingkai_popup(tema::PUTIH)).show(ctx, |ui| {
+        egui::Modal::new(egui::Id::new("popup-izin")).frame(App::bingkai_popup(tema::putih())).show(ctx, |ui| {
             ui.set_width(480.0);
-            ui.label(RichText::new("KIRIM CATATAN ERROR OTOMATIS?").font(tema::f_judul(28.0)).color(tema::HITAM));
+            ui.label(RichText::new("KIRIM CATATAN ERROR OTOMATIS?").font(tema::f_judul(28.0)).color(tema::hitam()));
             ui.label(RichText::new(
                 "Kalau Ivy tertutup mendadak atau error yang sama muncul berulang, catatannya dikirim sendiri supaya cepat diperbaiki. \
                  Isinya versi Ivy, namamu, toko, dan catatan error (nama pengguna Windows disamarkan). \
                  Laporan masuk ke GitHub Issues yang bisa dilihat publik. Bisa diubah kapan saja di Lapor & saran.",
-            ).color(tema::HITAM));
+            ).color(tema::hitam()));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if tema::tombol_warna(ui, true, "Izinkan", tema::STABILO) {
+                if tema::tombol_warna(ui, true, "Izinkan", tema::stabilo()) {
                     pilih = Some(true);
                 }
                 if tema::tombol(ui, "Jangan") {
@@ -669,9 +700,9 @@ impl App {
         let mut tutup = false;
         // daftar bisa panjang kalau melompat banyak versi: dibatasi setinggi layar dan bisa di-scroll
         let tinggi_daftar = (ctx.content_rect().height() - 260.0).max(120.0);
-        let resp = egui::Modal::new(egui::Id::new("popup-apa-baru")).frame(App::bingkai_popup(tema::STABILO)).show(ctx, |ui| {
+        let resp = egui::Modal::new(egui::Id::new("popup-apa-baru")).frame(App::bingkai_popup(tema::stabilo())).show(ctx, |ui| {
             ui.set_width(500.0);
-            ui.label(RichText::new(format!("APA YANG BARU DI {}", update::VERSI)).font(tema::f_judul(32.0)).color(tema::HITAM));
+            ui.label(RichText::new(format!("APA YANG BARU DI {}", update::VERSI)).font(tema::f_judul(32.0)).color(tema::hitam()));
             ui.add_space(6.0);
             egui::ScrollArea::vertical().id_salt("apa-baru-gulir").max_height(tinggi_daftar).auto_shrink([false, true]).show(ui, |ui| {
             for (versi, isi) in lapor::APA_BARU {
@@ -680,13 +711,13 @@ impl App {
                     continue;
                 }
                 if *versi != update::VERSI {
-                    ui.label(RichText::new(format!("Versi {versi}")).font(tema::f_tebal(12.0)).color(tema::HITAM));
+                    ui.label(RichText::new(format!("Versi {versi}")).font(tema::f_tebal(12.0)).color(tema::hitam()));
                 }
                 for t in *isi {
                     ui.horizontal_wrapped(|ui| {
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-                        ui.painter().rect_filled(r.translate(Vec2::new(0.0, 4.0)), 0.0, tema::HITAM);
-                        ui.label(RichText::new(*t).color(tema::HITAM));
+                        ui.painter().rect_filled(r.translate(Vec2::new(0.0, 4.0)), 0.0, tema::hitam());
+                        ui.label(RichText::new(*t).color(tema::hitam()));
                     });
                 }
                 ui.add_space(4.0);
@@ -694,7 +725,7 @@ impl App {
             });
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                if tema::tombol_warna(ui, true, "Mantap", tema::PUTIH) {
+                if tema::tombol_warna(ui, true, "Mantap", tema::putih()) {
                     tutup = true;
                 }
                 if tema::tombol(ui, "Kirim saran") {
@@ -821,9 +852,9 @@ impl eframe::App for App {
             .exact_size(236.0 - (236.0 - 70.0) * ciut)
             .resizable(false)
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(tema::HITAM).inner_margin(egui::Margin::symmetric((16.0 - 6.0 * ciut) as i8, 0)))
+            .frame(egui::Frame::new().fill(tema::side()).inner_margin(egui::Margin::symmetric((16.0 - 6.0 * ciut) as i8, 0)))
             .show(ui, |ui| {
-                ui.visuals_mut().override_text_color = Some(tema::PUTIH);
+                ui.visuals_mut().override_text_color = Some(tema::side_teks());
                 self.sidebar(ui, ciut)
             });
         // perpindahan halaman: muncul memudar sambil naik, garis stabilo menyapu di atas
@@ -832,13 +863,14 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
         egui::CentralPanel::default_margins()
-            .frame(egui::Frame::new().fill(tema::LATAR).inner_margin(egui::Margin { left: 32, right: 28, top: 24, bottom: 16 }))
+            .frame(egui::Frame::new().fill(tema::latar()).inner_margin(egui::Margin { left: 32, right: 28, top: 24, bottom: 16 }))
             .show(ui, |ui| {
-            App::latar(ui);
+            App::latar(ui, self.setelan.tampilan.redup);
+            let _alas = tema::Alas::latar(ui);
             if e < 1.0 {
                 let r = ui.max_rect();
                 let lebar = (r.width() + 60.0) * mulus_io(e.min(1.0));
-                ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.left() - 32.0, r.top() - 24.0), Vec2::new(lebar, 5.0)), 0.0, tema::STABILO.gamma_multiply(1.0 - e * 0.6));
+                ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.left() - 32.0, r.top() - 24.0), Vec2::new(lebar, 5.0)), 0.0, tema::stabilo().gamma_multiply(1.0 - e * 0.6));
             }
             ui.multiply_opacity(e);
             ui.add_space((1.0 - e) * 26.0);
@@ -880,6 +912,9 @@ impl eframe::App for App {
                 "Sementara ini pakai Layout pola. Bentuk pola yang dipakai diambil dari template Corel yang sama, \
                  jadi hasilnya mengikuti template itu.",
             ),
+            Hal::Tampilan => {
+                egui::ScrollArea::vertical().id_salt("tampilan").auto_shrink([false, false]).show(ui, |ui| self.hal_tampilan(ui));
+            }
             Hal::Tentang => {
                 let ctx = ui.ctx().clone();
                 hal_tentang(ui, &self.update, &ctx);
@@ -889,6 +924,21 @@ impl eframe::App for App {
             }
         }
         });
+        // antrian baru saja tuntas: bersorak sesuai tema
+        let (jalan, (sel, tot)) = {
+            let a = self.antrian.lock().unwrap();
+            (a.jalan, a.hitung())
+        };
+        tema_hidup::atur_misi(sel, tot);
+        if self.antri_tadi && !jalan && tot > 0 && sel == tot {
+            self.sorak = Some(now);
+        }
+        self.antri_tadi = jalan;
+        if let Some(t0) = self.sorak {
+            if !tema::animasi() || !tema_hidup::sorak(&ctx, (now - t0) as f32) {
+                self.sorak = None;
+            }
+        }
         self.kenalan(&ctx);
         if self.cover_selesai && !self.setelan.pemakai.trim().is_empty() {
             lapor::atur_kirim_otomatis(self.setelan.kirim_otomatis == Some(true), &self.setelan.pemakai, &self.setelan.toko().nama);
@@ -929,23 +979,23 @@ impl App {
         egui::Modal::new(egui::Id::new("popup-update"))
             .frame(
                 egui::Frame::new()
-                    .fill(tema::STABILO)
-                    .stroke(Stroke::new(tema::TEBAL, tema::HITAM))
-                    .shadow(egui::Shadow { offset: [6, 6], blur: 0, spread: 0, color: tema::HITAM })
+                    .fill(tema::stabilo())
+                    .stroke(Stroke::new(tema::tebal(), tema::hitam()))
+                    .shadow(egui::Shadow { offset: [6, 6], blur: 0, spread: 0, color: tema::bayang() })
                     .inner_margin(24),
             )
             .show(ctx, |ui| {
                 ui.set_width(420.0);
-                ui.label(RichText::new(judul).font(tema::f_judul(34.0)).color(tema::HITAM));
-                ui.label(RichText::new(format!("Kamu memakai versi {}. Versi baru sudah tersedia.", update::VERSI)).color(tema::HITAM));
+                ui.label(RichText::new(judul).font(tema::f_judul(34.0)).color(tema::hitam()));
+                ui.label(RichText::new(format!("Kamu memakai versi {}. Versi baru sudah tersedia.", update::VERSI)).color(tema::hitam()));
                 if !isi.trim().is_empty() {
                     ui.add_space(6.0);
-                    ui.label(RichText::new(isi.trim()).color(tema::HITAM));
+                    ui.label(RichText::new(isi.trim()).color(tema::hitam()));
                 }
                 ui.add_space(14.0);
                 if bisa {
                     ui.horizontal(|ui| {
-                        if tema::tombol_warna(ui, true, "Update sekarang", tema::PUTIH) {
+                        if tema::tombol_warna(ui, true, "Update sekarang", tema::putih()) {
                             if let update::Status::Ada(r) = &status {
                                 mulai_update(&self.update, ctx, r);
                             }
@@ -967,7 +1017,7 @@ fn hal_tentang(ui: &mut egui::Ui, st: &update::Bersama, ctx: &egui::Context) {
     tema::kotak(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("IVY {}", update::VERSI)).font(tema::f_judul(30.0)));
-            tema::lencana(ui, "Gratis & terbuka", tema::HIJAU);
+            tema::lencana(ui, "Gratis & terbuka", tema::hijau());
         });
         ui.label("Asisten tim marketing: layout pola tanpa Corel, ganti PO, upscale AI, vector, konversi.");
         tema::jalur(ui, &format!("github.com/{}", update::REPO));
@@ -975,9 +1025,9 @@ fn hal_tentang(ui: &mut egui::Ui, st: &update::Bersama, ctx: &egui::Context) {
     ui.add_space(8.0);
     let status = st.lock().unwrap().clone();
     let warna = match status {
-        update::Status::Ada(_) => tema::STABILO,
-        update::Status::Gagal(_) => tema::PINK,
-        _ => tema::PUTIH,
+        update::Status::Ada(_) => tema::stabilo(),
+        update::Status::Gagal(_) => tema::pink(),
+        _ => tema::putih(),
     };
     tema::kotak_warna(ui, warna, |ui| {
         tema::sub(ui, "Update");
@@ -1000,7 +1050,7 @@ fn hal_tentang(ui: &mut egui::Ui, st: &update::Bersama, ctx: &egui::Context) {
             update::Status::Ada(r) => {
                 ui.label(RichText::new(format!("Versi {} tersedia.", r.versi)).font(tema::f_tebal(15.0)));
                 if !r.catatan.trim().is_empty() {
-                    ui.label(RichText::new(r.catatan.trim()).color(tema::HITAM));
+                    ui.label(RichText::new(r.catatan.trim()).color(tema::hitam()));
                 }
                 ui.add_space(6.0);
                 if tema::tombol_utama(ui, true, "Update sekarang") {
@@ -1015,9 +1065,118 @@ fn hal_tentang(ui: &mut egui::Ui, st: &update::Bersama, ctx: &egui::Context) {
     });
 }
 
+impl App {
+    /// Pasang tema, wallpaper, animasi dan ukuran sesuai setelan.
+    fn terapkan_tampilan(&mut self, ctx: &egui::Context) {
+        let t = &self.setelan.tampilan;
+        tema::pakai(ctx, &t.tema, !t.tanpa_animasi);
+        ctx.set_zoom_factor([0.9, 1.0, 1.12][t.ukuran.min(2)]);
+        self.galat_tampilan = tema_hidup::atur_wallpaper(ctx, &t.wallpaper, t.buram).err().unwrap_or_default();
+    }
+
+    fn hal_tampilan(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        tema::kepala_ikon(ui, Some(ikon_hal(Hal::Tampilan)), "Tampilan", "Tema hanya mengubah rupa Ivy: warna, tombol, hiasan dan huruf judul. Susunan menu dan hasil ekspor tetap sama.");
+        let mut ubah = false;
+        tema::kotak(ui, |ui| {
+            let t = tema::waktu(&ctx);
+            let f = if tema::animasi() { ((t * 0.14).fract() * 1.15).min(1.0) } else { 0.6 };
+            tema::progres(ui, f, "contoh bilah progres");
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if tema::tombol_utama(ui, true, "Coba tekan") {
+                    self.sorak = Some(ctx.input(|i| i.time));
+                }
+                tema::tombol_warna(ui, true, "Tombol lain", tema::putih());
+                tema::tombol(ui, "Tombol kecil");
+            });
+        });
+        ui.add_space(10.0);
+        tema::kotak(ui, |ui| {
+            tema::sub(ui, "Tema");
+            ui.add_space(6.0);
+            let lebar = ui.available_width();
+            let kolom = (lebar / 236.0).floor().clamp(2.0, 5.0);
+            let jarak = 14.0;
+            let lb = ((lebar - jarak * (kolom - 1.0) - 4.0) / kolom).floor();
+            for baris in (0..tema::PALET.len()).collect::<Vec<_>>().chunks(kolom as usize) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = jarak;
+                    for &i in baris {
+                        let dipakai = std::ptr::eq(tema::pal(), &tema::PALET[i]);
+                        if tema_hidup::kartu_tema(ui, i, dipakai, Vec2::new(lb, 168.0)) && !dipakai {
+                            self.setelan.tampilan.tema = tema::PALET[i].id.to_string();
+                            ubah = true;
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+            }
+            ui.horizontal(|ui| {
+                if tema::tombol(ui, "Request tema") {
+                    self.lapor.jenis = 2;
+                    self.lapor.judul = "Request tema: ".into();
+                    self.hal = Hal::Lapor;
+                }
+                ui.label(RichText::new("Punya ide tema lain? Ceritakan, nanti dibuatkan lewat update.").color(tema::redup()));
+            });
+        });
+        ui.add_space(10.0);
+        tema::kotak(ui, |ui| {
+            tema::sub(ui, "Wallpaper");
+            let t = &mut self.setelan.tampilan;
+            ui.horizontal(|ui| {
+                if tema::tombol(ui, "Pilih gambar") {
+                    if let Some(p) = pilih_gambar(false).into_iter().next() {
+                        t.wallpaper = p.display().to_string();
+                        ubah = true;
+                    }
+                }
+                if !t.wallpaper.is_empty() && tema::tombol(ui, "Pakai latar tema") {
+                    t.wallpaper.clear();
+                    ubah = true;
+                }
+                ui.label(RichText::new(if t.wallpaper.is_empty() { "Sekarang memakai latar bawaan tema.".to_string() } else { t.wallpaper.clone() }).color(tema::redup()));
+            });
+            if !self.galat_tampilan.is_empty() {
+                ui.colored_label(tema::merah(), &self.galat_tampilan);
+            }
+            if !t.wallpaper.is_empty() {
+                egui::Grid::new("wallpaper").num_columns(2).show(ui, |ui| {
+                    ui.label("Redupkan");
+                    let r = ui.add(egui::Slider::new(&mut t.redup, 0.0..=0.9).show_value(false));
+                    ubah |= r.drag_stopped() || (r.changed() && !r.dragged());
+                    ui.end_row();
+                    ui.label("Buramkan");
+                    let r = ui.add(egui::Slider::new(&mut t.buram, 0.0..=1.0).show_value(false));
+                    ubah |= r.drag_stopped() || (r.changed() && !r.dragged());
+                    ui.end_row();
+                });
+            }
+        });
+        ui.add_space(10.0);
+        tema::kotak(ui, |ui| {
+            tema::sub(ui, "Gerak & ukuran");
+            let t = &mut self.setelan.tampilan;
+            let mut gerak = !t.tanpa_animasi;
+            if ui.checkbox(&mut gerak, "Hiasan bergerak (matikan kalau PC terasa berat)").changed() {
+                t.tanpa_animasi = !gerak;
+                ubah = true;
+            }
+            ui.add_space(4.0);
+            ubah |= tema::pilihan(ui, &mut t.ukuran, &[(0, "Kecil"), (1, "Normal"), (2, "Besar")]);
+        });
+        ui.add_space(14.0);
+        if ubah {
+            self.terapkan_tampilan(&ctx);
+            self.simpan_setelan();
+        }
+    }
+}
+
 fn hal_belum(ui: &mut egui::Ui, h: Hal, judul: &str, rencana: &str, sekarang: &str) {
     tema::kepala_ikon(ui, Some(ikon_hal(h)), judul, "");
-    ui.horizontal(|ui| tema::lencana(ui, "Menyusul", tema::PINK));
+    ui.horizontal(|ui| tema::lencana(ui, "Menyusul", tema::pink()));
     ui.add_space(10.0);
     ui.set_max_width(720.0);
     tema::kotak(ui, |ui| {
@@ -1025,7 +1184,7 @@ fn hal_belum(ui: &mut egui::Ui, h: Hal, judul: &str, rencana: &str, sekarang: &s
         ui.label(rencana);
     });
     ui.add_space(8.0);
-    tema::kotak_warna(ui, tema::STABILO, |ui| {
+    tema::kotak_warna(ui, tema::stabilo(), |ui| {
         tema::sub(ui, "Untuk sekarang");
         ui.label(sekarang);
     });
@@ -1034,18 +1193,19 @@ fn hal_belum(ui: &mut egui::Ui, h: Hal, judul: &str, rencana: &str, sekarang: &s
 fn ikon_hal(h: Hal) -> (tema::Ikon, Color32) {
     use tema::Ikon::*;
     match h {
-        Hal::Asisten => (Beranda, tema::STABILO),
-        Hal::Antrian => (Folder, tema::HIJAU),
-        Hal::Layout => (Kaos, tema::STABILO),
-        Hal::Mockup => (Gambar, tema::PINK),
-        Hal::Po => (Kalender, tema::PINK),
-        Hal::Vector => (Pena, tema::UNGU_MUDA),
-        Hal::Upscale => (Perbesar, tema::HIJAU),
-        Hal::Konversi => (Tukar, tema::STABILO),
-        Hal::Toko => (Toko, tema::UNGU_MUDA),
-        Hal::Corel => (Gir, tema::PINK),
-        Hal::Tentang => (Info, tema::HIJAU),
-        Hal::Lapor => (Pesan, tema::PINK),
+        Hal::Asisten => (Beranda, tema::stabilo()),
+        Hal::Antrian => (Folder, tema::hijau()),
+        Hal::Layout => (Kaos, tema::stabilo()),
+        Hal::Mockup => (Gambar, tema::pink()),
+        Hal::Po => (Kalender, tema::pink()),
+        Hal::Vector => (Pena, tema::ungu_muda()),
+        Hal::Upscale => (Perbesar, tema::hijau()),
+        Hal::Konversi => (Tukar, tema::stabilo()),
+        Hal::Toko => (Toko, tema::ungu_muda()),
+        Hal::Corel => (Gir, tema::pink()),
+        Hal::Tentang => (Info, tema::hijau()),
+        Hal::Lapor => (Pesan, tema::pink()),
+        Hal::Tampilan => (Kuas, tema::ungu_muda()),
     }
 }
 
@@ -1075,32 +1235,32 @@ impl App {
         let (r, _) = ui.allocate_exact_size(Vec2::new(lebar, tinggi + 8.0), Sense::hover());
         let kotak = egui::Rect::from_min_size(r.min, Vec2::new(lebar - 8.0, tinggi));
         let p = ui.painter();
-        p.rect_filled(kotak.translate(Vec2::splat(8.0)), 0.0, tema::HITAM);
-        p.rect(kotak, 0.0, tema::HITAM, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+        p.rect_filled(kotak.translate(Vec2::splat(8.0)), tema::pal().r.min(8), tema::bayang());
+        p.rect(kotak, tema::pal().r.min(8), tema::side(), Stroke::new(tema::tebal(), tema::side()), egui::StrokeKind::Inside);
         // blok stabilo melebar dari kiri
         let a = masuk(0.0);
         let mut blok = kotak.shrink(10.0);
         blok.set_width(blok.width() * (0.62 * mulus_io(a)));
-        p.rect_filled(blok, 0.0, tema::STABILO);
+        p.rect_filled(blok, if tema::pal().jenis == tema::Tema::Neo { 0 } else { tema::pal().r.min(6) }, tema::stabilo());
         let pj = p.with_clip_rect(kotak.shrink(10.0));
-        pj.text(kotak.min + Vec2::new(30.0, 34.0), egui::Align2::LEFT_CENTER, format!("{salam},"), tema::f_tebal(16.0), tema::HITAM.gamma_multiply(a));
+        pj.text(kotak.min + Vec2::new(30.0, 34.0), egui::Align2::LEFT_CENTER, format!("{salam},"), tema::f_tebal(16.0), tema::hitam().gamma_multiply(a));
         let a2 = masuk(0.08);
-        pj.text(kotak.min + Vec2::new(28.0, 92.0 + (1.0 - a2) * 60.0), egui::Align2::LEFT_CENTER, format!("{}.", nama.to_uppercase()), tema::f_judul(70.0), tema::HITAM);
+        pj.text(kotak.min + Vec2::new(28.0, 92.0 + (1.0 - a2) * 60.0), egui::Align2::LEFT_CENTER, format!("{}.", nama.to_uppercase()), tema::f_judul(70.0), tema::hitam());
         let a3 = masuk(0.18);
         pj.text(
             kotak.min + Vec2::new(30.0, 142.0),
             egui::Align2::LEFT_CENTER,
             jam.format("%d %B %Y").to_string().to_uppercase(),
             tema::f_tebal(12.0),
-            tema::HITAM.gamma_multiply(a3 * 0.7),
+            tema::hitam().gamma_multiply(a3 * 0.7),
         );
         // sisi kanan: toko aktif + antrian
         let (sel, tot) = self.antrian.lock().unwrap().hitung();
         let kanan = egui::pos2(kotak.right() - 30.0, kotak.top() + 40.0);
-        pj.text(kanan, egui::Align2::RIGHT_CENTER, "TOKO AKTIF", tema::f_tebal(11.0), Color32::from_rgb(0x9A, 0x9A, 0x9A).gamma_multiply(a3));
-        pj.text(kanan + Vec2::new(0.0, 34.0 + (1.0 - a3) * 20.0), egui::Align2::RIGHT_CENTER, self.setelan.toko().nama.to_uppercase(), tema::f_judul(34.0), tema::PUTIH.gamma_multiply(a3));
+        pj.text(kanan, egui::Align2::RIGHT_CENTER, "TOKO AKTIF", tema::f_tebal(11.0), tema::side_teks().gamma_multiply(0.6).gamma_multiply(a3));
+        pj.text(kanan + Vec2::new(0.0, 34.0 + (1.0 - a3) * 20.0), egui::Align2::RIGHT_CENTER, self.setelan.toko().nama.to_uppercase(), tema::f_judul(34.0), tema::side_teks().gamma_multiply(a3));
         let antri = if tot == 0 { "ANTRIAN KOSONG".to_string() } else { format!("ANTRIAN {sel}/{tot} SELESAI") };
-        pj.text(kanan + Vec2::new(0.0, 78.0), egui::Align2::RIGHT_CENTER, antri, tema::f_tebal(12.0), tema::STABILO.gamma_multiply(a3));
+        pj.text(kanan + Vec2::new(0.0, 78.0), egui::Align2::RIGHT_CENTER, antri, tema::f_tebal(12.0), tema::side_aksen().gamma_multiply(a3));
         if a < 1.0 || a3 < 1.0 {
             ui.ctx().request_repaint();
         }
@@ -1111,8 +1271,11 @@ impl App {
             if tema::tombol_utama(ui, true, "Mulai antrian") {
                 self.hal = Hal::Antrian;
             }
-            if tema::tombol_warna(ui, true, "Layout satu gambar", tema::PUTIH) {
+            if tema::tombol_warna(ui, true, "Layout satu gambar", tema::putih()) {
                 self.hal = Hal::Layout;
+            }
+            if tema::tombol(ui, "Ganti tampilan") {
+                self.hal = Hal::Tampilan;
             }
             tema::info(ui, "Antrian: banyak folder job sekaligus, langsung jadi layout semua ukuran + mockup. Layout satu gambar: atur posisi motif per panel dengan tangan.");
         });
@@ -1120,14 +1283,14 @@ impl App {
 
         // ---------- kartu alat
         let kartu = [
-            (Hal::Antrian, "Antrian", "Seret banyak folder job. Layout semua ukuran dan mockup jadi sekaligus.", tema::STABILO),
-            (Hal::Layout, "Layout pola", "Atur posisi motif per panel, ukuran lain ikut. Ekspor JPG CMYK 300 DPI.", tema::PUTIH),
-            (Hal::Mockup, "Mockup", "Pasang motif ke mockup PSD toko. Tekstur dan bayangan kain tetap dari PSD.", tema::PINK),
-            (Hal::Po, "Ganti PO", "Ubah PO / tidak PO di file mass update Shopee dan TikTok.", tema::PUTIH),
-            (Hal::Vector, "Vector", "Gambar PNG/JPG jadi SVG, warna bisa diganti.", tema::UNGU_MUDA),
-            (Hal::Upscale, "Upscale", "Perbesar mentahan kecil 2x, 3x atau 4x dengan AI.", tema::PUTIH),
-            (Hal::Konversi, "Konversi & nama", "Ubah format, ukuran dan nama banyak file sekaligus.", tema::PUTIH),
-            (Hal::Toko, "Toko", "Atur pola, folder hasil dan mockup tiap toko.", tema::HIJAU),
+            (Hal::Antrian, "Antrian", "Seret banyak folder job. Layout semua ukuran dan mockup jadi sekaligus.", tema::stabilo()),
+            (Hal::Layout, "Layout pola", "Atur posisi motif per panel, ukuran lain ikut. Ekspor JPG CMYK 300 DPI.", tema::putih()),
+            (Hal::Mockup, "Mockup", "Pasang motif ke mockup PSD toko. Tekstur dan bayangan kain tetap dari PSD.", tema::pink()),
+            (Hal::Po, "Ganti PO", "Ubah PO / tidak PO di file mass update Shopee dan TikTok.", tema::putih()),
+            (Hal::Vector, "Vector", "Gambar PNG/JPG jadi SVG, warna bisa diganti.", tema::ungu_muda()),
+            (Hal::Upscale, "Upscale", "Perbesar mentahan kecil 2x, 3x atau 4x dengan AI.", tema::putih()),
+            (Hal::Konversi, "Konversi & nama", "Ubah format, ukuran dan nama banyak file sekaligus.", tema::putih()),
+            (Hal::Toko, "Toko", "Atur pola, folder hasil dan mockup tiap toko.", tema::hijau()),
         ];
         let kolom = if lebar > 1150.0 { 4 } else if lebar > 760.0 { 3 } else { 2 };
         let jarak = 18.0;
@@ -1152,20 +1315,25 @@ impl App {
                 let k = dasar.translate(Vec2::splat(g * tk_ - angkat));
                 let p = ui.painter();
                 let alfa = m;
-                p.rect_filled(dasar.translate(Vec2::splat(g)), 2.0, tema::HITAM.gamma_multiply(alfa));
-                let isi_warna = if *warna == tema::PUTIH { tema::PUTIH.lerp_to_gamma(Color32::from_rgb(0xF6, 0xFF, 0xD6), hv) } else { *warna };
-                p.rect(k, 2.0, isi_warna.gamma_multiply(alfa), Stroke::new(tema::TEBAL, tema::HITAM.gamma_multiply(alfa)), egui::StrokeKind::Inside);
+                if tema::pal().jenis != tema::Tema::Neo {
+                    let w = (*warna != tema::putih() || hv > 0.0).then(|| if *warna == tema::putih() { tema::putih().lerp_to_gamma(tema::stabilo(), 0.25 * hv) } else { *warna });
+                    p.extend(tema_hidup::bentuk_panel(k, w));
+                } else {
+                p.rect_filled(dasar.translate(Vec2::splat(g)), 2.0, tema::bayang().gamma_multiply(alfa));
+                let isi_warna = if *warna == tema::putih() { tema::putih().lerp_to_gamma(tema::putih().lerp_to_gamma(tema::stabilo(), 0.2), hv) } else { *warna };
+                p.rect(k, 2.0, isi_warna.gamma_multiply(alfa), Stroke::new(tema::tebal(), tema::hitam().gamma_multiply(alfa)), egui::StrokeKind::Inside);
+                }
                 let pad = 16.0;
                 let (ik, warna_ik) = ikon_hal(*h);
                 let ubin = egui::Rect::from_min_size(k.min + Vec2::new(pad, pad), Vec2::splat(36.0));
-                tema::ubin_ikon(p, ubin, ik, if *warna == tema::PUTIH { warna_ik } else { tema::PUTIH });
+                tema::ubin_ikon(p, ubin, ik, if *warna == tema::putih() { warna_ik } else { tema::putih() });
                 // panah meluncur saat hover
                 let panah = egui::Rect::from_min_size(egui::pos2(k.max.x - pad - 28.0, k.min.y + pad), Vec2::splat(28.0));
-                p.rect_filled(panah, 0.0, tema::HITAM.lerp_to_gamma(tema::UNGU, hv));
-                p.text(panah.center() + Vec2::new(2.0 * hv, -2.0 * hv), egui::Align2::CENTER_CENTER, "↗", tema::f_tebal(16.0), tema::PUTIH);
-                p.text(egui::pos2(k.min.x + pad, k.min.y + 64.0), egui::Align2::LEFT_TOP, judul.to_uppercase(), tema::f_judul(23.0), tema::HITAM);
-                let galley = p.layout(isi.to_string(), egui::FontId::proportional(13.0), Color32::from_rgb(0x2A, 0x2A, 0x2A), k.width() - 2.0 * pad);
-                p.galley(egui::pos2(k.min.x + pad, k.min.y + 96.0), galley, tema::HITAM);
+                p.rect_filled(panah, if tema::pal().jenis == tema::Tema::Neo { 0 } else { tema::pal().rk }, tema::hitam().lerp_to_gamma(tema::ungu(), hv));
+                p.text(panah.center() + Vec2::new(2.0 * hv, -2.0 * hv), egui::Align2::CENTER_CENTER, "↗", tema::f_tebal(16.0), tema::putih());
+                p.text(egui::pos2(k.min.x + pad, k.min.y + 64.0), egui::Align2::LEFT_TOP, judul.to_uppercase(), tema::f_judul(23.0), tema::hitam());
+                let galley = p.layout(isi.to_string(), egui::FontId::proportional(13.0), tema::hitam(), k.width() - 2.0 * pad);
+                p.galley(egui::pos2(k.min.x + pad, k.min.y + 96.0), galley, tema::hitam());
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
@@ -1537,7 +1705,7 @@ impl HalLayout {
             self.buka_sejak = ui.input(|i| i.time);
         }
         if ukuran.is_empty() {
-            ui.colored_label(tema::MERAH, format!("Set pola '{}' tidak punya file ukuran di {}", self.set, folder_pola.display()));
+            ui.colored_label(tema::merah(), format!("Set pola '{}' tidak punya file ukuran di {}", self.set, folder_pola.display()));
             return;
         }
         let ctx = ui.ctx().clone();
@@ -1556,11 +1724,11 @@ impl HalLayout {
         ui.scope_builder(egui::UiBuilder::new().id_salt("layout-kiri").max_rect(kolom_kiri), |ui| self.kolom_kiri(ui, data, toko, &semua_set, kolom_kiri));
         {
             let p = ui.painter();
-            p.rect_filled(kanan.translate(Vec2::splat(g)), 2.0, tema::HITAM);
-            p.rect(kanan, 2.0, tema::PUTIH, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+            tema::panel(&p, kanan);
         }
         let dalam_kanan = egui::Rect::from_min_max(kanan.min + Vec2::splat(16.0), kanan.max - Vec2::new(6.0, 10.0));
         ui.scope_builder(egui::UiBuilder::new().id_salt("layout-kanan").max_rect(dalam_kanan), |ui| {
+            let _alas = tema::Alas::panel(ui);
             egui::ScrollArea::vertical().id_salt("kolom-kanan-layout").auto_shrink([false, false]).max_height(dalam_kanan.height()).show(ui, |ui| {
                 ui.set_width(dalam_kanan.width() - 14.0);
                 let sebelum = self.atur.clone();
@@ -1575,18 +1743,18 @@ impl HalLayout {
         ui.scope_builder(egui::UiBuilder::new().max_rect(kiri), |ui| {
 
             if !self.galat.is_empty() {
-                ui.colored_label(tema::MERAH, &self.galat);
+                ui.colored_label(tema::merah(), &self.galat);
             }
             let (Some(tex), Some(sus)) = (&self.tex, &self.sus) else {
                 ui.add_space(12.0);
                 let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 8.0, (ui.available_height() - 8.0).max(200.0)), Sense::hover());
                 let p = ui.painter();
-                p.rect(r, 2.0, tema::PUTIH, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+                tema::panel(p, r);
                 let ubin = egui::Rect::from_center_size(r.center() - Vec2::new(0.0, 50.0), Vec2::splat(72.0));
-                p.rect_filled(ubin.translate(Vec2::splat(5.0)), 1.0, tema::HITAM);
-                tema::ubin_ikon(p, ubin, tema::Ikon::Kaos, tema::STABILO);
-                p.text(r.center() + Vec2::new(0.0, 20.0), egui::Align2::CENTER_CENTER, "BELUM ADA GAMBAR", tema::f_judul(26.0), tema::HITAM);
-                p.text(r.center() + Vec2::new(0.0, 50.0), egui::Align2::CENTER_CENTER, "Pilih gambar di kolom kiri, atau seret file gambar ke sini.", egui::FontId::proportional(14.0), tema::REDUP);
+                p.rect_filled(ubin.translate(Vec2::splat(5.0)), 1.0, tema::bayang());
+                tema::ubin_ikon(p, ubin, tema::Ikon::Kaos, tema::stabilo());
+                p.text(r.center() + Vec2::new(0.0, 20.0), egui::Align2::CENTER_CENTER, "BELUM ADA GAMBAR", tema::f_judul(26.0), tema::hitam());
+                p.text(r.center() + Vec2::new(0.0, 50.0), egui::Align2::CENTER_CENTER, "Pilih gambar di kolom kiri, atau seret file gambar ke sini.", egui::FontId::proportional(14.0), tema::redup_panel());
                 return;
             };
             let ctx2 = ui.ctx().clone();
@@ -1638,9 +1806,9 @@ impl HalLayout {
             if muncul < 1.0 {
                 ctx2.request_repaint();
             }
-            kanvas_p.rect_filled(rect.translate(Vec2::splat(6.0)), 0.0, tema::HITAM.gamma_multiply(0.85 * muncul));
+            kanvas_p.rect_filled(rect.translate(Vec2::splat(6.0)), 0.0, tema::bayang().gamma_multiply(0.85 * muncul));
             kanvas_p.image(tex.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(muncul.max(0.05)));
-            kanvas_p.rect_stroke(rect, 0.0, Stroke::new(1.5, tema::HITAM), egui::StrokeKind::Outside);
+            kanvas_p.rect_stroke(rect, 0.0, Stroke::new(1.5, tema::hitam()), egui::StrokeKind::Outside);
 
             // seret: di atas panel = geser motif; di luar panel / tombol kanan / tengah = geser kanvas
             if resp.drag_started() {
@@ -1704,7 +1872,7 @@ impl HalLayout {
                 if !aktif && !diatur {
                     continue;
                 }
-                let warna = if aktif { tema::UNGU } else { tema::MAGENTA_GARIS };
+                let warna = if aktif { tema::ungu() } else { tema::magenta_garis() };
                 for sub in &t.poly {
                     let pts: Vec<egui::Pos2> = sub.iter().map(|p| ke_layar(*p)).collect();
                     kanvas_p.add(egui::Shape::closed_line(pts, Stroke::new(if aktif { 2.5 } else { 1.5 }, warna)));
@@ -1724,13 +1892,12 @@ impl HalLayout {
             // bilah zoom mengambang di bawah
             let bilah = egui::Rect::from_center_size(egui::pos2(area.center().x, area.bottom() - 24.0), Vec2::new(300.0, 40.0));
             let pb = ui.painter().clone();
-            pb.rect_filled(bilah.translate(Vec2::splat(4.0)), 2.0, tema::HITAM);
-            pb.rect(bilah, 2.0, tema::PUTIH, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+            tema::panel(&pb, bilah);
             let tombol_bilah = |ui: &mut egui::Ui, r: egui::Rect, teks: &str, id: &str| -> bool {
                 let rr = ui.interact(r, ui.id().with(id), Sense::click());
                 let h = ui.ctx().animate_bool_with_time(rr.id, rr.hovered(), 0.12);
-                ui.painter().rect_filled(r.shrink(3.0), 1.0, tema::PUTIH.lerp_to_gamma(tema::STABILO, h));
-                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, teks, tema::f_tebal(15.0), tema::HITAM);
+                ui.painter().rect_filled(r.shrink(3.0), 1.0, tema::putih().lerp_to_gamma(tema::stabilo(), h));
+                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, teks, tema::f_tebal(15.0), tema::hitam());
                 if rr.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
@@ -1756,7 +1923,7 @@ impl HalLayout {
                 self.geser = Vec2::ZERO;
             }
             for x in [r1.max.x, r3.min.x, r3.max.x] {
-                pb.line_segment([egui::pos2(x, bilah.min.y + 8.0), egui::pos2(x, bilah.max.y - 8.0)], Stroke::new(1.5, tema::HITAM));
+                pb.line_segment([egui::pos2(x, bilah.min.y + 8.0), egui::pos2(x, bilah.max.y - 8.0)], Stroke::new(1.5, tema::hitam()));
             }
 
             // butuh render lebih tajam? (px layar per cm kain)
@@ -1797,10 +1964,10 @@ impl HalLayout {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         let p = ui.painter().clone();
-        p.rect_filled(area.translate(Vec2::splat(tema::GESER as f32)), 2.0, tema::HITAM);
-        p.rect(area, 2.0, tema::PUTIH, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+        tema::panel(&p, area);
         let dalam = area.shrink(14.0);
         ui.scope_builder(egui::UiBuilder::new().max_rect(dalam), |ui| {
+            let _alas = tema::Alas::panel(ui);
           egui::ScrollArea::vertical().id_salt("kolom-kiri-layout").auto_shrink([false, false]).show(ui, |ui| {
             ui.set_width(dalam.width() - 10.0);
             let dalam = egui::Rect::from_min_size(dalam.min, Vec2::new(dalam.width() - 10.0, dalam.height()));
@@ -1812,7 +1979,7 @@ impl HalLayout {
             let melayang = ctx.input(|i| !i.raw.hovered_files.is_empty());
             let h = ctx.animate_bool_with_time(resp.id, resp.hovered() || melayang, 0.18);
             let pp = ui.painter();
-            pp.rect(r, 2.0, Color32::from_rgb(0xF2, 0xF2, 0xEE).lerp_to_gamma(tema::STABILO, h * if melayang { 1.0 } else { 0.35 }), Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+            pp.rect(r, 2.0, tema::lunak().lerp_to_gamma(tema::stabilo(), h * if melayang { 1.0 } else { 0.35 }), Stroke::new(tema::tebal(), tema::hitam()), egui::StrokeKind::Inside);
             if self.tex_mentahan.is_none() {
                 if let Some(sp) = &self.sumber_prev {
                     // gambar kecil saja: cukup untuk kolom ini
@@ -1833,11 +2000,11 @@ impl HalLayout {
                     let ukur = ts * s * (0.92 + 0.08 * m);
                     let kotak = egui::Rect::from_center_size(r.center(), ukur);
                     pp.image(t.id(), kotak, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(m));
-                    pp.rect_stroke(kotak, 0.0, Stroke::new(1.5, tema::HITAM), egui::StrokeKind::Outside);
+                    pp.rect_stroke(kotak, 0.0, Stroke::new(1.5, tema::hitam()), egui::StrokeKind::Outside);
                     if h > 0.01 {
                         let lab = egui::Rect::from_center_size(r.center_bottom() - Vec2::new(0.0, 22.0), Vec2::new(128.0, 26.0));
-                        pp.rect(lab, 1.0, tema::HITAM.gamma_multiply(h), Stroke::NONE, egui::StrokeKind::Inside);
-                        pp.text(lab.center(), egui::Align2::CENTER_CENTER, "GANTI GAMBAR", tema::f_tebal(11.0), tema::STABILO.gamma_multiply(h));
+                        pp.rect(lab, 1.0, tema::hitam().gamma_multiply(h), Stroke::NONE, egui::StrokeKind::Inside);
+                        pp.text(lab.center(), egui::Align2::CENTER_CENTER, "GANTI GAMBAR", tema::f_tebal(11.0), tema::stabilo().gamma_multiply(h));
                     }
                     if m < 1.0 {
                         ctx.request_repaint();
@@ -1846,10 +2013,10 @@ impl HalLayout {
                 _ => {
                     let naik = (now as f32 * 2.4).sin() * 3.0 * h;
                     let ubin = egui::Rect::from_center_size(r.center() - Vec2::new(0.0, 22.0 + naik), Vec2::splat(54.0));
-                    pp.rect_filled(ubin.translate(Vec2::splat(4.0)), 1.0, tema::HITAM);
-                    tema::ubin_ikon(pp, ubin, tema::Ikon::Kaos, tema::STABILO);
-                    pp.text(r.center() + Vec2::new(0.0, 28.0), egui::Align2::CENTER_CENTER, "PILIH GAMBAR", tema::f_judul(20.0), tema::HITAM);
-                    pp.text(r.center() + Vec2::new(0.0, 50.0), egui::Align2::CENTER_CENTER, "klik, atau seret file ke sini", egui::FontId::proportional(12.5), tema::REDUP);
+                    pp.rect_filled(ubin.translate(Vec2::splat(4.0)), 1.0, tema::bayang());
+                    tema::ubin_ikon(pp, ubin, tema::Ikon::Kaos, tema::stabilo());
+                    pp.text(r.center() + Vec2::new(0.0, 28.0), egui::Align2::CENTER_CENTER, "PILIH GAMBAR", tema::f_judul(20.0), tema::hitam());
+                    pp.text(r.center() + Vec2::new(0.0, 50.0), egui::Align2::CENTER_CENTER, "klik, atau seret file ke sini", egui::FontId::proportional(12.5), tema::redup_panel());
                     if h > 0.0 {
                         ctx.request_repaint();
                     }
@@ -1869,17 +2036,17 @@ impl HalLayout {
                 // nama panjang dipotong satu baris; lengkapnya saat kursor diarahkan
                 let lebar = ui.available_width();
                 let mut teks = m.nama.clone();
-                let font = tema::f_judul(19.0);
-                while teks.chars().count() > 4 && ui.painter().layout_no_wrap(teks.clone() + "…", font.clone(), tema::HITAM).size().x > lebar {
+                let font = tema::f_kode(19.0);
+                while teks.chars().count() > 4 && ui.painter().layout_no_wrap(teks.clone() + "…", font.clone(), tema::hitam()).size().x > lebar {
                     teks.pop();
                 }
                 if teks != m.nama {
                     teks.push('…');
                 }
-                ui.add(egui::Label::new(RichText::new(teks).font(font).color(tema::HITAM)).sense(Sense::hover())).on_hover_text(self.jalur.as_ref().map(|j| j.display().to_string()).unwrap_or_default());
-                tema::lencana(ui, &format!("{} x {} px", m.w, m.h), tema::UNGU_MUDA);
+                ui.add(egui::Label::new(RichText::new(teks).font(font).color(tema::hitam())).sense(Sense::hover())).on_hover_text(self.jalur.as_ref().map(|j| j.display().to_string()).unwrap_or_default());
+                tema::lencana(ui, &format!("{} x {} px", m.w, m.h), tema::ungu_muda());
             } else {
-                ui.label(RichText::new("Kode diambil dari nama file.").color(tema::REDUP));
+                ui.label(RichText::new("Kode diambil dari nama file.").color(tema::redup()));
             }
             ui.add_space(12.0);
 
@@ -1891,7 +2058,7 @@ impl HalLayout {
             ui.horizontal(|ui| {
                 match &self.mentahan2 {
                     Some(m2) => {
-                        tema::lencana(ui, &m2.nama, tema::UNGU_MUDA);
+                        tema::lencana(ui, &m2.nama, tema::ungu_muda());
                         if tema::tombol(ui, "Hapus") {
                             self.mentahan2 = None;
                             self.sumber_prev2 = None;
@@ -1934,8 +2101,8 @@ impl HalLayout {
                         }
                     }
                     let isi = self.acuan[i].is_some();
-                    let latar = if isi { tema::PUTIH } else { Color32::from_rgb(0xF2, 0xF2, 0xEE) };
-                    pp.rect(r, 2.0, latar.lerp_to_gamma(tema::STABILO, h * 0.5), Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+                    let latar = if isi { tema::putih() } else { tema::lunak() };
+                    pp.rect(r, 2.0, latar.lerp_to_gamma(tema::stabilo(), h * 0.5), Stroke::new(tema::tebal(), tema::hitam()), egui::StrokeKind::Inside);
                     let label = if i == 0 { "DEPAN" } else { "BELAKANG" };
                     match &self.tex_acuan[i] {
                         Some(t) if isi => {
@@ -1945,17 +2112,17 @@ impl HalLayout {
                             pp.image(t.id(), kotak, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                         }
                         _ => {
-                            pp.text(r.center() - Vec2::new(0.0, 14.0), egui::Align2::CENTER_CENTER, "+", tema::f_judul(34.0), tema::HITAM.lerp_to_gamma(tema::UNGU, h));
+                            pp.text(r.center() - Vec2::new(0.0, 14.0), egui::Align2::CENTER_CENTER, "+", tema::f_judul(34.0), tema::hitam().lerp_to_gamma(tema::ungu(), h));
                         }
                     }
                     let pita = egui::Rect::from_min_max(egui::pos2(r.min.x, r.max.y - 24.0), r.max).shrink(2.0);
-                    pp.rect_filled(pita, 0.0, if isi { tema::HITAM } else { Color32::TRANSPARENT });
-                    pp.text(pita.center(), egui::Align2::CENTER_CENTER, label, tema::f_tebal(11.0), if isi { tema::STABILO } else { tema::REDUP });
+                    pp.rect_filled(pita, 0.0, if isi { tema::hitam() } else { Color32::TRANSPARENT });
+                    pp.text(pita.center(), egui::Align2::CENTER_CENTER, label, tema::f_tebal(11.0), if isi { tema::stabilo() } else { tema::redup_panel() });
                     if isi && h > 0.05 {
                         let x = egui::Rect::from_min_size(egui::pos2(r.max.x - 24.0, r.min.y + 4.0), Vec2::splat(20.0));
                         let rx = ui.interact(x, resp.id.with("x"), Sense::click());
-                        ui.painter().rect(x, 1.0, if rx.hovered() { tema::PINK } else { tema::PUTIH }, Stroke::new(1.5, tema::HITAM), egui::StrokeKind::Inside);
-                        ui.painter().text(x.center(), egui::Align2::CENTER_CENTER, "×", tema::f_tebal(14.0), tema::HITAM);
+                        ui.painter().rect(x, 1.0, if rx.hovered() { tema::pink() } else { tema::putih() }, Stroke::new(1.5, tema::hitam()), egui::StrokeKind::Inside);
+                        ui.painter().text(x.center(), egui::Align2::CENTER_CENTER, "×", tema::f_tebal(14.0), tema::hitam());
                         if rx.clicked() {
                             hapus = Some(i);
                             continue;
@@ -2003,14 +2170,14 @@ impl HalLayout {
             if self.peta_jalan {
                 let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::hover());
                 let pp = ui.painter();
-                pp.rect(r, 2.0, tema::HITAM, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+                pp.rect(r, 2.0, tema::hitam(), Stroke::new(tema::tebal(), tema::hitam()), egui::StrokeKind::Inside);
                 let t = now as f32;
                 let x = r.min.x + (t * 0.9).fract() * (r.width() + 60.0) - 60.0;
-                pp.with_clip_rect(r).rect_filled(egui::Rect::from_min_size(egui::pos2(x, r.min.y), Vec2::new(60.0, r.height())), 0.0, tema::UNGU);
-                pp.text(r.center(), egui::Align2::CENTER_CENTER, "MENCOCOKKAN…", tema::f_tebal(12.0), tema::STABILO);
+                pp.with_clip_rect(r).rect_filled(egui::Rect::from_min_size(egui::pos2(x, r.min.y), Vec2::new(60.0, r.height())), 0.0, tema::ungu());
+                pp.text(r.center(), egui::Align2::CENTER_CENTER, "MENCOCOKKAN…", tema::f_tebal(12.0), tema::stabilo());
                 ctx.request_repaint();
             } else if let Some(e) = self.peta_galat.clone() {
-                ui.colored_label(tema::MERAH, e);
+                ui.colored_label(tema::merah(), e);
             }
             ui.add_space(14.0);
             tema::sub(ui, "Set pola");
@@ -2025,7 +2192,7 @@ impl HalLayout {
             let tampil = self.set_layar(data);
             if tampil != self.set {
                 ui.horizontal(|ui| {
-                    tema::lencana(ui, "Tampil REVISI", tema::STABILO);
+                    tema::lencana(ui, "Tampil REVISI", tema::stabilo());
                     tema::info(ui, &format!("Layar memakai pola '{tampil}' supaya mudah dibaca. Hasil ekspor tetap disusun '{}'. Arah motif tiap panel sama.", self.set));
                 });
             }
@@ -2098,7 +2265,7 @@ impl HalLayout {
                 format!("Perubahan hanya untuk ukuran {size}.")
             } else {
                 "Atur sekali, semua ukuran ikut. Ukuran yang punya setelan sendiri tidak ikut berubah.".to_string()
-            }).small().color(tema::REDUP));
+            }).small().color(tema::redup()));
             let kunci = if khusus { size.clone() } else { SEMUA.to_string() };
             // warna yang sering muncul di gambar, untuk panel polos
             if let Some(m) = &self.mentahan {
@@ -2144,15 +2311,15 @@ impl HalLayout {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                     // kotak pertama: warna latar mentahan (otomatis)
                     let (r, rr) = ui.allocate_exact_size(Vec2::new(64.0, 28.0), Sense::click());
-                    ui.painter().rect(r, 0.0, tema::PUTIH, Stroke::new(if a.warna.is_none() { 3.0 } else { 1.5 }, tema::HITAM), egui::StrokeKind::Inside);
-                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Latar", tema::f_tebal(12.0), tema::HITAM);
+                    ui.painter().rect(r, 0.0, tema::putih(), Stroke::new(if a.warna.is_none() { 3.0 } else { 1.5 }, tema::hitam()), egui::StrokeKind::Inside);
+                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "Latar", tema::f_tebal(12.0), tema::hitam());
                     if rr.on_hover_text("Warna latar mentahan (warna yang paling banyak di gambar)").clicked() {
                         a.warna = None;
                     }
                     for w in &palet {
                         let (r, rr) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
                         let dipilih = a.warna == Some(*w);
-                        ui.painter().rect(r, 0.0, Color32::from_rgb(w[0], w[1], w[2]), Stroke::new(if dipilih { 3.0 } else { 1.5 }, tema::HITAM), egui::StrokeKind::Inside);
+                        ui.painter().rect(r, 0.0, Color32::from_rgb(w[0], w[1], w[2]), Stroke::new(if dipilih { 3.0 } else { 1.5 }, tema::hitam()), egui::StrokeKind::Inside);
                         if rr.on_hover_text(format!("#{:02X}{:02X}{:02X}", w[0], w[1], w[2])).clicked() {
                             a.warna = Some(*w);
                         }
@@ -2192,7 +2359,7 @@ impl HalLayout {
             });
             let _ = ukuran;
         } else {
-            ui.label(RichText::new("Klik panel di pratinjau atau pilih di atas untuk mengatur posisinya.").color(tema::REDUP));
+            ui.label(RichText::new("Klik panel di pratinjau atau pilih di atas untuk mengatur posisinya.").color(tema::redup()));
         }
         if let Some(sus) = &self.sus {
             tema::pemisah(ui);
@@ -2212,18 +2379,18 @@ impl HalLayout {
                     _ => c.clone(),
                 };
                 if let Some(d) = dpi.filter(|d| *d < 100.0) {
-                    tema::kotak_warna(ui, tema::PINK, |ui| {
+                    tema::kotak_warna(ui, tema::pink(), |ui| {
                         ui.label(RichText::new("GAMBAR KECIL UNTUK CETAK").font(tema::f_tebal(13.0)));
                         ui.label(format!("Ketajamannya sekitar {d:.0} DPI di kain. Perbesar dulu di Upscale (2x sampai 4x) supaya hasil cetak tidak pecah."));
                     });
                 }
-                let warna = if c.starts_with("Celah") || c.starts_with("Peringatan") { Color32::from_rgb(0xB8, 0x5C, 0x00) } else { tema::REDUP };
+                let warna = if c.starts_with("Celah") || c.starts_with("Peringatan") { tema::jingga() } else { tema::redup() };
                 ui.label(RichText::new(c).small().color(warna));
             }
         }
         tema::pemisah(ui);
         tema::sub(ui, "Ekspor siap cetak");
-        ui.label(RichText::new("JPG CMYK, 300 DPI, profil Japan Color 2001 Coated").small().color(tema::REDUP));
+        ui.label(RichText::new("JPG CMYK, 300 DPI, profil Japan Color 2001 Coated").small().color(tema::redup()));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
             for u in ukuran {
@@ -2259,7 +2426,7 @@ impl HalLayout {
             drop(a);
             if let Some((t, _)) = &self.pesan_antrian {
                 ui.add_space(6.0);
-                ui.label(RichText::new(t).color(tema::HITAM));
+                ui.label(RichText::new(t).color(tema::hitam()));
             }
             if let Some((kode, f, langkah)) = jalan {
                 ui.add_space(4.0);
@@ -2267,10 +2434,10 @@ impl HalLayout {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(400));
             }
             if tunggu > 0 {
-                ui.label(RichText::new(format!("{tunggu} layout lagi menunggu di antrian. Hasilnya masuk folder toko.")).small().color(tema::REDUP));
+                ui.label(RichText::new(format!("{tunggu} layout lagi menunggu di antrian. Hasilnya masuk folder toko.")).small().color(tema::redup()));
             }
             for g in gagal.iter().rev().take(3) {
-                ui.colored_label(tema::MERAH, format!("GAGAL {g}"));
+                ui.colored_label(tema::merah(), format!("GAGAL {g}"));
             }
         }
     }
@@ -2487,7 +2654,7 @@ impl HalPo {
             });
             ui.add_space(8.0);
             if self.butir.is_empty() {
-                ui.label(RichText::new("Belum ada file. Tambahkan file mass update dari Shopee (.xlsx) atau TikTok (.xlsx / .zip).").color(tema::REDUP));
+                ui.label(RichText::new("Belum ada file. Tambahkan file mass update dari Shopee (.xlsx) atau TikTok (.xlsx / .zip).").color(tema::redup()));
             } else {
                 egui::ScrollArea::vertical().max_height(240.0).id_salt("po-daftar").show(ui, |ui| {
                     egui::Grid::new("po-tabel").striped(true).num_columns(6).spacing([18.0, 8.0]).show(ui, |ui| {
@@ -2495,13 +2662,13 @@ impl HalPo {
                         for b in &self.butir {
                             ui.label(&b.label);
                             if let Some(i) = &b.info {
-                                tema::lencana(ui, &i.platform, if i.platform == "Shopee" { tema::PINK } else { tema::UNGU_MUDA });
+                                tema::lencana(ui, &i.platform, if i.platform == "Shopee" { tema::pink() } else { tema::ungu_muda() });
                                 ui.label(RichText::new(&i.merek).font(tema::f_tebal(13.0)));
                                 ui.label(i.produk.to_string());
                                 ui.label(i.variasi.to_string());
                                 ui.label(i.status());
                             } else {
-                                ui.colored_label(tema::MERAH, b.galat.clone().unwrap_or_default());
+                                ui.colored_label(tema::merah(), b.galat.clone().unwrap_or_default());
                                 for _ in 0..4 {
                                     ui.label("");
                                 }
@@ -2521,7 +2688,7 @@ impl HalPo {
                 ui.horizontal(|ui| {
                     tema::label(ui, "PO berapa hari");
                     ui.add(egui::DragValue::new(&mut self.hari).range(3..=30).suffix(" hari"));
-                    ui.label(RichText::new("Shopee 3 sampai 30 hari, TikTok 3 sampai 15 hari.").color(tema::REDUP));
+                    ui.label(RichText::new("Shopee 3 sampai 30 hari, TikTok 3 sampai 15 hari.").color(tema::redup()));
                 });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -2530,7 +2697,7 @@ impl HalPo {
                             self.laporan = po::proses_massal(&self.butir, self.hari, &h);
                         }
                     }
-                    if tema::tombol_warna(ui, ada, "Jadikan tidak PO", tema::PINK) {
+                    if tema::tombol_warna(ui, ada, "Jadikan tidak PO", tema::pink()) {
                         if let Some(h) = self.folder_hasil() {
                             self.laporan = po::proses_massal(&self.butir, 0, &h);
                         }
@@ -2540,7 +2707,7 @@ impl HalPo {
         } else {
             tema::kotak(ui, |ui| {
                 tema::langkah(ui, 2, "Laporan penjualan & aturan");
-                ui.label(RichText::new("Variasi Shopee diurutkan dari jumlah terjual, pengunjung dan CTR. Yang teratas dijadikan PO, sisanya tidak PO.").color(tema::REDUP));
+                ui.label(RichText::new("Variasi Shopee diurutkan dari jumlah terjual, pengunjung dan CTR. Yang teratas dijadikan PO, sisanya tidak PO.").color(tema::redup()));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if tema::tombol(ui, "Pilih laporan penjualan") {
@@ -2550,7 +2717,7 @@ impl HalPo {
                     match &self.penjualan {
                         Some(p) => tema::jalur(ui, &p.file_name().unwrap().to_string_lossy()),
                         None => {
-                            ui.label(RichText::new("File parentskudetail…xlsx dari Shopee").color(tema::REDUP));
+                            ui.label(RichText::new("File parentskudetail…xlsx dari Shopee").color(tema::redup()));
                         }
                     }
                 });
@@ -2573,7 +2740,7 @@ impl HalPo {
                 ui.add_space(8.0);
                 let s = s.clone();
                 ui.horizontal(|ui| {
-                    if tema::tombol_warna(ui, ada && self.penjualan.is_some(), "Hitung urutan", tema::UNGU_MUDA) {
+                    if tema::tombol_warna(ui, ada && self.penjualan.is_some(), "Hitung urutan", tema::ungu_muda()) {
                         match po::rangking(&self.butir, self.penjualan.as_ref().unwrap(), &s) {
                             Ok(r) => {
                                 self.ranking = r;
@@ -2592,9 +2759,9 @@ impl HalPo {
                     let po_n = self.ranking.iter().filter(|r| r.po).count();
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        tema::lencana(ui, &format!("{po_n} PO"), tema::STABILO);
-                        tema::lencana(ui, &format!("{} tidak PO", self.ranking.len() - po_n), tema::PINK);
-                        ui.label(RichText::new(format!("dari {} variasi", self.ranking.len())).color(tema::REDUP));
+                        tema::lencana(ui, &format!("{po_n} PO"), tema::stabilo());
+                        tema::lencana(ui, &format!("{} tidak PO", self.ranking.len() - po_n), tema::pink());
+                        ui.label(RichText::new(format!("dari {} variasi", self.ranking.len())).color(tema::redup()));
                     });
                     egui::ScrollArea::vertical().max_height(260.0).id_salt("po-rank").show(ui, |ui| {
                         egui::Grid::new("rank").striped(true).spacing([18.0, 6.0]).show(ui, |ui| {
@@ -2608,9 +2775,9 @@ impl HalPo {
                                 ui.label(format!("{:.2}%", r.ctr * 100.0));
                                 ui.label(format!("{:.1}", r.skor * 100.0));
                                 if r.po {
-                                    tema::lencana(ui, &format!("PO {}", s.hari_po), tema::STABILO);
+                                    tema::lencana(ui, &format!("PO {}", s.hari_po), tema::stabilo());
                                 } else {
-                                    tema::lencana(ui, "tidak PO", tema::PINK);
+                                    tema::lencana(ui, "tidak PO", tema::pink());
                                 }
                                 ui.end_row();
                             }
@@ -2634,19 +2801,19 @@ impl HalPo {
                     }
                 });
                 if !self.galat.is_empty() {
-                    ui.colored_label(tema::MERAH, &self.galat);
+                    ui.colored_label(tema::merah(), &self.galat);
                 }
                 for l in &self.laporan {
                     ui.horizontal_wrapped(|ui| match &l.hasil {
                         Some(n) => {
-                            tema::lencana(ui, "ok", tema::HIJAU);
+                            tema::lencana(ui, "ok", tema::hijau());
                             ui.label(RichText::new(n).font(tema::f_tebal(13.5)));
-                            ui.label(RichText::new(format!("{}  ·  dari {}", l.pesan, l.label)).color(tema::REDUP));
+                            ui.label(RichText::new(format!("{}  ·  dari {}", l.pesan, l.label)).color(tema::redup()));
                         }
                         None => {
-                            tema::lencana(ui, "gagal", tema::PINK);
+                            tema::lencana(ui, "gagal", tema::pink());
                             ui.label(&l.label);
-                            ui.colored_label(tema::MERAH, &l.pesan);
+                            ui.colored_label(tema::merah(), &l.pesan);
                         }
                     });
                 }
@@ -2909,14 +3076,14 @@ impl HalMockup {
         let tengah = egui::Rect::from_min_max(egui::pos2(kiri.max.x + g + 18.0, area.min.y), egui::pos2(kanan.min.x - 18.0, area.max.y - g));
         let bingkai = |ui: &egui::Ui, r: egui::Rect| {
             let p = ui.painter();
-            p.rect_filled(r.translate(Vec2::splat(g)), 2.0, tema::HITAM);
-            p.rect(r, 2.0, tema::PUTIH, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+            tema::panel(&p, r);
         };
 
         // ---------- kiri: gambar
         bingkai(ui, kiri);
         let dalam_kiri = kiri.shrink(14.0);
         ui.scope_builder(egui::UiBuilder::new().id_salt("mockup-kiri").max_rect(dalam_kiri), |ui| {
+            let _alas = tema::Alas::panel(ui);
             egui::ScrollArea::vertical().id_salt("mockup-kiri-s").auto_shrink([false, false]).show(ui, |ui| {
                 let lebar = dalam_kiri.width() - 8.0;
                 ui.set_max_width(lebar);
@@ -2930,7 +3097,7 @@ impl HalMockup {
                     });
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(lebar, 118.0), Sense::click());
                     let pp = ui.painter();
-                    pp.rect(r, 2.0, if resp.hovered() { tema::STABILO } else { Color32::from_rgb(0xF2, 0xF2, 0xEE) }, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+                    pp.rect(r, 2.0, if resp.hovered() { tema::stabilo() } else { tema::lunak() }, Stroke::new(tema::tebal(), tema::hitam()), egui::StrokeKind::Inside);
                     if self.tex_motif[i].is_none() {
                         if let Some(m) = &self.dimuat[i] {
                             let k = (240.0 / m.w.max(m.h) as f32).min(1.0);
@@ -2951,7 +3118,7 @@ impl HalMockup {
                         }
                         None => {
                             let teks = if i == 1 && self.dimuat[0].is_some() { "SAMA DENGAN DEPAN" } else { "+ PILIH GAMBAR" };
-                            pp.text(r.center(), egui::Align2::CENTER_CENTER, teks, tema::f_judul(17.0), tema::HITAM);
+                            pp.text(r.center(), egui::Align2::CENTER_CENTER, teks, tema::f_judul(17.0), tema::hitam());
                         }
                     }
                     if resp.clicked() {
@@ -2967,24 +3134,24 @@ impl HalMockup {
                                 self.tex_motif[1] = None;
                                 self.kotor = true;
                             }
-                            ui.add(egui::Label::new(RichText::new(p.file_name().unwrap_or_default().to_string_lossy()).small().color(tema::REDUP)).truncate());
+                            ui.add(egui::Label::new(RichText::new(p.file_name().unwrap_or_default().to_string_lossy()).small().color(tema::redup())).truncate());
                         });
                     }
                     ui.add_space(12.0);
                 }
                 tema::sub(ui, "PSD mockup toko");
                 if daftar.is_empty() {
-                    ui.colored_label(tema::MERAH, "Toko ini belum punya PSD mockup.");
+                    ui.colored_label(tema::merah(), "Toko ini belum punya PSD mockup.");
                 }
                 for (sisi, p) in &daftar {
                     let ada = p.exists();
                     ui.horizontal(|ui| {
                         tema::label(ui, nama_sisi(*sisi));
                         if !ada {
-                            ui.colored_label(tema::MERAH, "tidak ditemukan");
+                            ui.colored_label(tema::merah(), "tidak ditemukan");
                         }
                     });
-                    ui.add(egui::Label::new(RichText::new(p.file_name().unwrap_or_default().to_string_lossy()).small().color(tema::REDUP)).truncate());
+                    ui.add(egui::Label::new(RichText::new(p.file_name().unwrap_or_default().to_string_lossy()).small().color(tema::redup())).truncate());
                 }
                 ui.add_space(6.0);
                 if tema::tombol(ui, "Atur PSD di halaman Toko") {
@@ -2998,6 +3165,7 @@ impl HalMockup {
         let dalam = tengah.shrink(12.0);
         let tab_tinggi = 34.0;
         ui.scope_builder(egui::UiBuilder::new().id_salt("mockup-tab").max_rect(egui::Rect::from_min_size(dalam.min, Vec2::new(dalam.width(), tab_tinggi))), |ui| {
+            let _alas = tema::Alas::panel(ui);
             ui.horizontal(|ui| {
                 for (n, (sisi, _)) in daftar.iter().enumerate() {
                     if tema::chip(ui, nama_sisi(*sisi), self.pilih == n) && self.pilih != n {
@@ -3008,7 +3176,7 @@ impl HalMockup {
                     }
                 }
                 if self.jalan {
-                    ui.label(RichText::new("memperbarui…").small().color(tema::REDUP));
+                    ui.label(RichText::new("memperbarui…").small().color(tema::redup()));
                 }
             });
         });
@@ -3055,13 +3223,13 @@ impl HalMockup {
                 if std::env::var("IVY_DEBUG").is_ok() {
                     if let Some(q) = resp.hover_pos() {
                         let (x, y) = ke_psd(q);
-                        p.text(kanvas.left_top() + Vec2::new(4.0, 40.0), egui::Align2::LEFT_TOP, format!("{x:.0},{y:.0} psd {:?} n {} {:?}", self.ukuran_psd, daftar_bagian.len(), hover), egui::FontId::proportional(12.0), tema::MERAH);
+                        p.text(kanvas.left_top() + Vec2::new(4.0, 40.0), egui::Align2::LEFT_TOP, format!("{x:.0},{y:.0} psd {:?} n {} {:?}", self.ukuran_psd, daftar_bagian.len(), hover), egui::FontId::proportional(12.0), tema::merah());
                     }
                 }
                 if std::env::var("IVY_DEBUG").is_ok() {
                     if let Some(q) = resp.hover_pos() {
                         let (x, y) = ke_psd(q);
-                        p.text(kanvas.left_top() + Vec2::new(4.0, 40.0), egui::Align2::LEFT_TOP, format!("{x:.0},{y:.0} psd {:?} n {} {:?}", self.ukuran_psd, daftar_bagian.len(), hover), egui::FontId::proportional(12.0), tema::MERAH);
+                        p.text(kanvas.left_top() + Vec2::new(4.0, 40.0), egui::Align2::LEFT_TOP, format!("{x:.0},{y:.0} psd {:?} n {} {:?}", self.ukuran_psd, daftar_bagian.len(), hover), egui::FontId::proportional(12.0), tema::merah());
                     }
                 }
                 if resp.hovered() {
@@ -3073,17 +3241,17 @@ impl HalMockup {
                 }
                 for b in daftar_bagian.iter() {
                     if Some(&b.nama) == self.bagian_pilih.as_ref() {
-                        p.rect_stroke(ke_layar(&b.kotak), 0.0, Stroke::new(2.5, tema::UNGU), egui::StrokeKind::Outside);
+                        p.rect_stroke(ke_layar(&b.kotak), 0.0, Stroke::new(2.5, tema::ungu()), egui::StrokeKind::Outside);
                     } else if Some(&b.nama) == hover.as_ref() {
-                        p.rect_stroke(ke_layar(&b.kotak), 0.0, Stroke::new(1.5, tema::UNGU.gamma_multiply(0.6)), egui::StrokeKind::Outside);
+                        p.rect_stroke(ke_layar(&b.kotak), 0.0, Stroke::new(1.5, tema::ungu().gamma_multiply(0.6)), egui::StrokeKind::Outside);
                     }
                 }
                 if let Some(n) = &hover {
                     if let Some(q) = resp.hover_pos() {
-                        p.text(q + Vec2::new(14.0, -14.0), egui::Align2::LEFT_BOTTOM, n, tema::f_tebal(13.0), tema::UNGU);
+                        p.text(q + Vec2::new(14.0, -14.0), egui::Align2::LEFT_BOTTOM, n, tema::f_tebal(13.0), tema::ungu());
                     }
                 }
-                p.text(egui::pos2(kanvas.center().x, kanvas.max.y - 4.0), egui::Align2::CENTER_BOTTOM, "Klik bagian baju · seret geser · gulir skala", egui::FontId::proportional(13.0), tema::REDUP);
+                p.text(egui::pos2(kanvas.center().x, kanvas.max.y - 4.0), egui::Align2::CENTER_BOTTOM, "Klik bagian baju · seret geser · gulir skala", egui::FontId::proportional(13.0), tema::redup_panel());
             }
             _ => {
                 let p = ui.painter_at(kanvas);
@@ -3094,18 +3262,19 @@ impl HalMockup {
                 } else {
                     "Menyiapkan pratinjau…"
                 };
-                p.text(kanvas.center() - Vec2::new(0.0, 14.0), egui::Align2::CENTER_CENTER, "PRATINJAU MOCKUP", tema::f_judul(26.0), tema::HITAM);
-                p.text(kanvas.center() + Vec2::new(0.0, 18.0), egui::Align2::CENTER_CENTER, teks, egui::FontId::proportional(14.0), tema::REDUP);
+                p.text(kanvas.center() - Vec2::new(0.0, 14.0), egui::Align2::CENTER_CENTER, "PRATINJAU MOCKUP", tema::f_judul(26.0), tema::hitam());
+                p.text(kanvas.center() + Vec2::new(0.0, 18.0), egui::Align2::CENTER_CENTER, teks, egui::FontId::proportional(14.0), tema::redup_panel());
             }
         }
         if let Some(e) = &self.galat {
-            ui.painter().text(kanvas.left_top() + Vec2::new(6.0, 6.0), egui::Align2::LEFT_TOP, e, egui::FontId::proportional(13.0), tema::MERAH);
+            ui.painter().text(kanvas.left_top() + Vec2::new(6.0, 6.0), egui::Align2::LEFT_TOP, e, egui::FontId::proportional(13.0), tema::merah());
         }
 
         // ---------- kanan: posisi & simpan
         bingkai(ui, kanan);
         let dalam_kanan = kanan.shrink(16.0);
         ui.scope_builder(egui::UiBuilder::new().id_salt("mockup-kanan").max_rect(dalam_kanan), |ui| {
+            let _alas = tema::Alas::panel(ui);
             egui::ScrollArea::vertical().id_salt("mockup-kanan-s").auto_shrink([false, false]).show(ui, |ui| {
                 let lebar = dalam_kanan.width() - 10.0;
                 ui.set_max_width(lebar);
@@ -3207,7 +3376,7 @@ impl HalMockup {
                 let nama = self.motif[0].as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                 let folder = toko.folder_hasil(data).join(&nama);
                 ui.add(egui::Label::new(RichText::new(folder.display().to_string()).small().monospace()).truncate());
-                ui.label(RichText::new("Semua PSD toko disimpan sekaligus. PSD depan+belakang juga dipotong jadi file depan & belakang.").small().color(tema::REDUP));
+                ui.label(RichText::new("Semua PSD toko disimpan sekaligus. PSD depan+belakang juga dipotong jadi file depan & belakang.").small().color(tema::redup()));
                 ui.add_space(6.0);
                 let sibuk = self.menyimpan.load(std::sync::atomic::Ordering::SeqCst);
                 ui.horizontal(|ui| {
@@ -3219,7 +3388,7 @@ impl HalMockup {
                     }
                 });
                 for l in self.log.lock().unwrap().iter() {
-                    let warna = if l.starts_with("GAGAL") { tema::MERAH } else { tema::REDUP };
+                    let warna = if l.starts_with("GAGAL") { tema::merah() } else { tema::redup() };
                     ui.add(egui::Label::new(RichText::new(l).small().color(warna)).wrap());
                 }
             });
@@ -3312,13 +3481,13 @@ impl Banding {
             }
         }
         if let Some(e) = &self.galat {
-            ui.colored_label(tema::MERAH, e);
+            ui.colored_label(tema::merah(), e);
         }
         let Some((ta, tb)) = &self.tex else {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 220.0), Sense::hover());
-            ui.painter().rect(rect, 0.0, tema::LATAR, Stroke::new(1.5, tema::HITAM), egui::StrokeKind::Inside);
+            ui.painter().rect(rect, 0.0, tema::lunak(), Stroke::new(1.5, tema::hitam()), egui::StrokeKind::Inside);
             let teks = if self.memuat { "Memuat pratinjau…" } else { "Hasil akan tampil di sini untuk dibandingkan." };
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, teks, tema::f_tebal(14.0), tema::REDUP);
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, teks, tema::f_tebal(14.0), tema::redup());
             if self.memuat {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
@@ -3383,7 +3552,7 @@ impl Banding {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
         let p = ui.painter_at(rect.expand(6.0));
-        p.rect_filled(rect.translate(Vec2::splat(4.0)), 0.0, tema::HITAM);
+        p.rect_filled(rect.translate(Vec2::splat(4.0)), 0.0, tema::bayang());
         let xs = rect.min.x + rect.width() * self.pos;
         let uv = |f0: f32, f1: f32| egui::Rect::from_min_max(egui::pos2(u0.x + f0 * ww, u0.y), egui::pos2(u0.x + f1 * ww, u0.y + ww));
         p.image(ta.id(), egui::Rect::from_min_max(rect.min, egui::pos2(xs, rect.max.y)), uv(0.0, self.pos), Color32::WHITE);
@@ -3431,23 +3600,23 @@ impl Banding {
                 }
             }
         }
-        p.rect_stroke(rect, 0.0, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+        p.rect_stroke(rect, 0.0, Stroke::new(tema::tebal(), tema::hitam()), egui::StrokeKind::Inside);
         // garis + pegangan
-        p.line_segment([egui::pos2(xs, rect.min.y), egui::pos2(xs, rect.max.y)], Stroke::new(4.0, tema::HITAM));
-        p.line_segment([egui::pos2(xs, rect.min.y), egui::pos2(xs, rect.max.y)], Stroke::new(2.0, tema::STABILO));
+        p.line_segment([egui::pos2(xs, rect.min.y), egui::pos2(xs, rect.max.y)], Stroke::new(4.0, tema::hitam()));
+        p.line_segment([egui::pos2(xs, rect.min.y), egui::pos2(xs, rect.max.y)], Stroke::new(2.0, tema::stabilo()));
         let knob = egui::Rect::from_center_size(egui::pos2(xs, rect.center().y), Vec2::new(26.0, 40.0));
-        p.rect(knob, 2.0, tema::STABILO, Stroke::new(2.0, tema::HITAM), egui::StrokeKind::Inside);
-        p.text(knob.center(), egui::Align2::CENTER_CENTER, "◀▶", tema::f_tebal(10.0), tema::HITAM);
+        p.rect(knob, 2.0, tema::stabilo(), Stroke::new(2.0, tema::hitam()), egui::StrokeKind::Inside);
+        p.text(knob.center(), egui::Align2::CENTER_CENTER, "◀▶", tema::f_tebal(10.0), tema::hitam());
         let chip = |pos: egui::Pos2, al: egui::Align2, t: &str, warna: Color32| {
-            let g = p.layout_no_wrap(t.to_uppercase(), tema::f_tebal(11.0), tema::HITAM);
+            let g = p.layout_no_wrap(t.to_uppercase(), tema::f_tebal(11.0), tema::hitam());
             let r = al.anchor_size(pos, g.size() + Vec2::new(12.0, 6.0));
-            p.rect(r, 1.0, warna, Stroke::new(1.5, tema::HITAM), egui::StrokeKind::Inside);
-            p.galley(r.min + Vec2::new(6.0, 3.0), g, tema::HITAM);
+            p.rect(r, 1.0, warna, Stroke::new(1.5, tema::hitam()), egui::StrokeKind::Inside);
+            p.galley(r.min + Vec2::new(6.0, 3.0), g, tema::hitam());
         };
-        chip(rect.min + Vec2::new(10.0, 10.0), egui::Align2::LEFT_TOP, label_a, tema::PUTIH);
-        chip(egui::pos2(rect.max.x - 10.0, rect.min.y + 10.0), egui::Align2::RIGHT_TOP, label_b, tema::STABILO);
+        chip(rect.min + Vec2::new(10.0, 10.0), egui::Align2::LEFT_TOP, label_a, tema::putih());
+        chip(egui::pos2(rect.max.x - 10.0, rect.min.y + 10.0), egui::Align2::RIGHT_TOP, label_b, tema::stabilo());
         if self.zoom > 1.01 {
-            chip(egui::pos2(rect.min.x + 10.0, rect.max.y - 10.0), egui::Align2::LEFT_BOTTOM, &format!("zoom {:.0}x", self.zoom), tema::UNGU_MUDA);
+            chip(egui::pos2(rect.min.x + 10.0, rect.max.y - 10.0), egui::Align2::LEFT_BOTTOM, &format!("zoom {:.0}x", self.zoom), tema::ungu_muda());
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -3466,7 +3635,7 @@ impl Banding {
             if let Some(z) = z {
                 self.zoom = z.clamp(1.0, 24.0);
             }
-            ui.label(RichText::new("Geser garis untuk membandingkan. Scroll untuk zoom, seret dengan tombol kanan untuk menggeser.").small().color(tema::REDUP));
+            ui.label(RichText::new("Geser garis untuk membandingkan. Scroll untuk zoom, seret dengan tombol kanan untuk menggeser.").small().color(tema::redup()));
         });
     }
 }
@@ -3487,7 +3656,7 @@ fn tampil_tugas_ringkas(ui: &mut egui::Ui, t: &Tugas) {
         tema::progres(ui, k.progres, &k.sedang);
     }
     for l in k.log.iter().rev().take(3).collect::<Vec<_>>().into_iter().rev() {
-        let warna = if l.starts_with("GAGAL") { tema::MERAH } else { tema::REDUP };
+        let warna = if l.starts_with("GAGAL") { tema::merah() } else { tema::redup() };
         ui.label(RichText::new(l).small().color(warna));
     }
 }
@@ -3532,11 +3701,11 @@ fn tata_alat<T>(
     });
     {
         let p = ui.painter();
-        p.rect_filled(kolom_kanan.translate(Vec2::splat(g)), 2.0, tema::HITAM);
-        p.rect(kolom_kanan, 2.0, tema::PUTIH, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
+        tema::panel(&p, kolom_kanan);
     }
     let dalam = kolom_kanan.shrink(16.0);
     ui.scope_builder(egui::UiBuilder::new().id_salt((id, "kanan")).max_rect(dalam), |ui| {
+            let _alas = tema::Alas::panel(ui);
         ui.set_clip_rect(dalam.expand(8.0));
         kanan(ui, st);
     });
@@ -3548,7 +3717,7 @@ fn kepala_pratinjau(ui: &mut egui::Ui, judul: &str, file: &[PathBuf], pilih: &mu
         tema::sub(ui, judul);
         if let Some(t) = sibuk {
             ui.spinner();
-            ui.label(RichText::new(t).color(tema::REDUP));
+            ui.label(RichText::new(t).color(tema::redup()));
         }
         if file.len() > 1 {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3685,7 +3854,7 @@ impl HalAlat {
     fn pilih_file(&mut self, ui: &mut egui::Ui, nama_folder: &str) {
         tema::kotak(ui, |ui| {
             tema::langkah(ui, 1, "Pilih gambar");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if tema::tombol(ui, "Pilih gambar") {
                     let f = pilih_gambar(true);
                     if !f.is_empty() {
@@ -3698,9 +3867,9 @@ impl HalAlat {
                     }
                 }
                 if self.file.is_empty() {
-                    ui.label(RichText::new("Belum ada gambar.").color(tema::REDUP));
+                    ui.label(RichText::new("Belum ada gambar.").color(tema::redup()));
                 } else {
-                    tema::lencana(ui, &format!("{} file", self.file.len()), tema::STABILO);
+                    tema::lencana(ui, &format!("{} file", self.file.len()), tema::stabilo());
                 }
             });
             self.daftar(ui);
@@ -3740,20 +3909,20 @@ impl HalAlat {
         egui::ScrollArea::vertical().id_salt("daftar-file").max_height(176.0).auto_shrink([false, true]).show(ui, |ui| {
             for (i, f) in self.file.iter().enumerate() {
                 let (teks, warna) = match st.get(i).cloned().unwrap_or(StatusFile::Menunggu) {
-                    StatusFile::Menunggu => ("menunggu".to_string(), tema::REDUP),
-                    StatusFile::Jalan(p) => (format!("{:.0}%", p * 100.0), tema::UNGU),
-                    StatusFile::Selesai(_) => ("selesai".to_string(), tema::HITAM),
-                    StatusFile::Gagal(_) => ("gagal".to_string(), tema::MERAH),
+                    StatusFile::Menunggu => ("menunggu".to_string(), tema::redup()),
+                    StatusFile::Jalan(p) => (format!("{:.0}%", p * 100.0), tema::ungu()),
+                    StatusFile::Selesai(_) => ("selesai".to_string(), tema::hitam()),
+                    StatusFile::Gagal(_) => ("gagal".to_string(), tema::merah()),
                 };
                 let aktif = i == self.pilih;
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::click());
-                let isi = if aktif { tema::STABILO } else if resp.hovered() { tema::LATAR } else { tema::PUTIH };
-                ui.painter().rect(r, 0.0, isi, Stroke::new(1.0, if aktif { tema::HITAM } else { tema::LATAR }), egui::StrokeKind::Inside);
+                let isi = if aktif { tema::stabilo() } else if resp.hovered() { tema::lunak() } else { tema::putih() };
+                ui.painter().rect(r, 0.0, isi, Stroke::new(1.0, if aktif { tema::hitam() } else { tema::lunak() }), egui::StrokeKind::Inside);
                 let nama = f.file_name().unwrap_or_default().to_string_lossy().to_string();
-                let mut job = egui::text::LayoutJob::simple_singleline(nama, egui::FontId::proportional(13.0), tema::HITAM);
+                let mut job = egui::text::LayoutJob::simple_singleline(nama, egui::FontId::proportional(13.0), tema::hitam());
                 job.wrap = egui::text::TextWrapping { max_width: r.width() - 96.0, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
                 let g1 = ui.painter().layout_job(job);
-                ui.painter().galley(egui::pos2(r.min.x + 8.0, r.center().y - g1.size().y / 2.0), g1, tema::HITAM);
+                ui.painter().galley(egui::pos2(r.min.x + 8.0, r.center().y - g1.size().y / 2.0), g1, tema::hitam());
                 ui.painter().text(egui::pos2(r.max.x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, teks, tema::f_tebal(11.0), warna);
                 if resp.clicked() {
                     self.pilih = i;
@@ -3904,7 +4073,7 @@ impl App {
                         ui.label(
                             RichText::new("Makin sedikit makin bersih, cocok untuk sablon dan Corel. Bebas = semua gradasi ikut jadi warna.")
                                 .small()
-                                .color(tema::REDUP),
+                                .color(tema::redup()),
                         );
                     }
                     ui.add_space(12.0);
@@ -3929,9 +4098,9 @@ impl App {
                     let ctx = ui.ctx().clone();
                     let pv = &mut a.prat_vec;
                     if pv.palet.is_empty() {
-                        ui.label(RichText::new("Pilih gambar dulu: warna hasil vector muncul di sini dan bisa diganti.").color(tema::REDUP));
+                        ui.label(RichText::new("Pilih gambar dulu: warna hasil vector muncul di sini dan bisa diganti.").color(tema::redup()));
                     } else {
-                        ui.label(RichText::new("Klik kotak warna untuk menggantinya. Berlaku juga saat disimpan.").small().color(tema::REDUP));
+                        ui.label(RichText::new("Klik kotak warna untuk menggantinya. Berlaku juga saat disimpan.").small().color(tema::redup()));
                         ui.add_space(6.0);
                         let mut ubah = false;
                         ui.horizontal_wrapped(|ui| {
@@ -4026,7 +4195,7 @@ impl App {
                         (_, "ai") => "Cocok untuk motif desain/ilustrasi. Banyak file diproses sekali jalan, jadi lebih cepat.",
                         (_, "ai-detail") => "Lebih detail untuk motif mirip foto, tapi jauh lebih lambat.",
                         _ => "Paling cepat, hasil lebih lembut.",
-                    }).small().color(tema::REDUP));
+                    }).small().color(tema::redup()));
                     ui.add_space(10.0);
                     egui::Grid::new("ups").num_columns(2).spacing([14.0, 10.0]).show(ui, |ui| {
                         tema::label(ui, "Perbesar");
@@ -4066,7 +4235,7 @@ impl App {
                             ui.label(
                                 RichText::new("Pratinjau potongan tengah 320 px supaya cepat. Gambar penuh diproses saat tombol Perbesar.")
                                     .small()
-                                    .color(tema::REDUP),
+                                    .color(tema::redup()),
                             );
                         }
                     }
@@ -4148,13 +4317,13 @@ impl App {
         let n = self.setelan.toko.len();
         let aktif = self.setelan.toko_aktif;
         for (i, t) in self.setelan.toko.iter_mut().enumerate() {
-            tema::kotak_warna(ui, if i == aktif { Color32::from_rgb(0xFA, 0xFF, 0xE4) } else { tema::PUTIH }, |ui| {
+            tema::kotak_warna(ui, if i == aktif { tema::putih().lerp_to_gamma(tema::stabilo(), 0.12) } else { tema::putih() }, |ui| {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-                    tema::ubin_ikon(ui.painter(), r, tema::Ikon::Toko, if i == aktif { tema::STABILO } else { tema::UNGU_MUDA });
+                    tema::ubin_ikon(ui.painter(), r, tema::Ikon::Toko, if i == aktif { tema::stabilo() } else { tema::ungu_muda() });
                     ui.label(RichText::new(t.nama.to_uppercase()).font(tema::f_judul(24.0)));
                     if i == aktif {
-                        tema::lencana(ui, "aktif", tema::STABILO);
+                        tema::lencana(ui, "aktif", tema::stabilo());
                     }
                     if n > 1 {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -4220,7 +4389,7 @@ impl App {
             self.setelan.toko_aktif = 0;
         }
         ui.horizontal(|ui| {
-            if tema::tombol_warna(ui, true, "+ Tambah toko", tema::UNGU_MUDA) {
+            if tema::tombol_warna(ui, true, "+ Tambah toko", tema::ungu_muda()) {
                 let mut t = Toko::bawaan();
                 t.nama = format!("Toko {}", self.setelan.toko.len() + 1);
                 self.setelan.toko.push(t);
@@ -4305,25 +4474,25 @@ impl App {
         let geser = 4.0 + 4.0 * hidup - 3.0 * tekan;
         let kotak = r.shrink2(Vec2::new(0.0, 4.0)).translate(Vec2::splat(-(geser - 4.0)));
         let p = ui.painter();
-        p.rect_filled(kotak.translate(Vec2::splat(geser)), 0.0, tema::HITAM);
-        let isi = tema::PUTIH.lerp_to_gamma(tema::STABILO, hidup);
+        p.rect_filled(kotak.translate(Vec2::splat(geser)), 0.0, tema::bayang());
+        let isi = tema::putih().lerp_to_gamma(tema::stabilo(), hidup);
         p.rect_filled(kotak, 0.0, isi);
-        p.rect_stroke(kotak, 0.0, Stroke::new(tema::TEBAL, tema::HITAM), egui::StrokeKind::Inside);
-        garis_jalan(p, kotak.shrink(12.0), (now as f32) * if melayang { 60.0 } else { 14.0 }, tema::HITAM);
+        p.rect_stroke(kotak, 0.0, Stroke::new(tema::tebal(), tema::hitam()), egui::StrokeKind::Inside);
+        garis_jalan(p, kotak.shrink(12.0), (now as f32) * if melayang { 60.0 } else { 14.0 }, tema::hitam());
         // ikon folder mengambang
         let ayun = (now as f32 * 2.4).sin() * (2.0 + 4.0 * hidup);
         let ik = egui::Rect::from_center_size(kotak.center() + Vec2::new(0.0, -34.0 + ayun), Vec2::splat(54.0 + 10.0 * hidup));
-        tema::ubin_ikon(p, ik, tema::Ikon::Folder, tema::UNGU_MUDA.lerp_to_gamma(tema::PUTIH, hidup));
+        tema::ubin_ikon(p, ik, tema::Ikon::Folder, tema::ungu_muda().lerp_to_gamma(tema::putih(), hidup));
         let judul = if melayang { "LEPASKAN DI SINI" } else { "SERET FOLDER ATAU GAMBAR KE SINI" };
-        p.text(kotak.center() + Vec2::new(0.0, 22.0), egui::Align2::CENTER_CENTER, judul, tema::f_judul(26.0), tema::HITAM);
+        p.text(kotak.center() + Vec2::new(0.0, 22.0), egui::Align2::CENTER_CENTER, judul, tema::f_judul(26.0), tema::hitam());
         p.text(
             kotak.center() + Vec2::new(0.0, 52.0),
             egui::Align2::CENTER_CENTER,
             "Folder job (mentahan + DEPAN + BELAKANG) atau mentahan saja. Kode = nama file. Klik untuk memilih folder.",
             egui::FontId::proportional(13.0),
-            tema::REDUP,
+            tema::redup_panel(),
         );
-        ctx.request_repaint();
+        ctx.request_repaint_after(std::time::Duration::from_millis(if melayang || hidup > 0.0 { 16 } else { 50 }));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             if let Some(fs) = rfd::FileDialog::new().pick_folders() {
                 let n = self.antrian.lock().unwrap().tambah(&fs, now);
@@ -4377,7 +4546,7 @@ impl App {
                     self.antrian.lock().unwrap().jobs.retain(|j| !matches!(j.status, antrian::Status::Selesai));
                 }
                 if tot > 0 {
-                    tema::lencana(ui, &format!("{sel} / {tot} selesai"), if sel == tot { tema::HIJAU } else { tema::UNGU_MUDA });
+                    tema::lencana(ui, &format!("{sel} / {tot} selesai"), if sel == tot { tema::hijau() } else { tema::ungu_muda() });
                 }
                 if tema::tombol(ui, "Buka folder hasil") {
                     let _ = std::process::Command::new("explorer").arg(toko.folder_hasil(&data)).spawn();
@@ -4389,7 +4558,7 @@ impl App {
         // ---------- kartu job
         let jobs = self.antrian.lock().unwrap().jobs.clone();
         if jobs.is_empty() {
-            ui.label(RichText::new("Antrian kosong. Seret folder job ke kotak di atas.").color(tema::REDUP));
+            ui.label(RichText::new("Antrian kosong. Seret folder job ke kotak di atas.").color(tema::redup()));
         }
         let mut hapus = None;
         for j in &jobs {
@@ -4402,17 +4571,19 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_space((1.0 - e) * 60.0);
                     let warna = match &j.status {
-                        antrian::Status::Menunggu => tema::UNGU_MUDA,
-                        antrian::Status::Jalan => tema::STABILO,
-                        antrian::Status::Selesai => tema::HIJAU,
-                        antrian::Status::Gagal(_) => tema::PINK,
+                        antrian::Status::Menunggu => tema::ungu_muda(),
+                        antrian::Status::Jalan => tema::stabilo(),
+                        antrian::Status::Selesai => tema::hijau(),
+                        antrian::Status::Gagal(_) => tema::pink(),
                     };
                     egui::Frame::new()
-                        .fill(tema::PUTIH)
-                        .stroke(Stroke::new(tema::TEBAL, tema::HITAM))
-                        .shadow(egui::Shadow { offset: [tema::GESER, tema::GESER], blur: 0, spread: 0, color: tema::HITAM })
+                        .fill(tema::putih())
+                        .stroke(Stroke::new(tema::tebal(), tema::hitam()))
+                        .shadow(egui::Shadow { offset: [tema::GESER, tema::GESER], blur: 0, spread: 0, color: tema::bayang() })
                         .inner_margin(egui::Margin { left: 0, right: 14, top: 0, bottom: 0 })
+                        .corner_radius(tema::pal().r.min(8))
                         .show(ui, |ui| {
+                            let _alas = tema::Alas::panel(ui);
                             ui.set_width(lebar - 80.0);
                             ui.horizontal(|ui| {
                                 // pita status di kiri
@@ -4420,15 +4591,15 @@ impl App {
                                 ui.painter().rect_filled(pita, 0.0, warna);
                                 if j.status == antrian::Status::Jalan {
                                     let y = pita.top() + (pita.height() - 12.0) * (0.5 + 0.5 * (now as f32 * 5.0).sin());
-                                    ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(pita.left(), y), Vec2::new(14.0, 12.0)), 0.0, tema::HITAM);
+                                    ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(pita.left(), y), Vec2::new(14.0, 12.0)), 0.0, tema::hitam());
                                 }
                                 ui.add_space(8.0);
                                 ui.vertical(|ui| {
                                     ui.add_space(8.0);
                                     ui.horizontal(|ui| {
-                                        ui.label(RichText::new(&j.kode).font(tema::f_judul(22.0)).color(tema::HITAM));
+                                        ui.label(RichText::new(&j.kode).font(tema::f_kode(22.0)).color(tema::hitam()));
                                         let acuan = |ui: &mut egui::Ui, ada: bool, t: &str| {
-                                            tema::lencana(ui, t, if ada { tema::HIJAU } else { tema::LATAR });
+                                            tema::lencana(ui, t, if ada { tema::hijau() } else { tema::lunak() });
                                         };
                                         acuan(ui, j.depan.is_some(), if j.depan.is_some() { "Acuan depan" } else { "Tanpa acuan depan" });
                                         acuan(ui, j.belakang.is_some(), if j.belakang.is_some() { "Acuan belakang" } else { "Tanpa acuan belakang" });
@@ -4442,16 +4613,16 @@ impl App {
                                                 antrian::Status::Selesai => "Selesai".to_string(),
                                                 antrian::Status::Gagal(_) => "Gagal".to_string(),
                                             };
-                                            ui.label(RichText::new(st).font(tema::f_tebal(13.0)).color(tema::HITAM));
+                                            ui.label(RichText::new(st).font(tema::f_tebal(13.0)).color(tema::hitam()));
                                         });
                                     });
                                     match &j.status {
                                         antrian::Status::Jalan => tema::progres(ui, j.progres, &j.langkah),
                                         antrian::Status::Gagal(e) => {
-                                            ui.label(RichText::new(e).color(tema::MERAH));
+                                            ui.label(RichText::new(e).color(tema::merah()));
                                         }
                                         _ => {
-                                            ui.label(RichText::new(j.mentahan.display().to_string()).small().color(tema::REDUP));
+                                            ui.label(RichText::new(j.mentahan.display().to_string()).small().color(tema::redup()));
                                         }
                                     }
                                     ui.add_space(8.0);
@@ -4471,7 +4642,7 @@ impl App {
             egui::CollapsingHeader::new(RichText::new("Catatan proses").font(tema::f_tebal(13.0))).show(ui, |ui| {
                 egui::ScrollArea::vertical().max_height(220.0).stick_to_bottom(true).show(ui, |ui| {
                     for l in &log {
-                        let w = if l.contains("GAGAL") { tema::MERAH } else { tema::HITAM };
+                        let w = if l.contains("GAGAL") { tema::merah() } else { tema::hitam() };
                         ui.label(RichText::new(l).monospace().color(w));
                     }
                 });
@@ -4501,7 +4672,7 @@ fn pilih_set_tap(ui: &mut egui::Ui, set: &mut String, semua: &[String]) {
     let ada_persis = |m: &str, anak: bool, panjang: bool, hemat: bool| ciri.iter().any(|c| c.model == m && c.anak == anak && c.panjang == panjang && c.hemat == hemat);
     let mut baru: Option<String> = None;
     let baris = |ui: &mut egui::Ui, judul: &str, isi: &mut dyn FnMut(&mut egui::Ui)| {
-        ui.label(RichText::new(judul).small().color(tema::REDUP));
+        ui.label(RichText::new(judul).small().color(tema::redup()));
         ui.horizontal_wrapped(|ui| isi(ui));
         ui.add_space(4.0);
     };
@@ -4537,7 +4708,7 @@ fn pilih_set_tap(ui: &mut egui::Ui, set: &mut String, semua: &[String]) {
     baris(ui, "Versi", &mut |ui| {
         pilihan(ui, ("Biasa", "Hemat"), kini.hemat, &|c, v| c.hemat == v, &|v| ada_persis(&kini.model, kini.anak, kini.panjang, v), &mut baru)
     });
-    ui.label(RichText::new(&kini.nama).small().monospace().color(tema::REDUP));
+    ui.label(RichText::new(&kini.nama).small().monospace().color(tema::redup()));
     if let Some(b) = baru {
         *set = b;
     }

@@ -1,0 +1,290 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contoh 10 tema Ivy</title>
+<style>
+/*FONT*/
+*{box-sizing:border-box;margin:0}
+body{font:14.5px/1.45 "Segoe UI",sans-serif;overflow-x:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+#app{position:relative;min-height:100vh;color:var(--tinta);background:var(--latar);font-family:"Segoe UI",sans-serif;isolation:isolate;overflow:hidden}
+#latar{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+#butir{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+.j{font-family:var(--font);letter-spacing:.01em;font-weight:400}
+#rak{display:flex;gap:6px;padding:8px 14px;background:#111;color:#fff;overflow-x:auto;align-items:center}
+#rak b{white-space:nowrap;margin-right:6px;font-size:13px}
+#rak button{padding:6px 11px;border-radius:6px;white-space:nowrap;font-size:13px;background:#2a2a2a}
+#rak button[aria-pressed=true]{background:#fff;color:#111}
+:focus-visible{outline:3px solid var(--aksen2,#4af);outline-offset:3px}
+.isi{display:grid;grid-template-columns:196px 1fr;min-height:calc(100vh - 46px)}
+aside{background:var(--side);color:var(--sideTeks);padding:20px 14px;position:relative}
+aside .logo{font-size:40px;line-height:1.1}
+aside nav{margin-top:18px;display:grid;gap:5px}
+aside nav button{position:relative;text-align:left;padding:8px 12px 8px 40px;border-radius:var(--r);width:100%}
+aside nav button:hover{background:color-mix(in srgb,var(--sideTeks) 12%,transparent)}
+aside nav button[aria-current]{background:var(--sideAktif);color:var(--sideAktifTeks);font-weight:600}
+aside nav svg{position:absolute;left:8px;top:50%;width:26px;height:26px;margin-top:-13px;opacity:0;transform:scale(.3) rotate(-40deg);transition:.3s cubic-bezier(.3,1.7,.5,1);overflow:visible}
+aside nav button[aria-current] svg{opacity:1;transform:none}
+main{padding:22px 28px 30px;display:grid;gap:16px;align-content:start;max-width:1180px}
+.kepala{display:flex;justify-content:space-between;gap:20px;align-items:end;flex-wrap:wrap}
+h1{font-size:40px;line-height:1.15;color:var(--judul,var(--tinta));font-weight:400}
+.kepala p{color:var(--redupLatar,var(--redup))}
+.misi{min-width:270px;padding:10px 14px}
+.misi .j{font-size:15px;display:flex;justify-content:space-between;gap:12px}
+.langkah{display:flex;gap:5px;margin-top:7px}
+.langkah i{flex:1;height:12px;border-radius:var(--rk,6px);background:color-mix(in srgb,var(--tinta) 16%,transparent);transition:.35s}
+.langkah i.ya{background:var(--aksen)}
+.kolom{display:grid;grid-template-columns:minmax(300px,390px) 1fr;gap:18px}
+.kiri{display:grid;gap:18px;align-content:start}
+.panel{position:relative;background:var(--panel);border:var(--garis);border-radius:var(--r);padding:16px 18px;box-shadow:var(--bayang,none)}
+h2{font-size:19px;font-weight:400;margin-bottom:10px}
+.baris{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.gambar{display:flex;gap:14px;align-items:center}.gambar svg{width:74px;height:92px;flex:none;border-radius:6px}
+.redup{color:var(--redup);font-size:13px}
+.btn{position:relative;display:inline-block;height:44px;padding:0 20px;font-family:var(--font);font-size:17px;color:var(--tombolTeks);white-space:nowrap;transition:transform .12s;margin-top:4px}
+.btn .kulit{position:absolute;inset:0;background:var(--tombol);border:var(--garisTombol,var(--garis));border-radius:var(--rt,var(--r));box-shadow:var(--bayangTombol,none);transition:.18s;z-index:0}
+.btn .teks{position:relative;z-index:2;pointer-events:none}
+.btn .blk,.btn .dpn{position:absolute;pointer-events:none;overflow:visible}
+.btn .blk{z-index:-1}.btn .dpn{z-index:1}
+.btn.dua .kulit{background:var(--tombol2)}.btn.dua{color:var(--tombol2Teks,var(--tinta))}
+.btn:active{transform:translateY(3px) scale(.98)}
+.btn{isolation:isolate}
+.chip{padding:7px 13px;border-radius:var(--rt,var(--r));border:var(--garisChip,1.5px solid color-mix(in srgb,var(--tinta) 45%,transparent));transition:.2s}
+.chip[aria-pressed=true]{background:var(--aksen);color:var(--aksenTeks);border-color:transparent;font-weight:600}
+.uk{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.uk label{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600}
+.uk input{position:absolute;opacity:0}
+.uk svg{width:27px;height:27px;flex:none;overflow:visible}
+.uk .tanda{transform:scale(0);transform-origin:50% 50%;transform-box:fill-box;transition:.28s cubic-bezier(.3,1.9,.5,1)}
+.uk input:checked+svg .tanda{transform:none}
+.uk input:focus-visible+svg{outline:3px solid var(--aksen2);outline-offset:2px}
+.pratinjau svg.pola{width:100%;height:290px;display:block}
+#prog{width:100%;height:78px;display:block;overflow:visible;margin-top:10px}
+.bawah{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+#ket{font-size:14px;color:var(--redup)}
+#hias{position:absolute;pointer-events:none;overflow:visible}
+#menang{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;opacity:0}
+#menang b{font-family:var(--font);font-size:58px;font-weight:400;background:var(--aksen);color:var(--aksenTeks);padding:8px 30px;border-radius:var(--r);transform:rotate(-6deg)}
+#menang.ya{animation:mng 2.4s}#menang.ya b{animation:mngb 2.4s cubic-bezier(.2,1.6,.4,1)}
+@keyframes mng{0%{opacity:0}8%,80%{opacity:1}100%{opacity:0}}@keyframes mngb{0%{transform:scale(2.2) rotate(8deg)}14%{transform:rotate(-6deg)}}
+@keyframes goyang{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(7deg)}}
+@keyframes ayun{0%,100%{transform:rotate(-14deg)}50%{transform:rotate(16deg)}}
+@keyframes ngapung{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+@keyframes kedipm{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.06)}}
+@keyframes lewat{from{transform:translateX(-160px)}to{transform:translateX(1500px)}}
+.kedip{animation:kedipm 4.3s infinite;transform-box:fill-box;transform-origin:center}
+.ayun{animation:ayun 2.4s ease-in-out infinite;transform-box:fill-box}
+.goyang{animation:goyang 4s ease-in-out infinite;transform-box:fill-box}
+.ngapung{animation:ngapung 5s ease-in-out infinite}
+@media(max-width:900px){.isi{grid-template-columns:1fr}aside nav{grid-template-columns:repeat(2,1fr)}.kolom{grid-template-columns:1fr}main{padding:18px 14px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* 1 kucing */
+.kucing{--latar:#8fd0c6;--panel:#fffdfa;--tinta:#2b2233;--redup:#6a5f72;--redupLatar:#2f4d4a;--side:#2b2233;--sideTeks:#fff3ea;--sideAktif:#ff9a4d;--sideAktifTeks:#2b2233;--aksen:#ff9a4d;--aksenTeks:#2b2233;--aksen2:#d6336c;--garis:3px solid #2b2233;--r:20px;--rt:22px;--rk:8px;--tombol:#ff9a4d;--tombolTeks:#2b2233;--tombol2:#ffd9e4;--bayangTombol:0 4px 0 #2b2233}
+.kucing .btn{padding-left:60px;margin-top:14px}
+.kucing .btn .blk{left:10px;top:-13px;width:48px;height:30px}.kucing .btn .dpn{left:12px;top:8px;width:36px;height:28px}
+.kucing .btn .ki,.kucing .btn .ka{transition:.2s;transform-box:fill-box;transform-origin:50% 100%}
+.kucing .btn:hover .ki{transform:rotate(-16deg)}.kucing .btn:hover .ka{transform:rotate(16deg)}
+.kucing .btn .merem{opacity:0}.kucing .btn:active .merem{opacity:1}.kucing .btn:active .melek{opacity:0}
+.kucing .btn .ekor{opacity:0;transition:.2s}
+.kucing #hias{left:210px;top:-74px;width:120px;height:78px}
+/* 2 beruang */
+.beruang{--latar:#2c5a49;--panel:#e9bf85;--tinta:#3a1f0d;--redup:#6b4122;--judul:#fff1cf;--redupLatar:#cfe6cf;--side:#5b3216;--sideTeks:#ffe9c4;--sideAktif:#ffb81c;--sideAktifTeks:#3a1f0d;--aksen:#ffb81c;--aksenTeks:#3a1f0d;--aksen2:#c2185b;--garis:3px solid #5b3216;--r:9px;--tombol:repeating-linear-gradient(178deg,#c9853f 0 9px,#bd7934 9px 11px,#c9853f 11px 19px);--tombolTeks:#2b1406;--tombol2:repeating-linear-gradient(178deg,#f0d3a4 0 9px,#e4c08a 9px 11px);--garisTombol:3px solid #4a2610;--bayangTombol:0 5px 0 #4a2610;--bayang:0 7px 0 #1b3a2f}
+.beruang .panel{background:repeating-linear-gradient(180deg,#ecc48c 0 46px,#c99655 46px 48px)}
+.beruang .panel:before,.beruang .panel:after{content:"";position:absolute;top:8px;width:8px;height:8px;border-radius:50%;background:#5b3216}.beruang .panel:before{left:8px}.beruang .panel:after{right:8px}
+.beruang .btn{margin-top:18px}
+.beruang .btn .blk{left:12px;top:-18px;width:50px;height:46px;transition:.28s cubic-bezier(.3,1.6,.5,1)}
+.beruang .btn:hover .blk{transform:translateY(-15px)}.beruang .btn:active .blk{transform:translateY(12px)}
+.beruang #hias{left:210px;top:-62px;width:120px;height:64px}
+/* 3 gelap */
+.gelap{--latar:#000;--panel:rgba(9,8,11,.86);--tinta:#c9c3cf;--redup:#8f8898;--judul:#efe9dc;--side:#040405;--sideTeks:#8f8898;--sideAktif:#17131c;--sideAktifTeks:#efe9dc;--aksen:#b3121f;--aksenTeks:#fff;--aksen2:#ff4b3a;--garis:1px solid #1d1a22;--r:2px;--tombol:#0b0a0d;--tombolTeks:#a49cad;--tombol2:#050506;--garisTombol:1px solid #24202a}
+.gelap .btn{padding-left:46px;font-size:18px}
+.gelap .btn .kulit{clip-path:polygon(0 0,97% 0,100% 22%,98% 100%,4% 100%,0 74%)}
+.gelap .btn:hover{color:#fff}.gelap .btn:hover .kulit{background:#4a070d;box-shadow:inset 0 0 22px #e0202f}
+.gelap .btn .dpn{left:12px;top:13px;width:26px;height:18px}.gelap .btn .klpk{transition:.16s;transform:scaleY(.08);transform-box:fill-box;transform-origin:center}.gelap .btn:hover .klpk{transform:none}
+.gelap .panel{background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),#2a2430,transparent),var(--panel)}
+.gelap #hias{right:0;top:-30px;width:150px;height:34px}
+/* 4 hujan */
+.hujan{--latar:#1a2440;--panel:rgba(214,228,255,.15);--tinta:#f4f8ff;--redup:#ccd8ee;--side:rgba(10,18,40,.5);--sideTeks:#dbe6fa;--sideAktif:rgba(255,255,255,.24);--sideAktifTeks:#fff;--aksen:#ffd08a;--aksenTeks:#27203a;--aksen2:#9fe3ff;--garis:1px solid rgba(255,255,255,.42);--r:22px;--rt:24px;--tombol:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.16) 45%,rgba(160,210,255,.34));--tombolTeks:#fff;--tombol2:rgba(255,255,255,.12);--garisTombol:1px solid rgba(255,255,255,.65);--bayangTombol:0 8px 22px rgba(5,10,30,.4),inset 0 -6px 14px rgba(255,255,255,.18)}
+.hujan .panel,.hujan aside{backdrop-filter:blur(13px)}
+.hujan .btn .teks{text-shadow:0 1px 5px #14204a}
+.hujan .btn .dpn{inset:0;width:100%;height:44px;overflow:hidden}.hujan .btn .ttk{transition:transform .9s cubic-bezier(.5,0,.8,.5)}.hujan .btn:hover .ttk{transform:translateY(25px)}
+.hujan .btn:hover .kulit{border-radius:18px 27px 20px 28px}
+.hujan #hias{left:210px;top:-6px;width:150px;height:40px}
+/* 5 warung */
+.warung{--latar:#141b33;--panel:#fff6d8;--tinta:#17234d;--redup:#4d567a;--judul:#ffe14a;--redupLatar:#c9d3f5;--side:#0c1125;--sideTeks:#e8ecff;--sideAktif:#e4202c;--sideAktifTeks:#fff;--aksen:#e4202c;--aksenTeks:#fff;--aksen2:#0d9ecb;--garis:0;--r:3px;--tombol:#170d22;--tombolTeks:#ff7ad1;--tombol2:#0b1a26;--tombol2Teks:#6df0ff;--garisTombol:3px solid currentColor;--rt:12px}
+.warung .panel{border-top:13px solid #0d9ecb;border-bottom:9px solid #f6c30e;box-shadow:0 10px 24px #0008}
+.warung .panel h2{color:#d01a26}
+.warung .btn{margin-top:14px}.warung .btn .kulit{box-shadow:0 0 14px currentColor,inset 0 0 12px color-mix(in srgb,currentColor 50%,transparent)}
+.warung .btn .teks{text-shadow:0 0 9px currentColor}.warung .btn .blk{left:0;top:-14px;width:100%;height:16px}
+@keyframes neon{0%,18%,22%,60%,64%,100%{opacity:1}20%,62%{opacity:.35}}.warung .btn:hover .teks,.warung .btn:hover .kulit{animation:neon .7s}
+.warung h1{text-shadow:3px 3px 0 #e4202c}
+.warung #hias{left:210px;top:-66px;width:150px;height:62px}
+/* 6 laut */
+.laut{--latar:linear-gradient(#19a7b8,#0b5d86 45%,#062a55);--panel:#f2fbf4;--tinta:#07304e;--redup:#3d6179;--judul:#fff;--redupLatar:#e2fbff;--side:#052544;--sideTeks:#d2f3fb;--sideAktif:#ff8a73;--sideAktifTeks:#3a0d12;--aksen:#ff8a73;--aksenTeks:#3a0d12;--aksen2:#c2410c;--garis:0;--r:26px 22px 28px 20px;--rt:8px 8px 24px 24px;--tombol:repeating-linear-gradient(90deg,#ff9f8a 0 15px,#f7836d 15px 18px);--tombolTeks:#3a0d12;--tombol2:repeating-linear-gradient(90deg,#bfeadf 0 15px,#9fd8cb 15px 18px);--bayangTombol:0 5px 0 #03182f;--bayang:0 10px 0 #05203f66}
+.laut .btn{margin-top:20px}
+.laut .btn .blk{left:0;top:-17px;width:100%;height:36px}.laut .btn .tutup{transform-box:fill-box;transform-origin:50% 100%;transition:.35s cubic-bezier(.3,1.6,.5,1)}.laut .btn .mtr{opacity:0;transition:.25s}
+.laut .btn:hover .tutup{transform:translateY(-9px) scaleY(1.25)}.laut .btn:hover .mtr{opacity:1}
+.laut #hias{left:210px;top:-58px;width:120px;height:62px}
+/* 7 dingdong */
+.dingdong{--latar:#140c3f;--panel:#231769;--tinta:#fff;--redup:#c3baf2;--judul:#ffd23f;--side:#0a0628;--sideTeks:#d8d2ff;--sideAktif:#ff2e4c;--sideAktifTeks:#fff;--aksen:#ffd23f;--aksenTeks:#140c3f;--aksen2:#3ff0ff;--garis:4px solid #5a49d6;--r:0px;--rk:0px;--tombol:#ff2e4c;--tombolTeks:#fff;--tombol2:#2c7bff;--tombol2Teks:#fff;--garisTombol:4px solid #fff;--bayangTombol:0 9px 0 #7a0c25,0 9px 0 4px #0a0628;--garisChip:3px solid #5a49d6}
+.dingdong .btn{height:46px;margin-bottom:9px;transition:none}.dingdong .btn.dua .kulit{box-shadow:0 9px 0 #123a87,0 9px 0 4px #0a0628}
+.dingdong .btn:hover .kulit{filter:brightness(1.18)}.dingdong .btn:active{transform:translateY(8px)}.dingdong .btn:active .kulit{box-shadow:0 1px 0 #7a0c25}
+.dingdong .btn .dpn{left:8px;top:7px;width:30px;height:8px}
+.dingdong h1{text-shadow:4px 4px 0 #ff2e4c}.dingdong:after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#0003 0 2px,transparent 2px 4px)}
+.dingdong #hias{left:210px;top:-48px;width:96px;height:48px}
+/* 8 penjahit */
+.penjahit{--latar:#33507e;--panel:#f4ecf0;--tinta:#22304e;--redup:#54607d;--judul:#fff;--redupLatar:#dbe6fb;--side:#1f3358;--sideTeks:#dce7fb;--sideAktif:#e2475b;--sideAktifTeks:#fff;--aksen:#e2475b;--aksenTeks:#fff;--aksen2:#f2a900;--garis:0;--r:7px;--rt:23px;--tombol:#e2475b;--tombolTeks:#fff;--tombol2:#f7c64a;--tombol2Teks:#22304e;--garisTombol:0;--bayangTombol:0 4px 0 #15223d;--bayang:0 5px 14px #13203b88}
+.penjahit .panel{outline:2.5px dashed #e2475b;outline-offset:-9px;padding:20px 24px}
+.penjahit aside{border-right:3px dashed #f7c64a}
+.penjahit .btn{padding-left:54px}.penjahit .btn .kulit{outline:2px dashed #fffb;outline-offset:-6px}
+.penjahit .btn .dpn{left:8px;top:5px;width:34px;height:34px;transition:.6s cubic-bezier(.3,1.4,.5,1)}.penjahit .btn:hover .dpn{transform:rotate(180deg)}.penjahit .btn:active .dpn{transform:rotate(180deg) scale(.8)}
+.penjahit #hias{left:210px;top:-46px;width:120px;height:60px}
+/* 9 jamur */
+.jamur{--latar:#251a47;--panel:#efe6f7;--tinta:#2f1b4a;--redup:#634f7d;--judul:#ffe9a8;--redupLatar:#dccff2;--side:#170f31;--sideTeks:#e4d8f7;--sideAktif:#3f9b62;--sideAktifTeks:#fff;--sideAktif:#2f7d4d;--aksen:#d8324a;--aksenTeks:#fff;--aksen2:#2f9e63;--garis:0;--r:18px;--rt:26px 26px 9px 9px;--tombol:#d8324a;--tombolTeks:#fff;--tombol2:#7a4bc0;--tombol2Teks:#fff;--bayangTombol:inset 0 -7px 0 #0003;--bayang:0 8px 0 #2f7d4d}
+.jamur .btn{margin-bottom:17px;transform-origin:50% 130%}
+.jamur .btn .blk{left:50%;margin-left:-30px;top:36px;width:60px;height:26px}.jamur .btn .dpn{inset:0;width:100%;height:44px;overflow:hidden;border-radius:26px 26px 9px 9px}.jamur .btn{padding:0 24px}
+@keyframes mentul{0%{transform:scale(1)}30%{transform:scale(1.07,.86)}60%{transform:scale(.95,1.08)}100%{transform:scale(1)}}.jamur .btn:hover{animation:mentul .5s}
+.jamur #hias{left:210px;top:-60px;width:130px;height:62px}
+/* 10 alien */
+.alien{--latar:#0d0a2c;--panel:#2b2a55;--tinta:#effff0;--redup:#b9c3e6;--judul:#a8ff5c;--side:#08061d;--sideTeks:#cfd6f5;--sideAktif:#a8ff5c;--sideAktifTeks:#10240a;--aksen:#a8ff5c;--aksenTeks:#10240a;--aksen2:#ff6ad5;--garis:0;--r:0px;--rt:22px 25px 14px 18px;--rk:7px;--tombol:linear-gradient(#c6ff8a,#7fe03a);--tombolTeks:#10240a;--tombol2:linear-gradient(#ff9be4,#e650b9);--tombol2Teks:#32052a;--garisTombol:0}
+.alien .panel{clip-path:none;background:none;padding:18px 22px}.alien .panel:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(150deg,#3a3972,#25244d);clip-path:polygon(20px 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,0 100%,0 20px)}.alien .panel{isolation:isolate;border-top:3px solid #a8ff5c55}
+.alien .btn.dua{--tetes:#e650b9}.alien .btn{margin-top:18px;margin-bottom:14px}
+.alien .btn .blk{right:16px;top:-22px;width:34px;height:36px;transition:.3s cubic-bezier(.3,1.7,.5,1);transform:translateY(15px)}.alien .btn:hover .blk{transform:none}
+.alien .btn .dpn{left:0;top:38px;width:100%;height:24px;transform-origin:50% 0;transition:.4s cubic-bezier(.3,1.9,.5,1)}.alien .btn:hover .dpn{transform:scaleY(1.55)}
+.alien .btn:hover .kulit{border-radius:14px 20px 25px 22px}
+.alien #hias{left:210px;top:-58px;width:130px;height:66px}
+</style></head><body>
+<div id="rak"><b>Pilih tema</b></div>
+<div id="app"><svg id="latar" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg><canvas id="butir"></canvas>
+<div class="isi"><aside><div class="logo j">IVY</div><div class="redup" style="color:inherit;opacity:.8">Asisten tim marketing</div><nav id="nav"></nav></aside>
+<main><div class="kepala"><div><h1 class="j">Layout pola</h1><p>Susun gambar ke pola baju, lalu ekspor siap cetak.</p></div>
+<div class="panel misi"><div class="j"><span>Misi hari ini</span><span id="skor"></span></div><div class="langkah" id="langkah"></div></div></div>
+<div class="kolom"><div class="kiri">
+<section class="panel"><h2 class="j">1. Gambar</h2><div class="gambar"><svg viewBox="0 0 74 92" id="mini"></svg><div><b>XLP3440.jpg</b><div class="redup">6000 x 7500 px</div><button class="btn dua" id="ganti"></button></div></div></section>
+<section class="panel"><h2 class="j">2. Set pola</h2><div class="baris" id="set" style="gap:8px"></div></section>
+<section class="panel"><h2 class="j">3. Ukuran</h2><div class="uk" id="uk"></div></section></div>
+<section class="panel pratinjau" style="margin-top:0"><svg id="hias" aria-hidden="true"></svg><h2 class="j">Pratinjau</h2><svg class="pola" id="pola" viewBox="0 0 600 290"></svg>
+<svg id="prog" viewBox="0 0 600 78" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Kemajuan ekspor"></svg>
+<div class="bawah"><button class="btn" id="ekspor"></button><button class="btn dua" id="buka"></button><span id="ket" aria-live="polite">Siap ekspor</span></div>
+<div id="menang"><b></b></div></section></div></main></div></div>
+<script>
+const $=s=>document.querySelector(s),R=(a,b)=>a+Math.random()*(b-a),L=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join(''),S=Math.sin;
+let acakN=7;const rn=()=>(acakN=(acakN*16807)%2147483647)/2147483647; // acak tetap untuk latar
+const kaki=(c,x=0,y=0,k=1)=>`<g transform="translate(${x} ${y}) scale(${k})" fill="${c}"><ellipse cx="0" cy="5" rx="8" ry="6.5"/><circle cx="-9" cy="-3" r="3.6"/><circle cx="-3.4" cy="-8" r="3.6"/><circle cx="3.4" cy="-8" r="3.6"/><circle cx="9" cy="-3" r="3.6"/></g>`;
+const mata=(x,y,r,p='#111',w='#fff',pr=.55)=>`<g class="kedip" style="animation-delay:${(x*7%4)}s"><circle cx="${x}" cy="${y}" r="${r}" fill="${w}"/><circle class="biji" data-r="${r*(1-pr)*.9}" cx="${x}" cy="${y}" r="${r*pr}" fill="${p}"/></g>`;
+const kpKucing=(c,x,y,k=1,g='#2b2233')=>`<g transform="translate(${x} ${y}) scale(${k})"><path d="M-30-8-27-40-8-24H8L27-40 30-8Z" fill="${c}" stroke="${g}" stroke-width="3" stroke-linejoin="round"/><ellipse rx="33" ry="26" fill="${c}" stroke="${g}" stroke-width="3"/>${mata(-13,-3,7,'#2b2233','#ffe98a')}${mata(13,-3,7,'#2b2233','#ffe98a')}<path d="M-4 7H4L0 11Z" fill="#ff7fa3"/><path d="M0 11q-5 7-10 2M0 11q5 7 10 2M-20 8l-20-3M-20 12l-19 4M20 8l20-3M20 12l19 4" fill="none" stroke="${g}" stroke-width="2" stroke-linecap="round"/></g>`;
+const kpBeruang=(c,x,y,k=1)=>`<g transform="translate(${x} ${y}) scale(${k})"><circle cx="-21" cy="-19" r="12" fill="${c}"/><circle cx="21" cy="-19" r="12" fill="${c}"/><circle cx="-21" cy="-19" r="6" fill="#f2a6a0"/><circle cx="21" cy="-19" r="6" fill="#f2a6a0"/><ellipse rx="31" ry="27" fill="${c}"/>${mata(-11,-5,4.6,'#22110a','#fff',.7)}${mata(11,-5,4.6,'#22110a','#fff',.7)}<ellipse cy="9" rx="14" ry="10.500" fill="#f3d9b1"/><ellipse cy="4" rx="5.500" ry="4" fill="#22110a"/><path d="M0 8v4q-4 4-7 1M0 12q4 4 7 1" fill="none" stroke="#22110a" stroke-width="1.800" stroke-linecap="round"/></g>`;
+const ikan=(c,d=0,y=0,k=1,l=30)=>`<g style="animation:lewat ${l}s linear infinite;animation-delay:-${d}s"><g transform="translate(0 ${y}) scale(${k})"><path d="M0 0q28-26 58 0q-30 26-58 0L-18-15V15Z" fill="${c}"/><path d="M22-12q8 12 0 24" stroke="#fff8" stroke-width="4" fill="none"/><circle cx="44" cy="-4" r="3.500" fill="#fff"/><circle cx="45" cy="-4" r="1.800"/></g></g>`;
+const pinus=(x,y,h,c)=>`<path d="M${x} ${y-h}l${h*.2} ${h*.36}h-${h*.07}l${h*.16} ${h*.3}h-${h*.08}l${h*.15} ${h*.34}H${x-h*.36}l${h*.15}-${h*.34}h-${h*.08}l${h*.16}-${h*.3}h-${h*.07}Z" fill="${c}"/>`;
+const jamurr=(x,y,k,c='#d8324a')=>`<g transform="translate(${x} ${y}) scale(${k})"><path d="M-13 0Q-9-30-11-42H11Q9-30 13 0Z" fill="#f6ead2"/><path d="M-46-36Q-42-84 0-86 42-84 46-36 0-24-46-36Z" fill="${c}"/><circle cx="-20" cy="-55" r="7.500" fill="#fff"/><circle cx="6" cy="-68" r="6" fill="#fff"/><circle cx="25" cy="-48" r="6" fill="#fff"/></g>`;
+const px=(peta,u,c,x=0,y=0)=>peta.map((b,j)=>[...b].map((v,i)=>v=='#'?`<rect x="${x+i*u}" y="${y+j*u}" width="${u+.3}" height="${u+.3}" fill="${c}"/>`:'').join('')).join('');
+const KAOS=['##..##..','########','########','.######.','.######.','.######.'],HATI=['.##.##.','#######','#######','.#####.','..###..','...#...'],INV=['..#..#..','.######.','##.##.##','########','#.#..#.#','.#....#.'];
+const ufo=(x,y,k)=>`<g transform="translate(${x} ${y}) scale(${k})"><path d="M-20-4Q-18-30 0-30T20-4Z" fill="#9fe9ff" opacity=".85"/><circle cy="-13" r="8" fill="#a8ff5c"/><circle cx="-3" cy="-14" r="2"/><circle cx="3" cy="-14" r="2"/><ellipse rx="44" ry="12" fill="#c9cdf5"/><ellipse cy="4" rx="30" ry="6" fill="#7a7fc4"/><circle cx="-26" cy="0" r="3.500" fill="#ff6ad5"/><circle cy="3" r="3.500" fill="#ffe14a"/><circle cx="26" cy="0" r="3.500" fill="#ff6ad5"/></g>`;
+const tabung=(isi,g,l='none')=>`<clipPath id="tb"><rect x="6" y="36" width="588" height="34" rx="17"/></clipPath><rect x="6" y="36" width="588" height="34" rx="17" fill="${l}"/><g clip-path="url(#tb)">${isi}</g><rect x="6" y="36" width="588" height="34" rx="17" fill="none" stroke="${g}" stroke-width="3"/>`;
+const ombak=(x,t,y0,y1,a=4)=>`M0 ${y0}`+L(21,i=>{const q=i/20;return`L${Math.min(q*600,x)} ${y0+S(q*22+t*4)*a}`})+`L${x} ${y1}L0 ${y1}Z`;
+const kotakUk=(isi,g,l,b='<rect x="1.500" y="1.500" width="24" height="24" rx="7"')=>`<svg viewBox="0 0 27 27">${b} fill="${l}" stroke="${g}" stroke-width="2.500"/><g class="tanda">${isi}</g></svg>`;
+
+const TEMA={
+kucing:{n:'Geng Kucing',f:'IvyKucing',menang:'MEONG!',ikon:kaki('#2b2233',13,14,.95),butir:null,
+ b:`<svg class="blk" viewBox="0 0 48 30"><path class="ki" d="M2 28 6 3 24 18Z" fill="#ff9a4d" stroke="#2b2233" stroke-width="3" stroke-linejoin="round"/><path class="ka" d="M46 28 42 3 24 18Z" fill="#ff9a4d" stroke="#2b2233" stroke-width="3" stroke-linejoin="round"/></svg>`,
+ d:`<svg class="dpn" viewBox="0 0 36 28"><g class="melek">${mata(10,10,5.5,'#2b2233','#fff',.62)}${mata(26,10,5.5,'#2b2233','#fff',.62)}</g><path class="merem" d="M5 11q5 5 10 0M21 11q5 5 10 0" fill="none" stroke="#2b2233" stroke-width="2.600" stroke-linecap="round"/><path d="M15.500 16h5L18 19Z" fill="#d6336c"/><path d="M18 19q-3 5-6 2M18 19q3 5 6 2M4 18-3 16M4 21l-7 2M32 18l7-2M32 21l7 2" fill="none" stroke="#2b2233" stroke-width="1.700" stroke-linecap="round"/></svg>`,
+ hias:`<path class="ayun" style="transform-origin:0 100%" d="M92 74q34-6 20-40-8-12-14 0" fill="none" stroke="#2b2233" stroke-width="13" stroke-linecap="round"/><ellipse cx="62" cy="66" rx="40" ry="20" fill="#2b2233"/>${kpKucing('#3d3148',36,44,.82)}`,
+ cek:kotakUk(kaki('#2b2233',13.5,14.5,.92),'#2b2233','#fff'),
+ latar:()=>`<g fill="#a5dcd3">${L(9,i=>kaki('#a5dcd3',90+i*150,120+(i%3)*170,2.6))}</g><path d="M0 800V705q60-22 130 0t140-4 160 6 170-8 160 6 180-4 170 4 170-2V800Z" fill="#5fae a2"/><path d="M0 800V730H1280V800Z" fill="#3c8379"/>${kpKucing('#ff9a4d',330,722,1.7)}${kpKucing('#f4f0f5',1120,728,1.5)}${kpKucing('#7d8597',760,740,1.25)}<rect y="748" width="1280" height="60" fill="#2f6b63"/>`.replace('#5fae a2','#5faea2'),
+ prog:(p,t)=>{const x=70+p*440,g='#2b2233',c='#ff9a4d',l=S(t*14)*(p>0&&p<1?5:0);return`<path d="M44 46Q8 ${40+S(t*5)*12} 16 ${14+S(t*5)*8}" fill="none" stroke="${g}" stroke-width="15" stroke-linecap="round"/><path d="M44 46Q8 ${40+S(t*5)*12} 16 ${14+S(t*5)*8}" fill="none" stroke="${c}" stroke-width="9" stroke-linecap="round"/><g stroke="${g}" stroke-width="3" fill="${c}"><rect x="${48+l}" y="54" width="13" height="22" rx="6"/><rect x="${x-14-l}" y="54" width="13" height="22" rx="6"/><rect x="36" y="28" width="${x-30}" height="36" rx="18"/></g><g fill="#d9702a">${L(Math.floor((x-70)/34),i=>`<path d="M${70+i*34} 30h12l-6 15Z"/>`)}</g>${kpKucing(c,x+16,38,.92)}`}},
+beruang:{n:'Beruang Hutan',f:'IvyBeruang',menang:'MADU PENUH!',ikon:kpBeruang('#7a4522',13,14,.42),butir:'daun',
+ b:`<svg class="blk" viewBox="0 0 50 46">${kpBeruang('#8a5128',25,29,.72)}</svg>`,d:`<svg class="dpn" style="inset:0;width:100%;height:44px"><circle cx="9" cy="9" r="2.600" fill="#4a2610"/><circle cx="9" cy="35" r="2.600" fill="#4a2610"/></svg>`,
+ hias:`<g>${kpBeruang('#8a5128',60,44,1.1)}<ellipse cx="22" cy="62" rx="15" ry="8" fill="#8a5128"/><ellipse cx="98" cy="62" rx="15" ry="8" fill="#8a5128"/></g>`,
+ cek:kotakUk('<path d="M13.500 3l8 4.600v9.800l-8 4.600-8-4.600V7.600Z" fill="#ffb81c" stroke="#5b3216" stroke-width="2"/>','#5b3216','#fbe5c2'),
+ latar:()=>`<rect width="1280" height="800" fill="#4e8f78"/><circle cx="1010" cy="150" r="80" fill="#ffd977"/><path d="M0 480Q200 330 430 450T860 400t420 60V800H0Z" fill="#3c7762"/>${L(16,i=>pinus(30+i*84,620+(i%3)*14,190+(i*53%90),'#2c5f4d'))}<path d="M0 620q320-50 640 0t640-10V800H0Z" fill="#234c3d"/>${L(12,i=>pinus(70+i*112,800,190+(i*71%110),'#18382c'))}`,
+ prog:(p,t)=>{const x=p*600,bx=30+p*540,by=16+S(t*3)*7;return tabung(`<path d="${ombak(x,t,44,72,3)}" fill="#f79c0c"/><path d="${ombak(x,t+1,49,72,3)}" fill="#ffb81c"/>${L(6,i=>{const q=(i*97+t*22)%Math.max(x,1);return`<circle cx="${q}" cy="${56+i%3*5}" r="${2+i%3}" fill="#ffe08a"/>`})}`,'#5b3216','#fff1d3')+`<path d="M${bx-90} 20q22-16 44 0t34-2" fill="none" stroke="#5b3216" stroke-width="2" stroke-dasharray="3 7"/><g transform="translate(${bx} ${by})"><ellipse cx="-3" cy="-10" rx="7" ry="${9+S(t*60)*3}" fill="#fffd" stroke="#5b3216"/><ellipse rx="14" ry="10" fill="#ffcf33" stroke="#3a1f0d" stroke-width="2"/><path d="M-5-9V9M2-10V10" stroke="#3a1f0d" stroke-width="4"/><circle cx="9" cy="-2" r="2"/></g>`}},
+gelap:{n:'Gelap Gulita',f:'IvyGelap',menang:'SELAMAT...',ikon:`<path d="M2 13Q13 2 24 13 13 24 2 13Z" fill="#b3121f"/><ellipse cx="13" cy="13" rx="2" ry="7"/>`,butir:'debu',
+ b:'',d:`<svg class="dpn" viewBox="0 0 26 18"><g class="klpk"><path d="M1 9Q13-3 25 9 13 21 1 9Z" fill="#ff3b2e"/><ellipse class="biji" data-r="4" cx="13" cy="9" rx="2.200" ry="6.500"/></g></svg>`,
+ hias:`<path d="M0 34Q30 6 60 30T150 20" fill="none" stroke="#2a2530" stroke-width="1.500"/><path d="M90 24v26" stroke="#2a2530"/><g class="ngapung"><circle cx="90" cy="54" r="7" fill="#1b1720"/><path d="M84 50l-9-6M84 55H73M85 59l-9 6M96 50l9-6M96 55h11M95 59l9 6" stroke="#3a3342" stroke-width="1.500"/><circle cx="88" cy="55" r="1.300" fill="#ff3b2e"/><circle cx="92" cy="55" r="1.300" fill="#ff3b2e"/></g>`,
+ cek:kotakUk('<path d="M5 4 22 23M11 3 24 17M3 11 16 25" stroke="#ff3b2e" stroke-width="2.500" stroke-linecap="round"/>','#4b4454','#08070a','<rect x="1.500" y="1.500" width="24" height="24" rx="1"'),
+ latar:()=>`<rect width="1280" height="800"/>${L(15,i=>{const x=60+rn()*1180,y=60+rn()*690,r=6+rn()*13,c=['#ff3b2e','#efe9dc','#ffb02e'][i%3];return`<g opacity="${.45+rn()*.5}">${[-1.5,1.5].map(s=>`<g class="kedip" style="animation-delay:-${i*.7}s"><ellipse cx="${x+s*r}" cy="${y}" rx="${r}" ry="${r*.72}" fill="${c}"/><ellipse class="biji" data-r="${r*.55}" cx="${x+s*r}" cy="${y}" rx="${r*.2}" ry="${r*.62}"/></g>`).join('')}</g>`})}<path d="M0 800V640l40 60 30-90 34 110 50-70 26 90 60-60 40 80 60-50V800ZM1280 800V600l-36 80-30-60-40 100-44-60-30 90-60-50V800Z" fill="#050406"/>`,
+ prog:(p,t)=>L(10,i=>{const x=34+i*59,b=Math.max(.05,Math.min(1,p*10-i)),k=(t*.7+i*.37)%4>3.88?.1:1,v=20*b*k;return`<path d="M${x-25} 42Q${x} ${42-v*1.5} ${x+25} 42 ${x} ${42+v*1.5} ${x-25} 42Z" fill="${b>.1?'#efe9dc':'#0a090c'}" stroke="#5a5264" stroke-width="1.500"/>${b>.5&&k==1?`<circle cx="${x+S(t*.9)*7}" cy="42" r="9" fill="#d81f2a"/><ellipse cx="${x+S(t*.9)*7}" cy="42" rx="2.500" ry="7.500"/>`:''}`})},
+hujan:{n:'Kaca Hujan',f:'IvyHujan',menang:'CERAH!',ikon:'<path d="M13 2q10 12 10 16a10 9 0 0 1-20 0Q3 14 13 2Z" fill="#9fe3ff"/>',butir:'hujan',
+ b:'',d:`<svg class="dpn">${[[14,36],[34,41],[88,42],[118,38]].map(([x,y],i)=>`<g class="ttk" style="transition-delay:${i*.07}s"><path d="M${x} ${y-7}q5 7 5 10a5 5 0 0 1-10 0q0-3 5-10Z" fill="#eaf7ffcc" stroke="#fff" stroke-width=".7"/></g>`).join('')}</svg>`,
+ hias:`${L(6,i=>`<circle cx="${10+i*26}" cy="${10+(i*17)%22}" r="${3+(i*5)%6}" fill="#fff5" stroke="#fffb"/>`)}`,
+ cek:kotakUk('<path d="M13.500 4q8 9.500 8 13a8 7 0 0 1-16 0q0-3.500 8-13Z" fill="#ffd08a"/>','#fffc','#fff2','<circle cx="13.500" cy="13.500" r="12"'),
+ latar:()=>`<defs><linearGradient id="gh" x2="0" y2="1"><stop stop-color="#27325f"/><stop offset=".6" stop-color="#584a7d"/><stop offset="1" stop-color="#a0637c"/></linearGradient><filter id="bl"><feGaussianBlur stdDeviation="9"/></filter></defs><rect width="1280" height="800" fill="url(#gh)"/><g filter="url(#bl)">${L(14,i=>`<rect x="${i*95-20}" y="${330+(i*137%190)}" width="80" height="600" fill="#1a2145" opacity=".75"/>`)}${L(46,i=>`<circle cx="${rn()*1280}" cy="${330+rn()*430}" r="${10+rn()*30}" fill="${['#ffb35c','#ff7a8a','#8fd9ff','#ffe3a1','#c39bff'][i%5]}" opacity="${.3+rn()*.5}"/>`)}</g>`,
+ prog:(p,t)=>tabung(`<path d="${ombak(p*600,t,48,72,4)}" fill="#8fd9ff99"/><path d="${ombak(p*600,t*1.3+2,53,72,3)}" fill="#d9f3ffcc"/>`,'#ffffffcc','#ffffff1c')+L(4,i=>{const q=(t*.8+i/4)%1,x=20+p*545+i%2*16;return p>0&&p<1?`<path d="M${x} ${q*42-8}q4 6 4 9a4 4 0 0 1-8 0q0-3 4-9Z" fill="#dff5ff" opacity="${1-q*.5}"/>`:''})+`<g transform="translate(${28+p*540} 16)"><path d="M-22 8a10 10 0 0 1 4-19 14 14 0 0 1 26-2A11 11 0 0 1 20 8Z" fill="#fffd"/></g>`},
+warung:{n:'Warung Malam',f:'IvyWarung',menang:'PESANAN JADI!',ikon:'<path d="M13 2q9 9 7 15a7.500 7.500 0 0 1-14 0q-1-5 3-7 1 3 2 3 3-4 2-11Z" fill="#ffe14a"/>',butir:'asap',
+ b:`<svg class="blk" preserveAspectRatio="none" viewBox="0 0 100 16"><path d="M16 0V16M84 0V16" stroke="#aeb6d6" stroke-width="1.500" stroke-dasharray="3 1.500"/></svg>`,d:'',
+ hias:`<g class="goyang" style="transform-origin:50% 0"><path d="M75-10V12" stroke="#111" stroke-width="3"/><path d="M42 26Q45 8 75 8T108 26Z" fill="#e4202c"/><ellipse cx="75" cy="28" rx="15" ry="10" fill="#ffe9a0"/><path d="M40 28 20 90H130L110 28Z" fill="#ffe14a" opacity=".22"/></g>`,
+ cek:kotakUk('<path d="M5 14l6 7L23 4" fill="none" stroke="#e4202c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>','#17234d','#fff','<rect x="1.500" y="1.500" width="24" height="24" rx="3"'),
+ latar:()=>`<rect width="1280" height="800" fill="#141b33"/>${L(60,i=>`<circle cx="${rn()*1280}" cy="${rn()*400}" r="${.8+rn()}" fill="#fff" opacity=".6"/>`)}${L(13,i=>`<rect x="${i*104-10}" y="${360+(i*91%170)}" width="96" height="500" fill="#1c2649"/>${L(6,j=>`<rect x="${i*104+6+j%2*38}" y="${385+(i*91%170)+(j>>1)*48}" width="20" height="24" fill="${(i*j+j)%3?'#26325e':'#ffcf6b'}"/>`)}`)}<path d="M0 46Q160 110 320 52T640 52 960 52 1280 46" fill="none" stroke="#05070f" stroke-width="3"/>${L(17,i=>`<g class="goyang" style="transform-origin:50% 0;animation-delay:-${i*.4}s"><circle cx="${30+i*76}" cy="${76+(i%2)*14}" r="8" fill="${['#ffe14a','#ff7ad1','#6df0ff','#8cff8a'][i%4]}"/><circle cx="${30+i*76}" cy="${76+(i%2)*14}" r="18" fill="#fff" opacity=".08"/></g>`)}<path d="M0 640H1280V800H0Z" fill="#0d9ecb"/><path d="M0 640H1280V662H0Z" fill="#f6c30e"/>${L(26,i=>`<path d="M${i*50} 640h50q0 26-25 26t-25-26Z" fill="${i%2?'#fff6d8':'#e4202c'}"/>`)}<text x="740" y="776" text-anchor="middle" font-family="IvyWarung" font-size="44" fill="#fff6d8" stroke="#17234d" stroke-width="5" paint-order="stroke">SEDIA LAYOUT + MOCKUP + VECTOR</text>`,
+ prog:(p,t)=>`<path d="M10 40H590" stroke="#a9793f" stroke-width="6" stroke-linecap="round"/><path d="M590 40l8 0" stroke="#a9793f" stroke-width="3"/>${L(9,i=>{const b=Math.max(0,Math.min(1,p*9-i)),x=70+i*58;return b?`<g transform="translate(${x} ${40-(1-b)*50}) rotate(${(1-b)*90})" opacity="${b}"><rect x="-24" y="-17" width="48" height="34" rx="13" fill="${b>=1?'#8a3f16':'#e58a5a'}"/><path d="M-14-13 -5 13M2-14 11 13" stroke="#4d1f08" stroke-width="4"/></g>`:''})}${L(5,i=>{const q=(t*.35+i/5)%1;return p>0?`<circle cx="${60+i*p*120+S(t*2+i)*7}" cy="${24-q*42}" r="${5+q*11}" fill="#8f98ba" opacity="${(1-q)*.4}"/>`:''})}<g fill="#ff7a1a">${L(16,i=>`<path d="M${40+i*35} 78q-9-9 0-${14+S(t*9+i*2)*6} 9 ${5+S(t*7+i)*4} 0 ${14+S(t*9+i*2)*6}Z" opacity="${p>0?.9:.2}"/>`)}</g>`},
+laut:{n:'Dasar Laut',f:'IvyLaut',menang:'HARTA KARUN!',ikon:'<path d="M13 1l3.500 8.500 9 .5-7 6 2.300 9L13 20l-7.800 5 2.300-9-7-6 9-.5Z" fill="#ffe07a" stroke-linejoin="round"/>',butir:'gelembung',
+ b:`<svg class="blk" preserveAspectRatio="none" viewBox="0 0 100 36"><g class="mtr"><rect x="8" y="12" width="84" height="22" fill="#5b1626"/><ellipse cx="50" cy="16" rx="5" ry="8" fill="#fff"/></g><path class="tutup" d="M2 24q2-13 13-12 3-9 14-6 9-9 21-5 12-4 21 5 11-3 14 6 11-1 13 12Z" fill="#ffb3a2"/></svg>`,d:'',
+ hias:`<g><path d="M20 62Q18 26 60 24T100 62Z" fill="#e8533f"/><path d="M22 40Q4 34 8 18q8 6 8 0 8 6 2 14M98 40q18-6 14-22-8 6-8 0-8 6-2 14" fill="#e8533f" stroke="#e8533f" stroke-width="5" stroke-linejoin="round"/><path d="M46 28V14M74 28V14" stroke="#e8533f" stroke-width="5"/>${mata(46,12,8,'#07304e')}${mata(74,12,8,'#07304e')}<path d="M50 46q10 8 20 0" stroke="#7a1a12" stroke-width="3" fill="none" stroke-linecap="round"/></g>`,
+ cek:kotakUk('<circle cx="13.500" cy="13.500" r="8" fill="#ff8a73"/><circle cx="10.500" cy="10.500" r="2.500" fill="#fff"/>','#07304e','#fff','<circle cx="13.500" cy="13.500" r="12"'),
+ latar:()=>`<g fill="#fff" opacity=".09"><path d="M200-10 60 800H260L300-10ZM560-10 520 800H760L650-10ZM930-10 1010 800h190L1010-10Z"/></g>${ikan('#ffd23f',4,250,.8,34)}${ikan('#ff8a73',20,440,1.1,42)}${ikan('#c39bff',30,600,.7,29)}${ikan('#ffd23f',12,650,.55,37)}<path d="M0 800V730q160-40 330-8t380-4 300 4 270-12V800Z" fill="#d9b777"/>${L(15,i=>`<path class="goyang" style="transform-origin:50% 100%;animation-delay:-${i*.5}s" d="M${30+i*88} 770q-24-46 0-90t0-${70+(i*47%90)}q22 48 8 84t4 96Z" fill="${['#1fa67a','#0d7f6f','#e0568a'][i%3]}"/>`)}`,
+ prog:(p,t)=>{const x=34+p*530,d=S(t*4);return tabung(`<path d="${ombak(p*600,t,42,72,3)}" fill="#19a7b8"/>${L(9,i=>{const q=(t*.5+i/9)%1;return`<circle cx="${i*67*p+20}" cy="${72-q*34}" r="${2+i%3*1.6}" fill="#fff" opacity=".7"/>`})}`,'#07304e','#d3f0ee')+`<g transform="translate(${x} ${24+d*4})">${L(5,i=>`<path d="M${-14+i*7} 6q${S(t*5+i)*7} 12 0 ${26+d*4}" fill="none" stroke="#e0568a" stroke-width="3" stroke-linecap="round"/>`)}<path d="M${-24-d*2} 8Q-24-24 0-24T${24+d*2} 8q-6 5-12 0-6 5-12 0-6 5-12 0-6 5-12 0Z" fill="#ff9cc4"/><circle cx="-7" cy="-5" r="3"/><circle cx="7" cy="-5" r="3"/></g>`}},
+dingdong:{n:'Mesin Dingdong',f:'IvyDingdong',menang:'MENANG!',ikon:px(HATI,3.4,'#ffd23f',1,3),butir:'bintang',
+ b:'',d:'<svg class="dpn"><rect width="18" height="5" fill="#fff9"/><rect x="22" width="5" height="5" fill="#fff9"/></svg>',
+ hias:px(INV,8,'#3ff0ff',16,0),
+ cek:kotakUk(px(HATI,3,'#ff2e4c',3,5),'#fff','#0a0628','<rect x="1.500" y="1.500" width="24" height="24"'),
+ latar:()=>`<rect width="1280" height="800" fill="#140c3f"/><g class="ngapung" opacity=".4" style="animation-timing-function:steps(4)">${L(24,i=>px(i%8%2?INV:KAOS,6,['#ff2e4c','#3ff0ff','#ffd23f'][i/8|0],150+i%8*140,90+(i/8|0)*86))}</g><g stroke="#ff4fd8" stroke-width="2" opacity=".75">${L(25,i=>`<path d="M640 560L${-1400+i*170} 800"/>`)}${L(8,i=>`<path d="M0 ${560+i*i*5}H1280"/>`)}</g><path d="M0 560H1280" stroke="#3ff0ff" stroke-width="4"/>`,
+ prog:(p,t)=>{const x=Math.round(p*68)*8,j=p>0&&p<1&&(t*5|0)%2;return L(10,i=>px(HATI,6,p*10>=i+.99?'#ff2e4c':'#3b2c9a',10+i*59,38))+`<g transform="translate(${x} ${j?-6:0})">${px(KAOS,5,'#ffd23f',4,0)}${px([j?'#..#':'.##.'],5,'#fff',14,30)}</g>`}},
+penjahit:{n:'Meja Penjahit',f:'IvyPenjahit',menang:'RAPI!',ikon:'<path d="M3 23 23 3" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="21.500" cy="4.500" r="4" fill="#f7c64a"/>',butir:null,
+ b:'',d:`<svg class="dpn" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff6ea"/><circle cx="17" cy="17" r="11.500" fill="none" stroke="#d9c6b4" stroke-width="2.500"/><g fill="#22304e"><circle cx="13" cy="13" r="2.300"/><circle cx="21" cy="13" r="2.300"/><circle cx="13" cy="21" r="2.300"/><circle cx="21" cy="21" r="2.300"/></g><path d="M13 13 21 21M21 13 13 21" stroke="#e2475b" stroke-width="2"/></svg>`,
+ hias:`<ellipse cx="60" cy="40" rx="40" ry="24" fill="#e2475b"/><path d="M60 16q-12 24 0 48M60 16q12 24 0 48M22 34q38 12 76 0" fill="none" stroke="#a52a3d" stroke-width="2.500"/>${[[34,28,'#f7c64a',-18],[56,18,'#7fd1ff',-4],[80,24,'#fff',14]].map(([x,y,c,r])=>`<g transform="rotate(${r} ${x} ${y})"><path d="M${x} ${y}V${y-28}" stroke="#dfe6f2" stroke-width="2"/><circle cx="${x}" cy="${y-30}" r="5.500" fill="${c}"/></g>`).join('')}`,
+ cek:kotakUk('<path d="M5 5 22 22M22 5 5 22" stroke="#e2475b" stroke-width="4.500" stroke-linecap="round"/>','#22304e','#fff','<rect x="1.500" y="1.500" width="24" height="24" rx="4" stroke-dasharray="5 3"'),
+ latar:()=>`<defs><pattern id="den" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#33507e"/><path d="M-2 10 10-2M-2 2 2-2M6 10l4-4" stroke="#466597" stroke-width="2"/></pattern></defs><rect width="1280" height="800" fill="url(#den)"/><g stroke="#f7c64a" stroke-width="4" stroke-dasharray="15 9" fill="none"><path d="M0 742H1280M0 756H1280"/></g><g transform="translate(700 40) rotate(4)"><rect width="640" height="44" fill="#ffe27a"/>${L(32,i=>`<path d="M${i*20+10} 0v${i%5?12:23}" stroke="#22304e" stroke-width="2"/>${i%5?'':`<text x="${i*20+14}" y="38" font-size="17" font-family="Segoe UI" font-weight="700" fill="#22304e">${i/5+1}</text>`}`)}</g><g class="goyang" transform="translate(1175 640)"><g fill="none" stroke="#e2475b" stroke-width="13"><circle cx="-26" cy="70" r="26"/><circle cx="34" cy="70" r="26"/></g><path d="M-14 46 26-86 14 46ZM22 46-22-84-4 46Z" fill="#dfe6f2"/><circle cx="4" cy="22" r="5" fill="#22304e"/></g>`,
+ prog:(p,t)=>{const x=20+p*540,y=u=>46+S(u/38)*13;return`<path d="M20 46${L(55,i=>`L${20+i*10} ${y(20+i*10)}`)}" fill="none" stroke="#aeb8cf" stroke-width="2" stroke-dasharray="3 6"/><path d="M20 ${y(20)}${L(Math.floor((x-20)/6),i=>`L${26+i*6} ${y(26+i*6)}`)}" fill="none" stroke="#e2475b" stroke-width="7" stroke-dasharray="17 8" stroke-linecap="round"/><g transform="translate(${x} ${y(x)}) rotate(${Math.cos(x/38)*18+S(t*12)*(p>0&&p<1?7:0)})"><path d="M0-3.500 46 0 0 3.500Q-9 0 0-3.500Z" fill="#8c99b5" stroke="#22304e"/><path d="M0 0h9" stroke="#fff" stroke-width="2"/></g>`}},
+jamur:{n:'Kerajaan Jamur',f:'IvyJamur',menang:'AJAIB!',ikon:jamurr(13,25,.28),butir:'kunang',
+ b:'<svg class="blk" viewBox="0 0 60 26"><path d="M12 0H48q0 16 8 25H4Q12 16 12 0Z" fill="#f6ead2"/><path d="M22 4v16M36 4v18" stroke="#d9c7a3" stroke-width="2"/></svg>',
+ d:`<svg class="dpn"><g fill="#fff" opacity=".9"><circle cx="10" cy="22" r="4.500"/><circle cx="29" cy="7" r="3.500"/><circle cx="72" cy="4" r="3"/><circle cx="110" cy="6" r="3.500"/></g></svg>`,
+ hias:`${jamurr(38,62,.62)}${jamurr(84,62,.45,'#7a4bc0')}<g>${mata(32,34,3.4)}${mata(44,34,3.4)}</g>${jamurr(112,62,.28,'#f2a900')}`,
+ cek:kotakUk(jamurr(13.5,24,.25),'#2f1b4a','#fff'),
+ latar:()=>`<defs><linearGradient id="gj" x2="0" y2="1"><stop stop-color="#1b1240"/><stop offset="1" stop-color="#54337f"/></linearGradient></defs><rect width="1280" height="800" fill="url(#gj)"/><circle cx="1060" cy="130" r="64" fill="#ffe9a8"/><circle cx="1086" cy="112" r="56" fill="#2a1c55"/><path d="M0 560q180-90 360-10t340-20 300 20 280-20V800H0Z" fill="#33215f"/>${jamurr(250,800,3.4,'#8d2f6a')}${jamurr(640,810,2.3,'#4c3a9a')}${jamurr(1130,810,4,'#8d2f6a')}<path d="M0 800V730q120-30 260-4t280-6 300 6 440-4V800Z" fill="#1f5a3a"/>${jamurr(430,770,1.1)}${jamurr(500,776,.7,'#f2a900')}${jamurr(900,772,1.2,'#7a4bc0')}`,
+ prog:(p,t)=>{const x=40+p*500,m=S(t*5)*(p>0&&p<1?4:0);return`<path d="M0 72H600" stroke="#2f7d4d" stroke-width="10"/>${L(24,i=>`<path d="M${i*26} 70q3-12 7 0" fill="#2f7d4d"/>`)}<path d="M8 66H${x}" stroke="#b8f0d2" stroke-width="6" stroke-linecap="round"/>${L(8,i=>p*8>i+.7?jamurr(40+i*62,68,.33,['#d8324a','#7a4bc0','#f2a900'][i%3]):'')}<g transform="translate(${x} 0)"><path d="M-34 67H${36+m}q12-6 6-22h-9q0 10-12 11Z" fill="#e8c48f"/><path d="M${34+m} 47V${30+m/2}M${40+m} 47l4-15" stroke="#e8c48f" stroke-width="4" stroke-linecap="round"/><circle cx="${34+m}" cy="29" r="4"/><circle cx="${45+m}" cy="31" r="4"/><circle cx="-3" cy="38" r="25" fill="#d8324a"/><path d="M-3 38m0 0q8-8 11 2t-10 14-19-12 14-22 25 14" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/></g>`}},
+alien:{n:'Stasiun Alien',f:'IvyAlien',menang:'TERKIRIM!',ikon:`<g transform="translate(-1 6) scale(.32)">${ufo(43,24,1)}</g>`,butir:'bintang',
+ b:`<svg class="blk" viewBox="0 0 34 36"><path d="M17 36V14" stroke="#7fe03a" stroke-width="7"/>${mata(17,11,10,'#2a0f55')}</svg>`,
+ d:`<svg class="dpn" preserveAspectRatio="none" viewBox="0 0 100 24"><path d="M8 0q1 13 5 13t4-13H34q1 20 5 20t5-20H64q1 11 4 11t4-11H80q1 16 4 16t5-16Z" style="fill:var(--tetes,#7fe03a)"/></svg>`,
+ hias:`<path d="M20 66Q18 34 65 34T110 66Z" fill="#7fe03a"/><path d="M42 38 32 16M65 34V10M88 38 98 16" stroke="#7fe03a" stroke-width="7"/>${mata(32,14,10,'#2a0f55')}${mata(65,8,12,'#2a0f55')}${mata(98,14,10,'#2a0f55')}<path d="M48 52q17 14 34 0Z" fill="#1c3a0c"/>`,
+ cek:kotakUk('<circle cx="13.500" cy="13.500" r="8.500" fill="#a8ff5c"/><circle cx="13.500" cy="13.500" r="3.500" fill="#2a0f55"/>','#b9c3e6','#12103a','<rect x="1.500" y="1.500" width="24" height="24" rx="9"'),
+ latar:()=>`<rect width="1280" height="800" fill="#0d0a2c"/><circle cx="1090" cy="190" r="120" fill="#e650b9"/><path d="M985 130q100 30 210 0M972 200q110 34 236 0M995 262q90 24 190 0" stroke="#b5328f" stroke-width="15" fill="none"/><ellipse cx="1090" cy="190" rx="200" ry="34" fill="none" stroke="#ffe14a" stroke-width="9" transform="rotate(-16 1090 190)"/><path d="M978 190a112 120 0 0 1 224 0Z" fill="#e650b9"/><circle cx="330" cy="180" r="34" fill="#4fd6ff"/><g class="ngapung">${ufo(690,74,.9)}</g><path d="M0 800V690q180-60 380-20t420-10 480-20V800Z" fill="#2c1f66"/><g fill="#1e1449">${L(9,i=>`<ellipse cx="${80+i*150}" cy="${735+i%3*18}" rx="${34+i%4*12}" ry="11"/>`)}</g>`,
+ prog:(p,t)=>{const x=50+p*500;return L(9,i=>{const fx=55+i*61,d=p*9-i,na=d>.1&&d<1;return d>=1?'':`<g transform="translate(${fx} ${66-(na?d*34:0)}) scale(${na?1-d*.6:1}) rotate(${na?d*200:0})"><rect x="-13" y="-14" width="26" height="24" rx="3" fill="#ff9be4"/><path d="M-13 4l8-8 6 6 4-4 8 8v4H-13Z" fill="#7a2a80"/></g>`})+(p>0&&p<1?`<path d="M${x-14} 24 ${x-36} 76H${x+36}L${x+14} 24Z" fill="#a8ff5c" opacity="${.3+S(t*18)*.09}"/>`:'')+ufo(x,20+S(t*3)*4,.95)}}
+};
+const POLA='<path id="bd" d="M0 34 38 8Q60 30 82 8L120 34 112 78V210H8V78Z"/><path id="lg" d="M0 40Q50-22 100 40L90 96H10Z"/>';
+let tema='',jalan=null,prog=0,butir=[],mx=.5,my=.5;
+const tombol=(e,t)=>{const T=TEMA[tema];e.innerHTML=(T.b||'')+'<span class="kulit"></span>'+(T.d||'')+`<span class="teks">${t}</span>`};
+function pakai(n){tema=n;const T=TEMA[n],a=$('#app');acakN=7;a.className=n;a.style.setProperty('--font',`"${T.f}"`);
+ $('#latar').innerHTML=T.latar();$('#hias').innerHTML=T.hias;const hv=$('#hias');hv.removeAttribute('viewBox');
+ tombol($('#ganti'),'Ganti');tombol($('#ekspor'),'Ekspor');tombol($('#buka'),'Buka folder');
+ $('#menang b').textContent=T.menang;
+ document.querySelectorAll('#nav svg').forEach(s=>s.innerHTML=T.ikon);
+ document.querySelectorAll('#uk label').forEach(l=>{l.querySelector('svg')?.remove();l.querySelector('input').insertAdjacentHTML('afterend',T.cek)});
+ document.querySelectorAll('#rak button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t==n));
+ const c=getComputedStyle(a),A=c.getPropertyValue('--aksen'),B=c.getPropertyValue('--aksen2'),motif=`<pattern id="mt" width="52" height="52" patternUnits="userSpaceOnUse"><rect width="52" height="52" fill="${A}"/><circle cx="39" cy="39" r="7" fill="${B}"/><g transform="translate(6 5)">${T.ikon.replaceAll('#2b2233','#fff').replaceAll(n=='dingdong'?'#ffd23f':'~','#ff2e4c')}</g></pattern>`;
+ $('#mini').innerHTML=`<defs>${motif}</defs><rect width="74" height="92" fill="url(#mt)"/>`;
+ $('#pola').innerHTML=`<defs>${POLA}</defs><g fill="url(#mt)" stroke="${n=='gelap'?'#efe9dc':c.getPropertyValue('--tinta')}" stroke-width="2"><use href="#bd" x="30" y="40"/><use href="#bd" x="175" y="40"/><use href="#lg" x="325" y="32"/><use href="#lg" x="455" y="32"/><path d="M325 160H560V192H325ZM325 212q117 30 235 0v32q-117 30-235 0Z"/></g>`;
+ const w=a.clientWidth,h=a.clientHeight,k=$('#butir');k.width=w;k.height=h;
+ butir=T.butir?Array.from({length:{hujan:150,bintang:110,debu:50,daun:26,gelembung:34,kunang:38,asap:12}[T.butir]},()=>({x:R(0,w),y:R(0,h),s:R(.4,1),f:R(0,6.3)})):[];
+ clearInterval(jalan);jalan=null;prog=0;skor();$('#ket').textContent='Siap ekspor';location.hash=n}
+function skor(){const n=document.querySelectorAll('#uk input:checked').length,s=Math.floor(prog*n+.001);$('#skor').textContent=`${s}/${n} ukuran`;$('#langkah').innerHTML=L(n,i=>`<i class="${i<s?'ya':''}"></i>`)}
+$('#nav').innerHTML=['Beranda','Antrian','Layout pola','Mockup','Ganti PO','Vector','Upscale','Toko'].map(t=>`<button ${t=='Layout pola'?'aria-current="page"':''}><svg viewBox="0 0 26 26"></svg>${t}</button>`).join('');
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('#nav button').forEach(x=>x.removeAttribute('aria-current'));b.setAttribute('aria-current','page')};
+$('#set').innerHTML=['Kemeja lebar','Slim fit','Koko pendek','Koko anak'].map((t,i)=>`<button class="chip" aria-pressed="${!i}">${t}</button>`).join('');
+$('#set').onclick=e=>{const b=e.target.closest('button');if(b)document.querySelectorAll('#set button').forEach(x=>x.setAttribute('aria-pressed',x==b))};
+$('#uk').innerHTML=['S','M','L','XL','2XL','3XL','4XL'].map((u,i)=>`<label><input type="checkbox" ${i<5?'checked':''}>${u}</label>`).join('');$('#uk').onchange=skor;
+$('#rak').insertAdjacentHTML('beforeend',Object.entries(TEMA).map(([k,v])=>`<button data-t="${k}">${v.n}</button>`).join(''));
+$('#rak').onclick=e=>{const b=e.target.closest('button');if(b)pakai(b.dataset.t)};
+$('#ekspor').onclick=()=>{if(jalan)return;prog=0;$('#menang').classList.remove('ya');const t0=performance.now();$('#ket').textContent='Mengekspor...';jalan=setInterval(()=>{prog=Math.min(1,(performance.now()-t0)/6000);skor();if(prog>=1){clearInterval(jalan);jalan=null;$('#ket').textContent='Selesai (contoh, tidak ada file yang dibuat)';$('#menang').classList.add('ya')}},60)};
+addEventListener('pointermove',e=>{mx=e.clientX;my=e.clientY;document.querySelectorAll('.biji').forEach(b=>{const r=b.parentNode.getBoundingClientRect(),dx=mx-r.x-r.width/2,dy=my-r.y-r.height/2,d=Math.hypot(dx,dy)||1,k=Math.min(1,d/60)*b.dataset.r;b.setAttribute('transform',`translate(${dx/d*k} ${dy/d*k})`)});if(tema=='gelap')document.querySelectorAll('.panel').forEach(p=>{const r=p.getBoundingClientRect();p.style.setProperty('--mx',mx-r.x+'px');p.style.setProperty('--my',my-r.y+'px')})});
+const diam=matchMedia('(prefers-reduced-motion:reduce)').matches;
+function gambar(ms){const t=diam?0:ms/1000,T=TEMA[tema];$('#prog').innerHTML=T.prog(prog,t);
+ const k=$('#butir'),c=k.getContext('2d'),w=k.width,h=k.height;c.clearRect(0,0,w,h);
+ for(const b of butir){const s=b.s;c.globalAlpha=1;switch(T.butir){
+  case'hujan':b.y+=15*s;b.x-=2*s;c.strokeStyle='#cfe6ff';c.globalAlpha=.35*s;c.lineWidth=1.4*s;c.beginPath();c.moveTo(b.x,b.y);c.lineTo(b.x+3*s,b.y-24*s);c.stroke();break;
+  case'bintang':c.globalAlpha=.4+.5*Math.abs(S(t*1.5+b.f));c.fillStyle='#fff';{const u=tema=='dingdong'?4:2.6*s;c.fillRect(b.x,b.y*.75,u,u)}break;
+  case'debu':b.y-=.25*s;c.globalAlpha=.22*s;c.fillStyle='#efe9dc';c.fillRect(b.x+S(t+b.f)*12,b.y,1.6,1.6);break;
+  case'daun':b.y+=1.1*s;b.x+=S(t+b.f)*1.2;c.save();c.translate(b.x,b.y);c.rotate(S(t*1.4+b.f)*1.4);c.fillStyle=['#f0a028','#d9602b','#9fc45a'][b.f*3%3|0];c.beginPath();c.moveTo(-9*s,0);c.quadraticCurveTo(0,-9*s,9*s,0);c.quadraticCurveTo(0,9*s,-9*s,0);c.fill();c.restore();break;
+  case'gelembung':b.y-=1.2*s;c.globalAlpha=.6;c.strokeStyle='#e6fdff';c.lineWidth=1.6;c.beginPath();c.arc(b.x+S(t+b.f)*9,b.y,8*s,0,7);c.stroke();break;
+  case'kunang':{const x=b.x+S(t*.6+b.f)*46,y=b.y+S(t*.8+b.f*2)*30,g=c.createRadialGradient(x,y,0,x,y,13*s);g.addColorStop(0,'#fff6a0');g.addColorStop(1,'#fff6a000');c.globalAlpha=.35+.6*Math.abs(S(t*1.7+b.f));c.fillStyle=g;c.fillRect(x-14,y-14,28,28)}break;
+  case'asap':b.y-=.7*s;c.globalAlpha=.07;c.fillStyle='#fff';c.beginPath();c.arc(b.x+S(t*.5+b.f)*30,b.y,46*s,0,7);c.fill()}
+  if(b.y>h+30)b.y=-20;if(b.y<-50)b.y=h+20;if(b.x<-30)b.x=w+20;if(b.x>w+30)b.x=-20}
+ if(!diam)requestAnimationFrame(gambar);else setTimeout(()=>gambar(0),120)}
+pakai(TEMA[location.hash.slice(1)]?location.hash.slice(1):'kucing');requestAnimationFrame(gambar);
+</script></body></html>
