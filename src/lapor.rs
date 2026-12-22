@@ -13,6 +13,15 @@ use crate::update;
 /// Catatan perubahan per versi, ditampilkan sekali setelah update.
 pub const APA_BARU: &[(&str, &[&str])] = &[
     (
+        "1.4.1",
+        &[
+            "Layout Pola: gambar yang dicermin sekarang sama di semua ukuran, termasuk pola hemat. Sebelumnya cermin kanan-kiri bisa jadi atas-bawah di potongan yang diputar di kain.",
+            "Depan kanan & kiri tidak lagi meleset jauh di ukuran lain kalau gambarnya diputar miring.",
+            "Plaket Koko dan Slim Fit ukuran besar tidak lagi terbalik arah.",
+            "Pernah menyetel satu ukuran khusus karena cerminnya terbalik? Cek lagi ukuran itu sebelum ekspor.",
+        ],
+    ),
+    (
         "1.4.0",
         &[
             "Tujuh tema digambar ulang dari nol, ditambah tema baru Neo V.2. Tampilan bawaan Ivy tetap seperti biasa. Tombol, menu, slider, kotak gambar dan latarnya punya bentuk dan gerak sendiri di tiap tema itu.",

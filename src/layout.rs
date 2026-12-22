@@ -676,6 +676,29 @@ fn cocok_potongan(ini: &Shape, acuan: &[&Shape], pusat_acuan: (f64, f64)) -> Opt
     Some((rel, (c * ox - s * oy, s * ox + c * oy)))
 }
 
+/// Titik berat bentuk relatif ke pusat kotaknya, dinormalkan ke setengah sisi terpanjang.
+fn titik_berat(s: &Shape) -> (f64, f64) {
+    let (mut luas, mut mx, mut my) = (0.0, 0.0, 0.0);
+    for sub in pecah_subjalur(s) {
+        let pts: Vec<[f64; 2]> = flatten(&sub.segs, 6).into_iter().flatten().collect();
+        let (mut a, mut x, mut y) = (0.0, 0.0, 0.0);
+        for i in 0..pts.len() {
+            let (p, q) = (pts[i], pts[(i + 1) % pts.len()]);
+            let (px, py, qx, qy) = (p[0] - s.cx, p[1] - s.cy, q[0] - s.cx, q[1] - s.cy);
+            let c = px * qy - qx * py;
+            a += c / 2.0;
+            x += (px + qx) * c / 6.0;
+            y += (py + qy) * c / 6.0;
+        }
+        let t = if a < 0.0 { -1.0 } else { 1.0 };
+        luas += a * t;
+        mx += x * t;
+        my += y * t;
+    }
+    let r = (s.w.max(s.h) / 2.0).max(1e-6) * luas.max(1e-9);
+    (mx / r, my / r)
+}
+
 /// Berapa derajat (kelipatan 90, berlawanan jarum jam) panel `ini` diputar dibanding panel `acuan`.
 fn putaran_relatif(ini: &Shape, acuan: &Shape) -> f64 {
     if std::ptr::eq(ini, acuan) {
@@ -683,6 +706,7 @@ fn putaran_relatif(ini: &Shape, acuan: &Shape) -> f64 {
     }
     let t = topeng(ini, 0, false);
     let mut terbaik = (f64::MIN, 0);
+    let mut per_arah = [f64::MIN; 4];
     for cermin in [false, true] {
         for k in 0..4 {
             let r = topeng(acuan, k, cermin);
@@ -693,9 +717,21 @@ fn putaran_relatif(ini: &Shape, acuan: &Shape) -> f64 {
             }
             // utamakan cocok tanpa cermin bila sama baiknya
             let skor = irisan as f64 / gabung.max(1) as f64 - if cermin { 0.02 } else { 0.0 };
+            per_arah[k as usize] = per_arah[k as usize].max(skor);
             if skor > terbaik.0 {
                 terbaik = (skor, k);
             }
+        }
+    }
+    // potongan panjang tipis (mis. plaket): lekuk ujungnya lebih kecil dari satu kotak kisi, jadi arah
+    // sebaliknya sama kuat. Ditentukan dari titik beratnya; bentuk yang benar-benar simetris dibiarkan.
+    let lawan = (terbaik.1 + 2) % 4;
+    if terbaik.0 - per_arah[lawan as usize] < 0.03 {
+        let (a, b) = (titik_berat(ini), titik_berat(acuan));
+        let (c, s) = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][terbaik.1 as usize];
+        let searah = a.0 * (c * b.0 - s * b.1) + a.1 * (s * b.0 + c * b.1);
+        if searah < -1e-6 {
+            return lawan as f64 * 90.0;
         }
     }
     terbaik.1 as f64 * 90.0
@@ -865,6 +901,7 @@ pub fn ikut_tampilan(sus: &mut Susunan, tampil: &Susunan) {
             }
         }
         let mut terbaik: Option<(f64, usize, [f64; 4], (f64, f64))> = None;
+        let mut jejak: Vec<(f64, usize, usize, bool)> = Vec::new();
         for (ci, c) in tampil.tempel.iter().enumerate() {
             let sama_nama = c.nama == e.nama || (c.nama.starts_with("<KERAH") && e.nama.starts_with("<KERAH"));
             if !sama_nama {
@@ -899,11 +936,17 @@ pub fn ikut_tampilan(sus: &mut Susunan, tampil: &Susunan) {
                     if dipakai[ci] {
                         skor -= 0.005;
                     }
+                    jejak.push((skor, ci, k, cermin));
                     if terbaik.map(|t| skor > t.0).unwrap_or(true) {
                         terbaik = Some((skor, ci, r, cc));
                     }
                 }
             }
+        }
+        if cfg!(debug_assertions) && std::env::var("IVY_DEBUG_IKUT").is_ok() {
+            jejak.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let t: Vec<String> = jejak.iter().take(4).map(|j| format!("{:.3}#{}r{}{}", j.0, j.1, j.2 * 90, if j.3 { "C" } else { "" })).collect();
+            println!("  {} {:.1}x{:.1} | {}", e.nama, we / sus.ppc, he / sus.ppc, t.join(" "));
         }
         match terbaik {
             Some((skor, ci, r, cc)) if skor > 0.85 => {
@@ -926,6 +969,65 @@ pub fn ikut_tampilan(sus: &mut Susunan, tampil: &Susunan) {
     if !gagal.is_empty() {
         sus.catatan.push(format!("Tidak cocok dengan tampilan (pakai arah otomatis): {}", gagal.join(", ")));
     }
+}
+
+/// Tes: beda isi tiap potongan `s` dengan potongan yang sama di ukuran acuan `a`.
+/// Hasil: (nama, beda arah/skala 0..2, geser pusat gambar dalam cm).
+#[cfg(debug_assertions)]
+pub fn beda_dengan_acuan(s: &Susunan, a: &Susunan) -> Vec<(String, f64, f64)> {
+    const N: usize = 48;
+    let topeng = |t: &Tempel, k: usize| -> Vec<bool> {
+        let b = kotak_tp(&t.poly);
+        let (cx, cy) = ((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0);
+        let (c, d) = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][k];
+        // kotak dinormalkan supaya ukuran beda tetap bisa dibandingkan; k = potongan diputar dulu
+        let (w, h) = if k % 2 == 0 { (b.2 - b.0, b.3 - b.1) } else { (b.3 - b.1, b.2 - b.0) };
+        (0..N * N)
+            .map(|i| {
+                let (x, y) = (((i % N) as f64 + 0.5) / N as f64 - 0.5, ((i / N) as f64 + 0.5) / N as f64 - 0.5);
+                let (x, y) = (x * w, y * h);
+                di_dalam_tp(&t.poly, cx + c * x + d * y, cy - d * x + c * y)
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    let mut ke: BTreeMap<String, usize> = BTreeMap::new();
+    for e in &s.tempel {
+        let n = ke.entry(e.nama.clone()).or_default();
+        let calon: Vec<&Tempel> = a.tempel.iter().filter(|t| t.nama == e.nama).collect();
+        *n += 1;
+        let me = topeng(e, 0);
+        let mut hasil: Vec<(f64, f64, f64)> = Vec::new();
+        for c in &calon {
+            for k in 0..4 {
+                let mc = topeng(c, k);
+                let (mut i, mut g) = (0, 0);
+                for (x, y) in me.iter().zip(&mc) {
+                    i += (*x && *y) as usize;
+                    g += (*x || *y) as usize;
+                }
+                let (co, d) = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][k];
+                // isi di titik tengah + v pada e = isi di titik tengah + R v pada c
+                let (l, m) = (&c.inv, &e.inv);
+                let h = [l.a * co - l.b * d, l.a * d + l.b * co, l.d * co - l.e * d, l.d * d + l.e * co];
+                let norma = (l.a.powi(2) + l.d.powi(2)).sqrt();
+                let lin = [(m.a, h[0]), (m.b, h[1]), (m.d, h[2]), (m.e, h[3])].iter().map(|(x, y)| ((x - y) / norma).abs()).fold(0.0, f64::max);
+                let pus = |t: &Tempel| {
+                    let b = kotak_tp(&t.poly);
+                    t.inv.apply((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0)
+                };
+                let (p, q) = (pus(e), pus(c));
+                let geser = ((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt() / norma / s.ppc;
+                hasil.push((i as f64 / g.max(1) as f64, lin, geser));
+            }
+        }
+        let maks = hasil.iter().map(|h| h.0).fold(0.0, f64::max);
+        // bentuk simetris punya beberapa arah sah: ambil yang paling cocok isinya
+        if let Some(h) = hasil.iter().filter(|h| h.0 > maks - 0.015).min_by(|x, y| (x.1 * 100.0 + x.2).total_cmp(&(y.1 * 100.0 + y.2))) {
+            out.push((e.nama.clone(), h.1, h.2));
+        }
+    }
+    out
 }
 
 /// Set "X HEMAT" ditampilkan & diatur memakai set "X" (lebih mudah dibaca); ekspornya tetap HEMAT.
@@ -1032,17 +1134,21 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             let angle = pc.rotation.unwrap_or(sc.rotation_default) + at.putar + rel;
             let rad = angle.to_radians();
             let (cs, sn) = (rad.cos(), rad.sin());
+            let (rc, rs) = (rel.to_radians().cos(), rel.to_radians().sin());
+            // setelan user (putar lalu cermin) berlaku di arah ukuran acuan, baru setelah itu ikut putaran
+            // panel di kain. Kalau cermin dihitung paling akhir, kanan-kiri jadi atas-bawah di panel yang diputar 90.
+            let (ca, sa) = ((angle - rel).to_radians().cos(), (angle - rel).to_radians().sin());
+            let putar_kain = |f: [f64; 4]| [rc * f[0] - rs * f[2], rc * f[1] - rs * f[3], rs * f[0] + rc * f[2], rs * f[1] + rc * f[3]];
             let fh = if pc.mirror_horizontal ^ at.balik_h { -1.0 } else { 1.0 };
             let fv = if pc.mirror_vertical ^ at.balik_v { -1.0 } else { 1.0 };
-            // M = F @ R
-            let mm = [fh * cs, -fh * sn, fv * sn, fv * cs];
+            // M = R(kain) @ F @ R(user)
+            let ma = [fh * ca, -fh * sa, fv * sa, fv * ca];
+            let mm = putar_kain(ma);
             let m0 = {
-                let (c0, s0) = (cs, sn);
                 let gh = if pc.mirror_horizontal { -1.0 } else { 1.0 };
                 let gv = if pc.mirror_vertical { -1.0 } else { 1.0 };
-                [gh * c0, -gh * s0, gv * s0, gv * c0]
+                putar_kain([gh * ca, -gh * sa, gv * sa, gv * ca])
             };
-            let (rc, rs) = (rel.to_radians().cos(), rel.to_radians().sin());
             let yoke = name == "<BELAKANG_ATAS>" && belakang.is_some();
             let mut align = [cont.cx, if yoke { belakang.as_ref().unwrap().cy } else { cont.cy }];
             if let Some((_, (ox, oy))) = pecahan {
@@ -1062,7 +1168,9 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             let pisah = keys.iter().any(|k| k == "<DEPAN_KANAN>") && keys.iter().any(|k| k == "<DEPAN_KIRI>");
             if pisah && (name == "<DEPAN_KANAN>" || name == "<DEPAN_KIRI>") {
                 let l = daun_kunci(cont);
-                let lebar = if mm[0].abs() > 0.5 { l.w } else { l.h };
+                // lebar & tinggi seperti di ukuran acuan, supaya pilihannya sama walau panel diputar di kain
+                let (lw, lh) = if rs.abs() > 0.5 { (l.h, l.w) } else { (l.w, l.h) };
+                let lebar = if ma[0].abs() > 0.5 { lw } else { lh };
                 let tanda = if name == "<DEPAN_KANAN>" { -1.0 } else { 1.0 };
                 let px = tanda * (lebar / 2.0 - sc.shift_front_cm / 2.0);
                 center[0] += mm[0] * px;

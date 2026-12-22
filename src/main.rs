@@ -201,6 +201,20 @@ fn main() -> eframe::Result {
             }
             return Ok(());
         }
+        #[cfg(debug_assertions)]
+        Some("--cek-brutal") => {
+            if let Err(e) = cek_brutal() {
+                eprintln!("GAGAL: {e:#}");
+            }
+            return Ok(());
+        }
+        #[cfg(debug_assertions)]
+        Some("--cek-hemat") => {
+            if let Err(e) = cek_hemat() {
+                eprintln!("GAGAL: {e:#}");
+            }
+            return Ok(());
+        }
         Some("--layout") => {
             // ivy --layout <gambar> <SIZE> <set_pola> <out.jpg> [dpi]
             if let Err(e) = uji_layout(&args[2..]) {
@@ -222,6 +236,93 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native("Ivy", opsi, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}
+
+/// Tes: skor pencocokan potongan HEMAT ke potongan tampilan, semua set & ukuran.
+#[cfg(debug_assertions)]
+fn cek_hemat() -> anyhow::Result<()> {
+    let data = data::folder_data();
+    let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(data.join("layout_config.json"))?)?;
+    for set in data::set_pola_tersedia(&data).iter().filter(|s| s.ends_with(" HEMAT")) {
+        for size in layout::ukuran_tersedia(&data.join("pola").join(set)) {
+            println!("== {set} {size}");
+            let pola = layout::Pola::baca(&layout::jalur_pola(&data, set, &size))?;
+            let (cfg, acuan) = layout::siapkan_set(&data, set, "default", &config, &pola, &size)?;
+            let acuan = match acuan { Some((s, u)) => Some(layout::Pola::baca(&layout::jalur_pola(&data, &s, &u))?), None => None };
+            let atur = Default::default();
+            let mut sus = layout::susun(&layout::Masukan { pola: &pola, cfg: &cfg, atur: &atur, src_w: 3000, src_h: 4000, dpi: 40.0, kode: "", acuan: acuan.as_ref() })?;
+            match layout::susun_tampilan(&data, set, "default", &config, &size, &atur, 3000, 4000, 40.0, "") {
+                Some(t) => {
+                    println!("  tampilan: {}", t.tempel.iter().enumerate().map(|(i, t)| format!("#{i}{}", t.nama)).collect::<Vec<_>>().join(" "));
+                    layout::ikut_tampilan(&mut sus, &t)
+                }
+                None => println!("  TANPA TAMPILAN"),
+            }
+            for c in sus.catatan.iter().filter(|c| c.starts_with("Tidak")) {
+                println!("  !! {c}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Tes: setelan "brutal" yang dibuat di ukuran acuan harus menghasilkan isi yang sama di semua ukuran & HEMAT.
+#[cfg(debug_assertions)]
+fn cek_brutal() -> anyhow::Result<()> {
+    use layout::{Atur, AturPanel};
+    let data = data::folder_data();
+    let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(data.join("layout_config.json"))?)?;
+    let kasus: [(&str, Atur); 7] = [
+        ("bawaan", Atur::default()),
+        ("geser", Atur { dx: 12.0, dy: -7.0, ..Default::default() }),
+        ("putar45", Atur { putar: 45.0, ..Default::default() }),
+        ("putar20zoom", Atur { putar: 20.0, skala: 2.3, dx: 5.0, dy: 9.0, ..Default::default() }),
+        ("cerminH", Atur { balik_h: true, ..Default::default() }),
+        ("cerminV", Atur { balik_v: true, ..Default::default() }),
+        ("brutal", Atur { putar: 37.0, skala: 0.6, dx: -14.0, dy: 11.0, balik_h: true, ..Default::default() }),
+    ];
+    let buat = |set: &str, size: &str, atur: &AturPanel| -> anyhow::Result<layout::Susunan> {
+        let pola = layout::Pola::baca(&layout::jalur_pola(&data, set, size))?;
+        let (cfg, acuan) = layout::siapkan_set(&data, set, "default", &config, &pola, size)?;
+        let acuan = match acuan { Some((s, u)) => Some(layout::Pola::baca(&layout::jalur_pola(&data, &s, &u))?), None => None };
+        let mut sus = layout::susun(&layout::Masukan { pola: &pola, cfg: &cfg, atur, src_w: 3000, src_h: 4000, dpi: 20.0, kode: "", acuan: acuan.as_ref() })?;
+        if let Some(t) = layout::susun_tampilan(&data, set, "default", &config, size, atur, 3000, 4000, 20.0, "") {
+            layout::ikut_tampilan(&mut sus, &t);
+        }
+        Ok(sus)
+    };
+    std::thread::scope(|sc| {
+        for set in data::set_pola_tersedia(&data) {
+            let (data, buat, kasus) = (&data, &buat, &kasus);
+            sc.spawn(move || {
+                let kerja = || -> anyhow::Result<()> {
+                    let tampil = layout::set_tampilan(data, &set).unwrap_or_else(|| set.clone());
+                    let dasar: std::collections::HashMap<String, AturPanel> = serde_json::from_str(&std::fs::read_to_string(data.join("pola").join(&tampil).join("atur_bawaan.json"))?)?;
+                    let folder = data.join("pola").join(&set);
+                    let u = layout::ukuran_acuan(&folder).unwrap_or_default();
+                    for (nk, k) in kasus {
+                        let mut atur = dasar["*"].clone();
+                        for a in atur.values_mut() {
+                            let p = a.putar;
+                            *a = *k;
+                            a.putar += p;
+                        }
+                        let acu = buat(&tampil, &u, &atur)?;
+                        for size in layout::ukuran_tersedia(&folder) {
+                            for (n, l, g) in layout::beda_dengan_acuan(&buat(&set, &size, &atur)?, &acu) {
+                                println!("{set}|{size}|{nk}|{n}|{l:.3}|{g:.2}");
+                            }
+                        }
+                    }
+                    Ok(())
+                };
+                if let Err(e) = kerja() {
+                    println!("GAGAL {set}: {e:#}");
+                }
+            });
+        }
+    });
+    Ok(())
 }
 
 fn uji_layout(a: &[String]) -> anyhow::Result<()> {
