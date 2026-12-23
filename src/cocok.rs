@@ -364,6 +364,20 @@ struct Peta {
     s2: Vec<f64>,
 }
 
+/// Jumlah hasil kali, delapan sekaligus supaya prosesor bisa mengerjakannya paralel.
+fn kali_jumlah(a: &[f32], b: &[f32]) -> f32 {
+    let mut s = [0f32; 8];
+    let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
+    let sisa: f32 = ca.remainder().iter().zip(cb.remainder()).map(|(x, y)| x * y).sum();
+    for (x, y) in ca.zip(cb) {
+        let (x, y): (&[f32; 8], &[f32; 8]) = (x.try_into().unwrap(), y.try_into().unwrap());
+        for i in 0..8 {
+            s[i] += x[i] * y[i];
+        }
+    }
+    s.iter().sum::<f32>() + sisa
+}
+
 impl Peta {
     fn baru(g: Vec<f32>, w: usize, h: usize) -> Peta {
         let mut s = vec![0f64; (w + 1) * (h + 1)];
@@ -417,7 +431,7 @@ impl Peta {
                                 for ty in 0..th {
                                     let ri = &self.g[(y + ty) * self.w + x..(y + ty) * self.w + x + tw];
                                     let rt = &tz[ty * tw..(ty + 1) * tw];
-                                    num += ri.iter().zip(rt).map(|(a, b)| a * b).sum::<f32>();
+                                    num += kali_jumlah(ri, rt);
                                 }
                                 let si = self.jumlah(&self.s, x, y, tw, th);
                                 let si2 = self.jumlah(&self.s2, x, y, tw, th);
@@ -452,8 +466,15 @@ struct Calon {
 /// Cocokkan mentahan (RGB, ukuran apa saja) ke foto mockup.
 pub fn cocokkan(ment_rgb: &[u8], mw: usize, mh: usize, mockup: &Path) -> Result<Hasil> {
     let a = crate::layout::buka_gambar(mockup).with_context(|| format!("mockup tidak bisa dibuka: {}", mockup.display()))?;
-    let a = if a.width().max(a.height()) > SISI_MOCKUP { a.resize(SISI_MOCKUP, SISI_MOCKUP, image::imageops::FilterType::Triangle) } else { a };
-    let a = a.to_rgb8();
+    let a = a.into_rgb8();
+    let k = SISI_MOCKUP as f64 / a.width().max(a.height()) as f64;
+    let a = if k < 1.0 {
+        let (w, h) = (((a.width() as f64 * k).round() as usize).max(1), ((a.height() as f64 * k).round() as usize).max(1));
+        let kecil = crate::layout::perkecil_rgb(a.as_raw(), a.width() as usize, a.height() as usize, w, h);
+        image::RgbImage::from_raw(w as u32, h as u32, kecil).context("mockup rusak")?
+    } else {
+        a
+    };
     let (w, h) = (a.width() as usize, a.height() as usize);
     let mut hasil = Hasil::default();
     let Some(mk) = siluet(a.as_raw(), w, h) else {

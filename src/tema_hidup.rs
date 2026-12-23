@@ -83,6 +83,8 @@ pub fn ikon_tema(p: &Painter, r: Rect) {
 pub fn baju(p: &Painter, r: Rect) {
     let svg = match tema::pal().jenis {
         Tema::Neo if tema::pal().id == "balok" => include_str!("../assets/tema/baju-balok.svg"),
+        Tema::Saku if tema::pal().id == "stiker" => include_str!("../assets/tema/baju-stiker.svg"),
+        Tema::Saku if tema::pal().id == "liburan" => include_str!("../assets/tema/baju-liburan.svg"),
         Tema::Neo | Tema::Saku => include_str!("../assets/tema/baju-neo.svg"),
         Tema::Kucing => include_str!("../assets/tema/baju-kucing.svg"),
         Tema::Beruang => include_str!("../assets/tema/baju-beruang.svg"),
@@ -678,6 +680,8 @@ fn kartu_gambar(id: &str) -> Option<&'static [u8]> {
         "alien" => include_bytes!("../assets/kulit/alien.jpg"),
         "gelap" => include_bytes!("../assets/kulit/gelap.jpg"),
         "balok" => include_bytes!("../assets/kulit/balok.jpg"),
+        "stiker" => include_bytes!("../assets/kulit/stiker.jpg"),
+        "liburan" => include_bytes!("../assets/kulit/liburan.jpg"),
         _ => return None,
     })
 }

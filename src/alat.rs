@@ -330,8 +330,25 @@ pub fn ai_tersedia(folder_ai: &Path) -> bool {
     folder_ai.join("realesrgan-ncnn-vulkan.exe").exists()
 }
 
-/// Upscale AI lewat Real-ESRGAN ncnn-vulkan (GPU via Vulkan). Gagal -> pemanggil kembali ke cara biasa.
+/// AI terakhir kali gagal jalan di PC ini (tidak ada GPU Vulkan, driver lama, memori GPU habis).
+static AI_GAGAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn ai_gagal() -> bool {
+    AI_GAGAL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Coba AI; kalau gagal, sekali lagi dengan petak kecil (GPU bermemori sedikit).
 fn upscale_ai(masuk: &Path, out: &Path, s: &SetelanUpscale, progres: &dyn Fn(f32)) -> Result<()> {
+    let r = upscale_ai_petak(masuk, out, s, None, progres).or_else(|_| upscale_ai_petak(masuk, out, s, Some(100), progres));
+    AI_GAGAL.store(r.is_err(), std::sync::atomic::Ordering::Relaxed);
+    if let Err(e) = &r {
+        crate::lapor::error(format!("{e:#}"));
+    }
+    r
+}
+
+/// Upscale AI lewat Real-ESRGAN ncnn-vulkan (GPU via Vulkan). Gagal -> pemanggil kembali ke cara biasa.
+fn upscale_ai_petak(masuk: &Path, out: &Path, s: &SetelanUpscale, petak: Option<u32>, progres: &dyn Fn(f32)) -> Result<()> {
     let exe = s.folder_ai.join("realesrgan-ncnn-vulkan.exe");
     // model detail hanya ada 4x: perbesar 4x lalu kecilkan ke target
     let (model, skala) = if s.mesin == "ai-detail" { ("realesrgan-x4plus", 4) } else { ("realesr-animevideov3", s.kali.clamp(2, 4)) };
@@ -343,6 +360,9 @@ fn upscale_ai(masuk: &Path, out: &Path, s: &SetelanUpscale, progres: &dyn Fn(f32
         .arg("-n").arg(model)
         .arg("-s").arg(skala.to_string())
         .arg("-m").arg(s.folder_ai.join("models"));
+    if let Some(p) = petak {
+        cmd.arg("-t").arg(p.to_string()).arg("-j").arg("1:1:1");
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

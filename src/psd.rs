@@ -30,6 +30,17 @@ pub struct Mask {
     pub kotak: Kotak,
     pub bawaan: u8,
     pub mati: bool,
+    /// kotak asli di file (sebelum pratinjau diperkecil)
+    pub asli: Kotak,
+}
+
+/// Mask vektor (bentuk/shape): tiap jalur = titik (kendali masuk, titik, kendali keluar) dalam pecahan kanvas.
+#[derive(Debug, Clone, Default)]
+pub struct Vektor {
+    /// (cara gabung: 0 xor, 1 tambah, 2 kurangi, 3 iris, -1 lanjutan jalur sebelumnya; titik; tertutup)
+    pub jalur: Vec<(i16, Vec<[[f64; 2]; 3]>)>,
+    pub balik: bool,
+    pub awal_penuh: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -53,6 +64,9 @@ pub struct Kanal {
 pub struct Layer {
     pub nama: String,
     pub kotak: Kotak,
+    /// kotak asli di file (sebelum pratinjau diperkecil)
+    pub asli: Kotak,
+    pub vektor: Option<Vektor>,
     pub kanal: Vec<Kanal>,
     pub blend: [u8; 4],
     pub opasitas: u8,
@@ -68,8 +82,10 @@ pub struct Layer {
     /// adjustment / fitur yang belum didukung (nama kunci)
     pub tak_didukung: Vec<String>,
     pub efek: bool,
+    /// efek aktif yang belum digambar Ivy (nama)
+    pub efek_lain: Vec<String>,
     /// efek Drop Shadow (fx)
-    pub bayangan: Option<Bayangan>,
+    pub bayangan: Vec<Bayangan>,
     /// adjustment Brightness/Contrast: (terang, kontras, legacy)
     pub terang_kontras: Option<(f32, f32, bool)>,
 }
@@ -84,6 +100,8 @@ pub struct Bayangan {
     pub jarak: f64,
     pub sebar: f64,
     pub ukuran: f64,
+    /// "Layer Knocks Out Drop Shadow": bayangan tidak tampak di balik layernya walau layernya tembus
+    pub tutup: bool,
 }
 
 /// kode enum mode blend di descriptor -> kunci blend 4 huruf
@@ -97,19 +115,51 @@ fn blend_dari_enum(s: &str) -> [u8; 4] {
         "HrdL" => *b"hLit",
         "SftL" => *b"sLit",
         "linearDodge" => *b"lddg",
+        "linearBurn" => *b"lbrn",
+        "CBrn" => *b"idiv",
+        "CDdg" => *b"div ",
+        "darkerColor" => *b"dkCl",
+        "lighterColor" => *b"lgCl",
+        "vividLight" => *b"vLit",
+        "linearLight" => *b"lLit",
+        "pinLight" => *b"pLit",
+        "hardMix" => *b"hMix",
+        "Dfrn" => *b"diff",
+        "Xclu" => *b"smud",
+        "H   " => *b"hue ",
+        "Strt" => *b"sat ",
+        "Clr " => *b"colr",
+        "Lmns" => *b"lum ",
         _ => *b"norm",
     }
 }
 
-fn baca_bayangan(isi: &[u8]) -> Option<Bayangan> {
+/// Efek layer: bayangan yang aktif + nama efek aktif yang belum digambar Ivy.
+fn baca_efek(isi: &[u8]) -> (Vec<Bayangan>, Vec<String>) {
     let mut q = R::new(isi);
-    q.u32().ok()?;
-    q.u32().ok()?;
-    let d = descriptor(&mut q).ok()?;
-    let ds = d.get("DrSh")?;
-    if matches!(ds.get("enab"), Some(Nilai::Bool(false))) {
-        return None;
+    if q.u32().is_err() || q.u32().is_err() {
+        return Default::default();
     }
+    let Ok(d) = descriptor(&mut q) else { return Default::default() };
+    // mata "Effects" dimatikan: semua efek mati walaupun setelannya masih ada
+    if matches!(d.get("masterFXSwitch"), Some(Nilai::Bool(false))) {
+        return Default::default();
+    }
+    let nyala = |v: &Nilai| matches!(v.get("enab"), Some(Nilai::Bool(true)));
+    let lain = [
+        ("IrSh", "Inner Shadow"), ("OrGl", "Outer Glow"), ("IrGl", "Inner Glow"), ("ebbl", "Bevel & Emboss"), ("ChFX", "Satin"),
+        ("SoFi", "Color Overlay"), ("GrFl", "Gradient Overlay"), ("patternFill", "Pattern Overlay"), ("FrFX", "Stroke"),
+    ];
+    let lain = lain.iter().filter(|(k, _)| d.get(k).is_some_and(nyala)).map(|(_, n)| n.to_string()).collect();
+    let bayangan = match (d.get("DrSh"), d.get("dropShadowMulti")) {
+        (_, Some(Nilai::Daftar(v))) if v.iter().any(nyala) => v.iter().filter(|v| nyala(v)).map(satu_bayangan).collect(),
+        (Some(v), _) if !matches!(v.get("enab"), Some(Nilai::Bool(false))) => vec![satu_bayangan(v)],
+        _ => vec![],
+    };
+    (bayangan, lain)
+}
+
+fn satu_bayangan(ds: &Nilai) -> Bayangan {
     let a = |k: &str, b: f64| ds.get(k).and_then(|v| v.angka()).unwrap_or(b);
     let warna = ds
         .get("Clr ")
@@ -123,7 +173,7 @@ fn baca_bayangan(isi: &[u8]) -> Option<Bayangan> {
         _ => *b"mul ",
     };
     let global = !matches!(ds.get("uglg"), Some(Nilai::Bool(false)));
-    Some(Bayangan {
+    Bayangan {
         warna,
         opasitas: (a("Opct", 75.0) / 100.0) as f32,
         blend,
@@ -131,7 +181,34 @@ fn baca_bayangan(isi: &[u8]) -> Option<Bayangan> {
         jarak: a("Dstn", 5.0),
         sebar: a("Ckmt", 0.0),
         ukuran: a("blur", 5.0),
-    })
+        tutup: !matches!(ds.get("layerConceals"), Some(Nilai::Bool(false))),
+    }
+}
+
+/// Isi blok vmsk/vsms: catatan jalur 26 byte.
+fn baca_vektor(isi: &[u8]) -> Option<Vektor> {
+    let mut q = R::new(isi);
+    q.u32().ok()?;
+    let fl = q.u32().ok()?;
+    if fl & 4 != 0 {
+        return None; // mask vektor dimatikan
+    }
+    let mut v = Vektor { balik: fl & 1 != 0, ..Default::default() };
+    while let Ok(c) = q.raw(26) {
+        let jenis = u16::from_be_bytes([c[0], c[1]]);
+        match jenis {
+            0 | 3 => v.jalur.push((i16::from_be_bytes([c[4], c[5]]), Vec::new())),
+            1 | 2 | 4 | 5 => {
+                let n = |i: usize| i32::from_be_bytes([c[i], c[i + 1], c[i + 2], c[i + 3]]) as f64 / 16_777_216.0;
+                if let Some((_, t)) = v.jalur.last_mut() {
+                    t.push([[n(6), n(2)], [n(14), n(10)], [n(22), n(18)]]);
+                }
+            }
+            8 => v.awal_penuh = c[3] != 0 || c[2] != 0,
+            _ => {}
+        }
+    }
+    (!v.jalur.is_empty() || v.awal_penuh).then_some(v)
 }
 
 pub struct Doc {
@@ -142,6 +219,10 @@ pub struct Doc {
     pub layers: Vec<Layer>,
     pub gabungan_pos: u64,
     pub kanal: u16,
+    /// pratinjau: semua ukuran sudah dibagi angka ini (1 = ukuran asli)
+    pub bagi: i32,
+    /// ukuran asli di file
+    pub asli: (u32, u32),
     /// sudut cahaya global (resource 1037), untuk Drop Shadow "Use Global Light"
     pub sudut_global: f64,
 }
@@ -437,7 +518,67 @@ impl Doc {
             }
         }
         let gabungan_pos = lm_mulai + lm_len;
-        Ok(Doc { jalur: jalur.to_path_buf(), w, h, psb, layers, gabungan_pos, kanal, sudut_global })
+        Ok(Doc { jalur: jalur.to_path_buf(), w, h, psb, layers, gabungan_pos, kanal, bagi: 1, asli: (w, h), sudut_global })
+    }
+
+    /// Buka untuk pratinjau: sisi terpanjang paling besar `maks`. Letak layer, mask, dan slot ikut dibagi rata,
+    /// jadi pemakai Doc ini tidak perlu tahu bahwa gambarnya diperkecil.
+    pub fn buka_kecil(jalur: &Path, maks: u32) -> Result<Doc> {
+        let mut d = Doc::buka(jalur)?;
+        let n = d.w.max(d.h).div_ceil(maks.max(200)) as i32;
+        if n <= 1 {
+            return Ok(d);
+        }
+        let k = |q: &Kotak| Kotak {
+            top: q.top.div_euclid(n),
+            left: q.left.div_euclid(n),
+            bottom: -(-q.bottom).div_euclid(n),
+            right: -(-q.right).div_euclid(n),
+        };
+        d.bagi = n;
+        d.w = d.w.div_ceil(n as u32);
+        d.h = d.h.div_ceil(n as u32);
+        let f = n as f64;
+        for ly in &mut d.layers {
+            ly.kotak = k(&ly.asli);
+            if let Some(m) = &mut ly.mask {
+                m.kotak = k(&m.asli);
+            }
+            if let Some(s) = &mut ly.slot {
+                s.quad.iter_mut().for_each(|v| *v /= f);
+            }
+            for b in &mut ly.bayangan {
+                b.jarak /= f;
+                b.ukuran /= f;
+            }
+        }
+        Ok(d)
+    }
+
+    /// Kanal mask/alfa pada skala dokumen ini; di luar kotak aslinya bernilai `luar`.
+    pub fn kanal_skala(&self, k: &Kanal, asli: &Kotak, luar: u8) -> Result<Option<Vec<u8>>> {
+        let Some(v) = self.kanal(k, asli.w(), asli.h())? else { return Ok(None) };
+        Ok(Some(if self.bagi == 1 { v } else { perkecil(&v, asli, self.bagi, Some(luar), None) }))
+    }
+
+    /// Piksel layer (R, G, B, alfa) pada skala dokumen ini. Kanal dibaca bersamaan.
+    pub fn piksel(&self, ly: &Layer) -> Result<[Option<Vec<u8>>; 4]> {
+        let cari = |id: i16| ly.kanal.iter().find(|k| k.id == id);
+        let baca = |id: i16| cari(id).map_or(Ok(None), |k| self.kanal(k, ly.asli.w(), ly.asli.h()));
+        let [r, g, b, a] = std::thread::scope(|s| [0, 1, 2, -1].map(|id| s.spawn(move || baca(id))).map(|t| t.join().unwrap()));
+        let v = [r?, g?, b?, a?];
+        if self.bagi == 1 {
+            return Ok(v);
+        }
+        let alfa = v[3].as_deref();
+        let n = self.bagi;
+        Ok(std::thread::scope(|s| {
+            [0usize, 1, 2, 3].map(|i| {
+                let c = v[i].as_deref();
+                s.spawn(move || c.map(|c| if i == 3 { perkecil(c, &ly.asli, n, Some(0), None) } else { perkecil(c, &ly.asli, n, None, alfa) }))
+            })
+            .map(|t| t.join().unwrap())
+        }))
     }
 
     /// Baca satu kanal layer (u8, w*h). None jika kosong.
@@ -459,9 +600,31 @@ impl Doc {
         }
     }
 
-    /// Gambar gabungan buatan Photoshop (untuk pembanding kualitas).
+    /// Gambar gabungan buatan Photoshop pada skala dokumen ini.
     pub fn gabungan(&self) -> Result<Option<Vec<u8>>> {
-        let (w, h) = (self.w as usize, self.h as usize);
+        let Some(rgb) = self.gabungan_asli()? else { return Ok(None) };
+        if self.bagi == 1 {
+            return Ok(Some(rgb));
+        }
+        let (w, h, n) = (self.asli.0 as usize, self.asli.1 as usize, self.bagi as usize);
+        let mut out = Vec::with_capacity((self.w * self.h * 3) as usize);
+        for y in (0..h).step_by(n) {
+            for x in (0..w).step_by(n) {
+                let (mut j, mut c) = ([0u32; 3], 0);
+                for yy in y..(y + n).min(h) {
+                    for p in rgb[(yy * w + x) * 3..(yy * w + (x + n).min(w)) * 3].chunks_exact(3) {
+                        (0..3).for_each(|i| j[i] += p[i] as u32);
+                        c += 1;
+                    }
+                }
+                out.extend(j.map(|v| (v / c) as u8));
+            }
+        }
+        Ok(Some(out))
+    }
+
+    fn gabungan_asli(&self) -> Result<Option<Vec<u8>>> {
+        let (w, h) = (self.asli.0 as usize, self.asli.1 as usize);
         let mut f = BufReader::new(File::open(&self.jalur)?);
         f.seek(SeekFrom::Start(self.gabungan_pos))?;
         let mut b2 = [0u8; 2];
@@ -502,6 +665,41 @@ impl Doc {
         }
         Ok(Some(rgb))
     }
+}
+
+/// Rata-rata kotak n x n yang sejajar kanvas. `luar` = nilai di luar kotak asli (None = tidak dihitung);
+/// `bobot` = alfa, supaya warna piksel transparan tidak ikut mengotori tepi.
+fn perkecil(v: &[u8], asli: &Kotak, n: i32, luar: Option<u8>, bobot: Option<&[u8]>) -> Vec<u8> {
+    let (aw, x0, y0) = (asli.w(), asli.left.div_euclid(n), asli.top.div_euclid(n));
+    let (x1, y1) = (-(-asli.right).div_euclid(n), -(-asli.bottom).div_euclid(n));
+    let mut out = Vec::with_capacity(((x1 - x0) * (y1 - y0)).max(0) as usize);
+    for y in y0..y1 {
+        let (ya, yb) = ((y * n).max(asli.top), ((y + 1) * n).min(asli.bottom));
+        for x in x0..x1 {
+            let (xa, xb) = ((x * n).max(asli.left), ((x + 1) * n).min(asli.right));
+            let (mut j, mut b, mut c, mut polos) = (0u32, 0u32, 0u32, 0u32);
+            for yy in ya..yb {
+                let o = ((yy - asli.top) * aw) as usize;
+                let (a, z) = (o + (xa - asli.left) as usize, o + (xb - asli.left) as usize);
+                for i in a..z {
+                    let q = v.get(i).copied().unwrap_or(0) as u32;
+                    c += 1;
+                    polos += q;
+                    if let Some(w) = bobot {
+                        let w = w.get(i).copied().unwrap_or(0) as u32;
+                        j += q * w;
+                        b += w;
+                    }
+                }
+            }
+            out.push(match luar {
+                Some(l) => ((polos + l as u32 * ((n * n) as u32 - c)) / (n * n) as u32) as u8,
+                None if b > 0 => (j / b) as u8,
+                None => (polos / c.max(1)) as u8,
+            });
+        }
+    }
+    out
 }
 
 fn unpack(d: &[u8], n: usize) -> Vec<u8> {
@@ -567,7 +765,7 @@ fn baca_catatan(r: &mut R, psb: bool) -> Result<Layer> {
         let k = Kotak { top: r.i32()?, left: r.i32()?, bottom: r.i32()?, right: r.i32()? };
         let bawaan = r.u8()?;
         let fl = r.u8()?;
-        mask = Some(Mask { kotak: k, bawaan, mati: fl & 2 != 0 });
+        mask = Some(Mask { asli: k.clone(), kotak: k, bawaan, mati: fl & 2 != 0 });
     }
     r.o = ms + mn;
     let n = r.u32()? as usize;
@@ -580,7 +778,9 @@ fn baca_catatan(r: &mut R, psb: bool) -> Result<Layer> {
     }
     let mut ly = Layer {
         nama: String::new(),
+        asli: kotak.clone(),
         kotak,
+        vektor: None,
         kanal,
         blend,
         opasitas,
@@ -594,7 +794,8 @@ fn baca_catatan(r: &mut R, psb: bool) -> Result<Layer> {
         slot: None,
         tak_didukung: Vec::new(),
         efek: false,
-        bayangan: None,
+        efek_lain: Vec::new(),
+        bayangan: Vec::new(),
         terang_kontras: None,
     };
     while r.o + 12 <= akhir {
@@ -673,8 +874,11 @@ fn baca_catatan(r: &mut R, psb: bool) -> Result<Layer> {
             }
             b"lfx2" => {
                 ly.efek = true;
-                ly.bayangan = baca_bayangan(isi);
+                let (b, lain) = baca_efek(isi);
+                ly.bayangan = b;
+                ly.efek_lain = lain;
             }
+            b"vmsk" | b"vsms" => ly.vektor = baca_vektor(isi),
             b"lrFX" => ly.efek = true,
             b"CgEd" => {
                 let mut q = R::new(isi);

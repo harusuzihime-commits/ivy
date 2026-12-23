@@ -47,7 +47,7 @@ fn main() -> eframe::Result {
             // ivy --cocok <mentahan> <mockup>   -> hasil pencocokan
             let t = std::time::Instant::now();
             let m = layout::muat_mentahan(std::path::Path::new(&args[2])).expect("mentahan");
-            match cocok::cocokkan(&m.rgb, m.w, m.h, std::path::Path::new(&args[3])) {
+            match cocok::cocokkan(&m.rgb, m.rw, m.rh, std::path::Path::new(&args[3])) {
                 Ok(h) => println!("{h:?}\n{:.1} dtk", t.elapsed().as_secs_f32()),
                 Err(e) => eprintln!("GAGAL: {e:#}"),
             }
@@ -88,7 +88,7 @@ fn main() -> eframe::Result {
             let psd = PathBuf::from(&args[2]);
             let t = std::time::Instant::now();
             let jalan = || -> anyhow::Result<()> {
-                let mut m = mockup::Mockup::buka(&psd)?;
+                let mut m = match std::env::var("IVY_MAKS").ok().and_then(|v| v.parse().ok()) { Some(k) => mockup::Mockup::buka_kecil(&psd, k)?, None => mockup::Mockup::buka(&psd)? };
                 println!("buka {:.1} dtk, {}x{}, slot motif {} x{}", t.elapsed().as_secs_f32(), m.ukuran().0, m.ukuran().1, &m.uid_motif[..8.min(m.uid_motif.len())], m.jumlah_slot());
                 for p in &m.peringatan { println!("  ! {p}"); }
                 if std::env::var("IVY_DEBUG").is_ok() {
@@ -134,9 +134,10 @@ fn main() -> eframe::Result {
                     println!("OK {:.1} dtk", t.elapsed().as_secs_f32());
                     // IVY_ULANG=n: ukur render ulang (seperti saat menggeser di pratinjau)
                     let ulang: usize = std::env::var("IVY_ULANG").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-                    for _ in 0..ulang {
+                    for i in 0..ulang {
                         let t2 = std::time::Instant::now();
-                        let p2 = pn.unwrap_or_default();
+                        let mut p2 = pn.unwrap_or_default();
+                        p2.dx += 0.01 * (i + 1) as f64;
                         mockup::render_sisi(&mut m, mockup::Sisi::Depan, &motif, None, [p2, p2])?;
                         println!("render ulang {:.2} dtk", t2.elapsed().as_secs_f32());
                     }
@@ -167,6 +168,26 @@ fn main() -> eframe::Result {
             match r {
                 Ok(p) => println!("OK {} ({:.1} dtk)", p.display(), t.elapsed().as_secs_f32()),
                 Err(e) => eprintln!("GAGAL: {e:#}"),
+            }
+            return Ok(());
+        }
+        #[cfg(debug_assertions)]
+        Some("--uji-ekspor") => {
+            // ivy --uji-ekspor <gambar> <set> <folder hasil> <ukuran>...
+            let mut toko = data::Toko::bawaan();
+            toko.folder_hasil = args[4].clone();
+            let m = layout::muat_mentahan(std::path::Path::new(&args[2])).expect("gambar");
+            let t = std::time::Instant::now();
+            let r = app::ekspor_satu(&data::folder_data(), &toko, &args[3], &args[5..], &m, None, &Default::default(), &|s| println!("{s}"), &|_| {});
+            println!("{r:?} {:.1} dtk", t.elapsed().as_secs_f32());
+            return Ok(());
+        }
+        #[cfg(debug_assertions)]
+        Some("--cek-psd") => {
+            for p in &args[2..] {
+                let p = PathBuf::from(p);
+                let s = mockup::Mockup::buka_kecil(&p, 1000).and_then(|mut m| m.cek_mirip());
+                println!("{} | {s:?} | {:?}", p.display(), app::periksa_psd(&p));
             }
             return Ok(());
         }
@@ -213,6 +234,45 @@ fn main() -> eframe::Result {
             if let Err(e) = cek_hemat() {
                 eprintln!("GAGAL: {e:#}");
             }
+            return Ok(());
+        }
+        #[cfg(debug_assertions)]
+        Some("--ukur") => {
+            // ivy --ukur <mentahan> <set_pola> <mockup acuan>: lama tiap tahap halaman Layout
+            let ukur = || -> anyhow::Result<()> {
+                let data = data::folder_data();
+                let t = std::time::Instant::now();
+                let m = layout::muat_mentahan(&PathBuf::from(&args[2]))?;
+                println!("buka {}x{} {:.2}", m.w, m.h, t.elapsed().as_secs_f32());
+                let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(data.join("layout_config.json"))?)?;
+                for (maks, dpi) in [(1400, 18.0), (3200, 48.0), (3200, 72.0)] {
+                    let t = std::time::Instant::now();
+                    let src = m.sumber_rgba(maks);
+                    let a = t.elapsed().as_secs_f32();
+                    let t = std::time::Instant::now();
+                    let pola = layout::Pola::baca(&layout::jalur_pola(&data, &args[3], "L"))?;
+                    let b = t.elapsed().as_secs_f32();
+                    let t = std::time::Instant::now();
+                    let (cfg, _) = layout::siapkan_set(&data, &args[3], "default", &config, &pola, "L")?;
+                    let sus = layout::susun(&layout::Masukan { pola: &pola, cfg: &cfg, atur: &Default::default(), src_w: src.w, src_h: src.h, dpi, kode: "X", acuan: None })?;
+                    let c = t.elapsed().as_secs_f32();
+                    let t = std::time::Instant::now();
+                    let sus = layout::tata_editorial(&sus);
+                    let d = t.elapsed().as_secs_f32();
+                    let t = std::time::Instant::now();
+                    let buf = layout::render_utuh(&layout::Pelukis { sus: &sus, src: &src, src2: None, tinta: layout::TINTA_RGB, tepi: layout::IsiTepi::Cermin, kubik: false });
+                    println!("dpi {dpi}: kecilkan {a:.2} pola {b:.3} susun {c:.3} editorial {d:.3} lukis {}x{} {:.3}", sus.cw, sus.ch, t.elapsed().as_secs_f32());
+                    if let Some(o) = args.get(5) { image::save_buffer(format!("{o}_{dpi}.png"), &buf, sus.cw as u32, sus.ch as u32, image::ExtendedColorType::Rgba8)?; }
+                }
+                let (t, mut m) = (std::time::Instant::now(), m);
+                m.ringkas(3200);
+                println!("ringkas {:.2}", t.elapsed().as_secs_f32());
+                let t = std::time::Instant::now();
+                let h = cocok::cocokkan(&m.rgb, m.rw, m.rh, &PathBuf::from(&args[4]))?;
+                println!("cocokkan {:.2} yakin {} skor {:.3}", t.elapsed().as_secs_f32(), h.yakin, h.skor);
+                Ok(())
+            };
+            if let Err(e) = ukur() { eprintln!("GAGAL: {e:#}"); }
             return Ok(());
         }
         Some("--layout") => {

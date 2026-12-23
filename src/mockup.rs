@@ -5,6 +5,7 @@ use crate::psd::{Doc, Layer, Mask};
 use anyhow::{Result, bail};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 type Px = [f32; 4];
 
@@ -33,6 +34,94 @@ impl Buf {
     }
 }
 
+/// Sumber piksel layer: f32 (motif) atau 8-bit (layer biasa di simpanan, hemat RAM 4x).
+trait Asal: Sync {
+    fn kotak(&self) -> (i32, i32, i32, i32);
+    fn px(&self, i: usize) -> Px;
+}
+impl Asal for Buf {
+    fn kotak(&self) -> (i32, i32, i32, i32) {
+        (self.x0, self.y0, self.w, self.h)
+    }
+    #[inline(always)]
+    fn px(&self, i: usize) -> Px {
+        self.d[i]
+    }
+}
+
+struct Buf8 {
+    x0: i32,
+    y0: i32,
+    w: i32,
+    h: i32,
+    d: Vec<[u8; 4]>,
+}
+impl Asal for Buf8 {
+    fn kotak(&self) -> (i32, i32, i32, i32) {
+        (self.x0, self.y0, self.w, self.h)
+    }
+    #[inline(always)]
+    fn px(&self, i: usize) -> Px {
+        self.d[i].map(|v| v as f32 * (1.0 / 255.0))
+    }
+}
+impl Buf8 {
+    fn ke_buf(&self) -> Buf {
+        let mut b = Buf::baru(self.x0, self.y0, self.w, self.h, [0.0; 4]);
+        per_baris(&mut b.d, self.w as usize, |y, r| {
+            for (x, p) in r.iter_mut().enumerate() {
+                *p = self.px(y * self.w as usize + x);
+            }
+        });
+        b
+    }
+    /// Dari Buf, dipotong ke daerah yang benar-benar terlihat supaya penggabungan tidak menyapu area kosong.
+    fn dari(b: &Buf) -> Buf8 {
+        let w = b.w as usize;
+        let ada = |p: &Px| p[3] > 0.0;
+        let baris: Vec<usize> = (0..b.h as usize).filter(|y| b.d[y * w..(y + 1) * w].iter().any(ada)).collect();
+        let (Some(&ya), Some(&yb)) = (baris.first(), baris.last()) else { return Buf8 { x0: b.x0, y0: b.y0, w: 0, h: 0, d: vec![] } };
+        let (mut xa, mut xb) = (w, 0);
+        for y in ya..=yb {
+            let r = &b.d[y * w..(y + 1) * w];
+            if let Some(i) = r.iter().position(ada) {
+                xa = xa.min(i);
+                xb = xb.max(r.iter().rposition(ada).unwrap() + 1);
+            }
+        }
+        let mut d = Vec::with_capacity((xb - xa) * (yb - ya + 1));
+        for y in ya..=yb {
+            d.extend(b.d[y * w + xa..y * w + xb].iter().map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)));
+        }
+        Buf8 { x0: b.x0 + xa as i32, y0: b.y0 + ya as i32, w: (xb - xa) as i32, h: (yb - ya + 1) as i32, d }
+    }
+}
+
+enum Sumber {
+    Tetap(Arc<Buf8>),
+    Motif(Buf),
+}
+
+/// Kerjakan tiap baris di beberapa thread; gambar kecil langsung saja.
+fn per_baris<T: Send>(d: &mut [T], w: usize, f: impl Fn(usize, &mut [T]) + Sync) {
+    if w == 0 || d.is_empty() {
+        return;
+    }
+    let h = d.len() / w;
+    let n = if d.len() < 40_000 { 1 } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 8) };
+    if n == 1 {
+        d.chunks_mut(w).enumerate().for_each(|(y, r)| f(y, r));
+        return;
+    }
+    let per = h.div_ceil(n);
+    std::thread::scope(|sc| {
+        for (i, b) in d.chunks_mut(per * w).enumerate() {
+            let f = &f;
+            sc.spawn(move || b.chunks_mut(w).enumerate().for_each(|(y, r)| f(i * per + y, r)));
+        }
+    });
+}
+
 enum Simpul {
     Layer(usize),
     Grup(usize, Vec<Simpul>),
@@ -51,9 +140,10 @@ impl Motif {
     pub fn dari_file(p: &Path) -> Result<Motif> {
         let img = crate::layout::buka_gambar(p)?;
         // mockup paling besar beberapa ribu px: motif raksasa diperkecil sekali di awal supaya cepat
-        let img = if img.width().max(img.height()) > MAKS_MOTIF { img.resize(MAKS_MOTIF, MAKS_MOTIF, image::imageops::FilterType::Triangle) } else { img };
-        let img = img.to_rgb8();
-        Ok(Motif { w: img.width() as usize, h: img.height() as usize, rgb: img.into_raw() })
+        let img = img.into_rgb8();
+        let m = Motif { w: img.width() as usize, h: img.height() as usize, rgb: img.into_raw() };
+        let k = MAKS_MOTIF as f64 / m.w.max(m.h) as f64;
+        Ok(if k < 1.0 { m.kecilkan(k) } else { m })
     }
 
     /// Motif dari piksel RGB (mis. mentahan yang sudah terbuka), diperkecil bila terlalu besar.
@@ -65,9 +155,7 @@ impl Motif {
     fn kecilkan(&self, k: f64) -> Motif {
         let w = ((self.w as f64 * k).round() as u32).max(1);
         let h = ((self.h as f64 * k).round() as u32).max(1);
-        let img = image::RgbImage::from_raw(self.w as u32, self.h as u32, self.rgb.clone()).unwrap();
-        let r = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);
-        Motif { w: w as usize, h: h as usize, rgb: r.into_raw() }
+        Motif { w: w as usize, h: h as usize, rgb: crate::layout::perkecil_rgb(&self.rgb, self.w, self.h, w as usize, h as usize) }
     }
     fn ambil(&self, x: f64, y: f64) -> [f32; 3] {
         // bilinear, tepi dijepit
@@ -122,8 +210,9 @@ pub struct Mockup {
     /// warna polos per layer smart object (bagian diblok satu warna, motif tidak dipakai)
     pub warna_layer: HashMap<usize, [u8; 3]>,
     /// piksel layer biasa (bukan motif) & mask yang sudah dibaca, supaya render ulang cepat
-    simpan_sumber: std::cell::RefCell<HashMap<usize, Option<Buf>>>,
-    simpan_mask: std::cell::RefCell<HashMap<usize, Option<(Mask, Vec<u8>)>>>,
+    simpan_sumber: std::cell::RefCell<HashMap<usize, Option<Arc<Buf8>>>>,
+    simpan_bayangan: std::cell::RefCell<HashMap<(usize, usize), Arc<Buf8>>>,
+    simpan_mask: std::cell::RefCell<HashMap<u64, Option<Arc<(Mask, Vec<u8>)>>>>,
     simpan_kecil: SimpanKecil,
     /// koreksi latar dari gambar jadi Photoshop, dihitung sekali per susunan slot
     latar: Option<(Vec<String>, Option<Latar>)>,
@@ -147,7 +236,7 @@ fn cari_uid_latar(doc: &Doc) -> std::collections::HashSet<String> {
     for ly in doc.layers.iter().rev() {
         match ly.bagian {
             1 | 2 => {
-                induk.push(ly.mask.as_ref().is_some_and(|m| !m.mati) || ly.clip);
+                induk.push(ly.mask.as_ref().is_some_and(|m| !m.mati) || ly.vektor.is_some() || ly.clip);
                 continue;
             }
             3 => {
@@ -161,7 +250,7 @@ fn cari_uid_latar(doc: &Doc) -> std::collections::HashSet<String> {
         let ys = [s.quad[1], s.quad[3], s.quad[5], s.quad[7]];
         let rentang = |v: &[f64; 4], maks: f64| (v.iter().cloned().fold(f64::MIN, f64::max).min(maks) - v.iter().cloned().fold(f64::MAX, f64::min).max(0.0)).max(0.0);
         let luas = rentang(&xs, doc.w as f64) * rentang(&ys, doc.h as f64) / luas_kanvas;
-        let bebas = !ly.clip && !ly.mask.as_ref().is_some_and(|m| !m.mati) && !induk.iter().any(|x| *x);
+        let bebas = !ly.clip && ly.vektor.is_none() && !ly.mask.as_ref().is_some_and(|m| !m.mati) && !induk.iter().any(|x| *x);
         if luas > 0.95 && bebas && &ly.blend == b"norm" {
             latar.insert(s.uid.clone());
         } else {
@@ -201,7 +290,15 @@ impl Bagian {
 
 impl Mockup {
     pub fn buka(jalur: &Path) -> Result<Mockup> {
-        let doc = Doc::buka(jalur)?;
+        Mockup::dari_doc(Doc::buka(jalur)?)
+    }
+
+    /// Untuk pratinjau: seluruh hitungan dikerjakan pada gambar yang sudah diperkecil (PC lambat pun lancar).
+    pub fn buka_kecil(jalur: &Path, maks: u32) -> Result<Mockup> {
+        Mockup::dari_doc(Doc::buka_kecil(jalur, maks)?)
+    }
+
+    fn dari_doc(doc: Doc) -> Result<Mockup> {
         // pohon grup (urutan file: bawah dulu; 3 = awal grup, 1/2 = kepala/penutup)
         let mut tumpuk: Vec<Vec<Simpul>> = vec![Vec::new()];
         for (i, ly) in doc.layers.iter().enumerate() {
@@ -240,22 +337,25 @@ impl Mockup {
         };
         let mut peringatan = Vec::new();
         for ly in doc.layers.iter().filter(|l| !l.sembunyi) {
-            for k in &ly.tak_didukung {
-                peringatan.push(format!("Layer \"{}\": penyesuaian {k} belum didukung, dilewati", ly.nama));
+            // layer yang pikselnya disimpan Photoshop (mis. gradasi) tetap tampil dari pikselnya
+            if !ly.kanal.iter().any(|k| k.len > 2) {
+                for k in &ly.tak_didukung {
+                    peringatan.push(format!("Layer \"{}\": penyesuaian {k} belum didukung, dilewati", ly.nama));
+                }
             }
-            if ly.efek && ly.slot.as_ref().map(|s| s.uid != uid_motif).unwrap_or(true) && ly.kanal.iter().any(|k| k.len > 2) {
-                // efek layer (bayangan dsb.) tidak digambar ulang; piksel layernya tetap dipakai
+            for k in &ly.efek_lain {
+                peringatan.push(format!("Layer \"{}\": efek {k} belum didukung, dilewati", ly.nama));
             }
             if let Some(s) = &ly.slot {
                 if s.uid == uid_motif && s.warp {
                     peringatan.push(format!("Layer \"{}\": smart object memakai warp, hasil bisa sedikit beda", ly.nama));
                 }
             }
-            if !matches!(&ly.blend, b"norm" | b"mul " | b"scrn" | b"over" | b"hLit" | b"sLit" | b"dark" | b"lite" | b"lddg" | b"pass") {
+            if &ly.blend == b"diss" {
                 peringatan.push(format!("Layer \"{}\": mode blend {} dianggap Normal", ly.nama, String::from_utf8_lossy(&ly.blend)));
             }
         }
-        Ok(Mockup { doc, pohon, uid_motif, peringatan, geser_layer: HashMap::new(), warna_layer: HashMap::new(), simpan_sumber: Default::default(), simpan_mask: Default::default(), simpan_kecil: Default::default(), latar: None, uid_latar })
+        Ok(Mockup { doc, pohon, uid_motif, peringatan, geser_layer: HashMap::new(), warna_layer: HashMap::new(), simpan_sumber: Default::default(), simpan_bayangan: Default::default(), simpan_mask: Default::default(), simpan_kecil: Default::default(), latar: None, uid_latar })
     }
 
     /// Layer smart object yang bisa diganti motif: (indeks layer, nama, kotak x0 y0 x1 y1).
@@ -558,7 +658,15 @@ impl Mockup {
         let r = self.gambar(&pohon, &mut kanvas, isi);
         self.pohon = pohon;
         r?;
-        Ok(kanvas.d.iter().flat_map(|p| [0, 1, 2].map(|c| (p[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect())
+        let mut rgb = vec![0u8; kanvas.d.len() * 3];
+        per_baris(&mut rgb, w as usize * 3, |y, r| {
+            for (o, p) in r.chunks_exact_mut(3).zip(&kanvas.d[y * w as usize..]) {
+                for c in 0..3 {
+                    o[c] = (p[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                }
+            }
+        });
+        Ok(rgb)
     }
 
     /// Cari area yang tidak kena motif (render dengan motif putih vs hitam = sama), lalu hitung koreksinya
@@ -582,20 +690,25 @@ impl Mockup {
         let (w, h) = (self.doc.w as usize, self.doc.h as usize);
         let bebas: Vec<bool> = putih.chunks_exact(3).zip(hitam.chunks_exact(3)).map(|(a, b)| (0..3).all(|c| a[c].abs_diff(b[c]) <= 2)).collect();
         // tepi motif (2 px) ikut dikoreksi: di sana latar masih tembus sebagian
-        const R: usize = 2;
+        let r = if self.doc.bagi > 1 { 1 } else { 2usize };
+        let mut datar = vec![false; w * h];
+        per_baris(&mut datar, w, |y, o| {
+            let b = &bebas[y * w..(y + 1) * w];
+            for (x, v) in o.iter_mut().enumerate() {
+                *v = b[x.saturating_sub(r)..(x + r + 1).min(w)].iter().any(|b| *b);
+            }
+        });
         let mut selisih = vec![0i16; w * h * 3];
-        for y in 0..h {
+        per_baris(&mut selisih, w * 3, |y, o| {
             for x in 0..w {
-                let i = y * w + x;
-                let kena = bebas[i]
-                    || (y.saturating_sub(R)..(y + R + 1).min(h)).any(|yy| bebas[yy * w + x.saturating_sub(R)..yy * w + (x + R + 1).min(w)].iter().any(|b| *b));
-                if kena {
+                if (y.saturating_sub(r)..(y + r + 1).min(h)).any(|yy| datar[yy * w + x]) {
+                    let i = (y * w + x) * 3;
                     for c in 0..3 {
-                        selisih[i * 3 + c] = ps[i * 3 + c] as i16 - lama[i * 3 + c] as i16;
+                        o[x * 3 + c] = ps[i + c] as i16 - lama[i + c] as i16;
                     }
                 }
             }
-        }
+        });
         Ok(Some(Latar { selisih }))
     }
 
@@ -633,13 +746,15 @@ impl Mockup {
                             } else {
                                 let mut tmp = Buf { x0: dst.x0, y0: dst.y0, w: dst.w, h: dst.h, d: dst.d.clone() };
                                 self.gambar(anak, &mut tmp, motif)?;
-                                for (n, (a, b)) in dst.d.iter_mut().zip(&tmp.d).enumerate() {
-                                    let (x, y) = (n as i32 % dst.w, n as i32 / dst.w);
-                                    let f = op * mk.as_ref().map(|m| nilai_mask(m, x, y)).unwrap_or(1.0);
-                                    for c in 0..4 {
-                                        a[c] += (b[c] - a[c]) * f;
+                                let w = dst.w as usize;
+                                per_baris(&mut dst.d, w, |y, r| {
+                                    for (x, (a, b)) in r.iter_mut().zip(&tmp.d[y * w..]).enumerate() {
+                                        let f = op * mk.as_ref().map(|m| nilai_mask(m, x as i32, y as i32)).unwrap_or(1.0);
+                                        for c in 0..4 {
+                                            a[c] += (b[c] - a[c]) * f;
+                                        }
                                     }
-                                }
+                                });
                             }
                         } else {
                             let mut g = Buf::baru(0, 0, dst.w, dst.h, [0.0; 4]);
@@ -647,7 +762,7 @@ impl Mockup {
                             if let Some(m) = &mk {
                                 terapkan_mask(&mut g, m);
                             }
-                            komposit(dst, &g, &ly.blend, op);
+                            komposit(dst, &g, &ly.blend, op, 1.0);
                         }
                     }
                 }
@@ -659,8 +774,35 @@ impl Mockup {
                         if ly.levels.is_some() || ly.terang_kontras.is_some() {
                             let mk = self.mask(&ly)?;
                             let op = ly.opasitas as f32 / 255.0;
-                            atur_layer(dst, &ly, op, mk.as_ref());
-                        } else if let Some(mut src) = self.sumber(*k, motif)? {
+                            atur_layer(dst, &ly, op, mk.as_deref());
+                        } else if let Some(sumber) = self.sumber(*k, motif)? {
+                            // layer polos tanpa anak klip dan tanpa bayangan langsung ditempel dari simpanan
+                            let (op, isi) = (ly.opasitas as f32 / 255.0, ly.isi as f32 / 255.0);
+                            let tetap = match &sumber {
+                                Sumber::Tetap(b) => Some(b.clone()),
+                                Sumber::Motif(_) => None,
+                            };
+                            if klip.is_empty() {
+                                if let Some(t) = &tetap {
+                                    for n in 0..ly.bayangan.len() {
+                                        let b = &ly.bayangan[n];
+                                        let ada = self.simpan_bayangan.borrow().get(&(*k, n)).cloned();
+                                        let sh = ada.unwrap_or_else(|| {
+                                            let sh = Arc::new(Buf8::dari(&self.bayangan(&t.ke_buf(), b)));
+                                            self.simpan_bayangan.borrow_mut().insert((*k, n), sh.clone());
+                                            sh
+                                        });
+                                        komposit(dst, &*sh, &b.blend, b.opasitas * op, 1.0);
+                                    }
+                                    komposit(dst, &**t, &ly.blend, op, isi);
+                                    i = j;
+                                    continue;
+                                }
+                            }
+                            let mut src = match sumber {
+                                Sumber::Tetap(b) => b.ke_buf(),
+                                Sumber::Motif(b) => b,
+                            };
                             for &c in &klip {
                                 let cl = self.doc.layers[c].clone();
                                 if cl.sembunyi {
@@ -669,21 +811,22 @@ impl Mockup {
                                 let op = cl.opasitas as f32 / 255.0;
                                 if cl.levels.is_some() || cl.terang_kontras.is_some() {
                                     let mk = self.mask(&cl)?;
-                                    atur_layer(&mut src, &cl, op, mk.as_ref());
+                                    atur_layer(&mut src, &cl, op, mk.as_deref());
                                 } else if let Some(cs) = self.sumber(c, None)? {
                                     let alfa: Vec<f32> = src.d.iter().map(|p| p[3]).collect();
                                     src.d.iter_mut().for_each(|p| p[3] = 1.0);
-                                    komposit(&mut src, &cs, &cl.blend, op * cl.isi as f32 / 255.0);
+                                    match &cs {
+                                        Sumber::Tetap(b) => komposit(&mut src, &**b, &cl.blend, op, cl.isi as f32 / 255.0),
+                                        Sumber::Motif(b) => komposit(&mut src, b, &cl.blend, op, cl.isi as f32 / 255.0),
+                                    }
                                     src.d.iter_mut().zip(alfa).for_each(|(p, a)| p[3] = a);
                                 }
                             }
-                            if let Some(bs) = &ly.bayangan {
-                                let sudut = bs.sudut.unwrap_or(self.doc.sudut_global);
-                                let sh = buat_bayangan(&src, bs, sudut, (self.doc.w as i32, self.doc.h as i32));
-                                komposit(dst, &sh, &bs.blend, bs.opasitas * ly.opasitas as f32 / 255.0);
+                            for b in &ly.bayangan {
+                                let sh = self.bayangan(&src, b);
+                                komposit(dst, &sh, &b.blend, b.opasitas * op, 1.0);
                             }
-                            let op = ly.opasitas as f32 / 255.0 * ly.isi as f32 / 255.0;
-                            komposit(dst, &src, &ly.blend, op);
+                            komposit(dst, &src, &ly.blend, op, isi);
                         }
                     }
                 }
@@ -693,13 +836,35 @@ impl Mockup {
         Ok(())
     }
 
-    fn mask(&self, ly: &Layer) -> Result<Option<(Mask, Vec<u8>)>> {
-        let Some(m) = &ly.mask else { return Ok(None) };
-        if m.mati {
+    /// Bayangan satu layer; di balik layernya sendiri tidak tampak (Layer Knocks Out Drop Shadow).
+    fn bayangan(&self, src: &Buf, bs: &crate::psd::Bayangan) -> Buf {
+        let sudut = bs.sudut.unwrap_or(self.doc.sudut_global);
+        let mut sh = buat_bayangan(src, bs, sudut, (self.doc.w as i32, self.doc.h as i32));
+        if bs.tutup {
+            let (x0, y0, w) = (sh.x0, sh.y0, sh.w as usize);
+            per_baris(&mut sh.d, w, |y, r| {
+                let sy = y0 + y as i32 - src.y0;
+                if sy < 0 || sy >= src.h {
+                    return;
+                }
+                for (x, p) in r.iter_mut().enumerate() {
+                    let sx = x0 + x as i32 - src.x0;
+                    if sx >= 0 && sx < src.w {
+                        p[3] *= 1.0 - src.d[(sy * src.w + sx) as usize][3];
+                    }
+                }
+            });
+        }
+        sh
+    }
+
+    /// Mask layer: mask piksel digabung mask vektor (bentuk).
+    fn mask(&self, ly: &Layer) -> Result<Option<Arc<(Mask, Vec<u8>)>>> {
+        if ly.mask.as_ref().is_none_or(|m| m.mati) && ly.vektor.is_none() {
             return Ok(None);
         }
-        // kunci: letak data mask di file PSD (unik per layer)
-        let Some(kunci) = ly.kanal.iter().find(|k| k.id == -2).map(|k| k.pos as usize) else {
+        // kunci: letak data kanal pertama di file PSD (unik per layer)
+        let Some(kunci) = ly.kanal.first().map(|k| k.pos) else {
             return self.mask_baru(ly);
         };
         if let Some(v) = self.simpan_mask.borrow().get(&kunci) {
@@ -710,31 +875,106 @@ impl Mockup {
         Ok(v)
     }
 
-    fn mask_baru(&self, ly: &Layer) -> Result<Option<(Mask, Vec<u8>)>> {
-        let Some(m) = &ly.mask else { return Ok(None) };
-        if m.mati {
-            return Ok(None);
-        }
-        let Some(k) = ly.kanal.iter().find(|k| k.id == -2) else {
-            return Ok(Some((m.clone(), Vec::new())));
+    fn mask_baru(&self, ly: &Layer) -> Result<Option<Arc<(Mask, Vec<u8>)>>> {
+        let piksel = match &ly.mask {
+            Some(m) if !m.mati => Some(match ly.kanal.iter().find(|k| k.id == -2) {
+                Some(k) => (m.clone(), self.doc.kanal_skala(k, &m.asli, m.bawaan)?.unwrap_or_default()),
+                None => (m.clone(), Vec::new()),
+            }),
+            _ => None,
         };
-        let d = self.doc.kanal(k, m.kotak.w(), m.kotak.h())?.unwrap_or_default();
-        Ok(Some((m.clone(), d)))
+        let Some(mut v) = ly.vektor.as_ref().and_then(|v| self.raster_vektor(v)) else { return Ok(piksel.map(Arc::new)) };
+        if let Some(p) = &piksel {
+            let (k, w) = (v.0.kotak.clone(), v.0.kotak.w() as usize);
+            per_baris(&mut v.1, w, |y, r| {
+                for (x, a) in r.iter_mut().enumerate() {
+                    *a = (*a as f32 * nilai_mask(p, k.left + x as i32, k.top + y as i32) + 0.5) as u8;
+                }
+            });
+        }
+        Ok(Some(Arc::new(v)))
+    }
+
+    /// Gambar mask vektor seukuran kanvas, dipotong ke daerah yang terisi.
+    fn raster_vektor(&self, v: &crate::psd::Vektor) -> Option<(Mask, Vec<u8>)> {
+        use resvg::tiny_skia::{FillRule, Mask as Topeng, PathBuilder, Transform};
+        let (w, h) = (self.doc.w, self.doc.h);
+        let (sx, sy) = (self.doc.asli.0 as f64 / self.doc.bagi as f64, self.doc.asli.1 as f64 / self.doc.bagi as f64);
+        let mut m: Option<Vec<u8>> = v.awal_penuh.then(|| vec![255; (w * h) as usize]);
+        let mut i = 0;
+        while i < v.jalur.len() {
+            let cara = v.jalur[i].0;
+            let mut pb = PathBuilder::new();
+            // jalur bertanda -1 = lanjutan bentuk yang sama
+            loop {
+                let t = &v.jalur[i].1;
+                let p = |q: [f64; 2]| ((q[0] * sx) as f32, (q[1] * sy) as f32);
+                if t.len() > 1 {
+                    let (x, y) = p(t[0][1]);
+                    pb.move_to(x, y);
+                    for n in 0..t.len() {
+                        let (a, b) = (&t[n], &t[(n + 1) % t.len()]);
+                        let (c1, c2, z) = (p(a[2]), p(b[0]), p(b[1]));
+                        pb.cubic_to(c1.0, c1.1, c2.0, c2.1, z.0, z.1);
+                    }
+                    pb.close();
+                }
+                i += 1;
+                if i >= v.jalur.len() || v.jalur[i].0 != -1 {
+                    break;
+                }
+            }
+            let mut t = Topeng::new(w, h)?;
+            if let Some(j) = pb.finish() {
+                t.fill_path(&j, FillRule::EvenOdd, true, Transform::identity());
+            }
+            let b = t.data();
+            match &mut m {
+                None if cara == 2 => m = Some(b.iter().map(|b| 255 - b).collect()),
+                None => m = Some(b.to_vec()),
+                Some(a) => a.iter_mut().zip(b).for_each(|(a, b)| {
+                    *a = match cara {
+                        0 => a.abs_diff(*b),
+                        2 => (*a).min(255 - b),
+                        3 => (*a).min(*b),
+                        _ => (*a).max(*b),
+                    }
+                }),
+            }
+        }
+        let mut m = m?;
+        if v.balik {
+            m.iter_mut().for_each(|a| *a = 255 - *a);
+        }
+        let w = w as usize;
+        let (mut k, mut ada) = ([w, h as usize, 0, 0], false);
+        for (y, r) in m.chunks(w).enumerate() {
+            if let Some(a) = r.iter().position(|v| *v > 0) {
+                let b = r.iter().rposition(|v| *v > 0).unwrap() + 1;
+                k = [k[0].min(a), k[1].min(y), k[2].max(b), y + 1];
+                ada = true;
+            }
+        }
+        if !ada {
+            k = [0, 0, 1, 1];
+        }
+        let d: Vec<u8> = (k[1]..k[3]).flat_map(|y| m[y * w + k[0]..y * w + k[2]].iter().copied()).collect();
+        let kotak = crate::psd::Kotak { left: k[0] as i32, top: k[1] as i32, right: k[2] as i32, bottom: k[3] as i32 };
+        Some((Mask { asli: kotak.clone(), kotak, bawaan: 0, mati: false }, d))
     }
 
     /// Piksel layer (RGBA, sudah dikali mask) dalam kotaknya sendiri.
-    fn sumber(&self, idx: usize, isi: Option<&Isi>) -> Result<Option<Buf>> {
+    fn sumber(&self, idx: usize, isi: Option<&Isi>) -> Result<Option<Sumber>> {
         let ly = &self.doc.layers[idx];
-        let ganti = isi.and_then(|m| ly.slot.as_ref().and_then(|s| m.get(&s.uid))).is_some();
-        if ganti {
-            return self.sumber_baru(idx, isi);
+        if isi.and_then(|m| ly.slot.as_ref().and_then(|s| m.get(&s.uid))).is_some() {
+            return Ok(self.sumber_baru(idx, isi)?.map(Sumber::Motif));
         }
         if let Some(v) = self.simpan_sumber.borrow().get(&idx) {
-            return Ok(v.clone());
+            return Ok(v.clone().map(Sumber::Tetap));
         }
-        let v = self.sumber_baru(idx, isi)?;
+        let v = self.sumber_baru(idx, isi)?.map(|b| Arc::new(Buf8::dari(&b)));
         self.simpan_sumber.borrow_mut().insert(idx, v.clone());
-        Ok(v)
+        Ok(v.map(Sumber::Tetap))
     }
 
     fn sumber_baru(&self, idx: usize, isi: Option<&Isi>) -> Result<Option<Buf>> {
@@ -759,7 +999,7 @@ impl Mockup {
         } else {
             (ly.kotak.left, ly.kotak.top, ly.kotak.right, ly.kotak.bottom)
         };
-        if let Some((m, _)) = &mk {
+        if let Some((m, _)) = mk.as_deref() {
             if m.bawaan == 0 {
                 x0 = x0.max(m.kotak.left);
                 y0 = y0.max(m.kotak.top);
@@ -784,38 +1024,28 @@ impl Mockup {
             match self.warna_layer.get(&idx) {
                 Some(w) => {
                     let polos = Motif { w: 1, h: 1, rgb: w.to_vec() };
-                    isi_slot(&mut b, &polos, s.quad, s.ukuran, Penempatan::default(), mk.as_ref(), None);
+                    isi_slot(&mut b, &polos, s.quad, s.ukuran, Penempatan::default(), mk.as_deref(), None);
                 }
-                None => isi_slot(&mut b, mt, s.quad, s.ukuran, pn, mk.as_ref(), Some(&self.simpan_kecil)),
+                None => isi_slot(&mut b, mt, s.quad, s.ukuran, pn, mk.as_deref(), Some(&self.simpan_kecil)),
             }
         } else if let Some(c) = ly.warna {
             b.d.iter_mut().for_each(|p| *p = [c[0], c[1], c[2], 1.0]);
         } else {
-            let (lw, lh) = (ly.kotak.w(), ly.kotak.h());
-            let mut ch_: [Option<Vec<u8>>; 4] = [None, None, None, None];
-            for k in &ly.kanal {
-                let slot = match k.id {
-                    0 => 0,
-                    1 => 1,
-                    2 => 2,
-                    -1 => 3,
-                    _ => continue,
-                };
-                ch_[slot] = self.doc.kanal(k, lw, lh)?;
-            }
+            let lw = ly.kotak.w();
+            let ch_ = self.doc.piksel(&ly)?;
             if ch_[0].is_none() {
-                    return Ok(None);
+                return Ok(None);
             }
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let si = ((y - ly.kotak.top) * lw + (x - ly.kotak.left)) as usize;
-                    let p = &mut b.d[((y - y0) * b.w + (x - x0)) as usize];
+            let bw = b.w as usize;
+            per_baris(&mut b.d, bw, |y, r| {
+                let o = ((y0 + y as i32 - ly.kotak.top) * lw + x0 - ly.kotak.left) as usize;
+                for (x, p) in r.iter_mut().enumerate() {
                     for c in 0..3 {
-                        p[c] = ch_[c].as_ref().map(|v| v.get(si).copied().unwrap_or(0) as f32 / 255.0).unwrap_or(0.0);
+                        p[c] = ch_[c].as_ref().map_or(0.0, |v| v.get(o + x).copied().unwrap_or(0) as f32 / 255.0);
                     }
-                    p[3] = ch_[3].as_ref().map(|v| v.get(si).copied().unwrap_or(0) as f32 / 255.0).unwrap_or(1.0);
+                    p[3] = ch_[3].as_ref().map_or(1.0, |v| v.get(o + x).copied().unwrap_or(0) as f32 / 255.0);
                 }
-            }
+            });
         }
         if let Some(m) = &mk {
             terapkan_mask(&mut b, m);
@@ -834,14 +1064,18 @@ fn nilai_mask(m: &(Mask, Vec<u8>), x: i32, y: i32) -> f32 {
 }
 
 fn terapkan_mask(b: &mut Buf, m: &(Mask, Vec<u8>)) {
-    for y in 0..b.h {
-        for x in 0..b.w {
-            b.d[(y * b.w + x) as usize][3] *= nilai_mask(m, b.x0 + x, b.y0 + y);
+    let (x0, y0, w) = (b.x0, b.y0, b.w as usize);
+    per_baris(&mut b.d, w, |y, r| {
+        for (x, p) in r.iter_mut().enumerate() {
+            p[3] *= nilai_mask(m, x0 + x as i32, y0 + y as i32);
         }
-    }
+    });
 }
 
+#[inline(always)]
 fn blend(mode: &[u8; 4], b: f32, s: f32) -> f32 {
+    let bakar = |b: f32, s: f32| if b >= 1.0 { 1.0 } else if s <= 0.0 { 0.0 } else { 1.0 - ((1.0 - b) / s).min(1.0) };
+    let terangi = |b: f32, s: f32| if b <= 0.0 { 0.0 } else if s >= 1.0 { 1.0 } else { (b / (1.0 - s)).min(1.0) };
     match mode {
         b"mul " => b * s,
         b"scrn" => 1.0 - (1.0 - b) * (1.0 - s),
@@ -862,33 +1096,108 @@ fn blend(mode: &[u8; 4], b: f32, s: f32) -> f32 {
         b"dark" => b.min(s),
         b"lite" => b.max(s),
         b"lddg" => (b + s).min(1.0),
+        b"lbrn" => (b + s - 1.0).max(0.0),
+        b"idiv" => bakar(b, s),
+        b"div " => terangi(b, s),
+        b"vLit" => {
+            if s <= 0.5 { bakar(b, 2.0 * s) } else { terangi(b, 2.0 * s - 1.0) }
+        }
+        b"lLit" => (b + 2.0 * s - 1.0).clamp(0.0, 1.0),
+        b"pLit" => {
+            if s <= 0.5 { b.min(2.0 * s) } else { b.max(2.0 * s - 1.0) }
+        }
+        b"hMix" => (b + s >= 1.0) as u8 as f32,
+        b"diff" => (b - s).abs(),
+        b"smud" => b + s - 2.0 * b * s,
+        b"fsub" => (b - s).max(0.0),
+        b"fdiv" => {
+            if s <= 0.0 { (b > 0.0) as u8 as f32 } else { (b / s).min(1.0) }
+        }
         _ => s,
     }
 }
 
-/// Tempel src ke dst (alpha lurus, rumus W3C) di daerah src.
-fn komposit(dst: &mut Buf, src: &Buf, mode: &[u8; 4], op: f32) {
-    let x0 = src.x0.max(dst.x0);
-    let y0 = src.y0.max(dst.y0);
-    let x1 = (src.x0 + src.w).min(dst.x0 + dst.w);
-    let y1 = (src.y0 + src.h).min(dst.y0 + dst.h);
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let s = src.d[((y - src.y0) * src.w + (x - src.x0)) as usize];
+fn terang(c: [f32; 3]) -> f32 {
+    0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+}
+fn atur_terang(c: [f32; 3], l: f32) -> [f32; 3] {
+    let d = l - terang(c);
+    let c = c.map(|v| v + d);
+    let (n, x) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+    c.map(|v| {
+        let v = if n < 0.0 { l + (v - l) * l / (l - n) } else { v };
+        if x > 1.0 { l + (v - l) * (1.0 - l) / (x - l) } else { v }
+    })
+}
+fn jenuh(c: [f32; 3]) -> f32 {
+    c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2])
+}
+fn atur_jenuh(c: [f32; 3], s: f32) -> [f32; 3] {
+    let (n, j) = (c[0].min(c[1]).min(c[2]), jenuh(c));
+    if j <= 0.0 { [0.0; 3] } else { c.map(|v| (v - n) / j * s) }
+}
+
+/// Mode yang melihat ketiga warna sekaligus (Lighter/Darker Color, Hue, Saturation, Color, Luminosity).
+fn blend_tiga(mode: &[u8; 4], b: [f32; 3], s: [f32; 3]) -> Option<[f32; 3]> {
+    Some(match mode {
+        b"dkCl" => if terang(s) < terang(b) { s } else { b },
+        b"lgCl" => if terang(s) > terang(b) { s } else { b },
+        b"hue " => atur_terang(atur_jenuh(s, jenuh(b)), terang(b)),
+        b"sat " => atur_terang(atur_jenuh(b, jenuh(s)), terang(b)),
+        b"colr" => atur_terang(s, terang(b)),
+        b"lum " => atur_terang(b, terang(s)),
+        _ => return None,
+    })
+}
+
+/// Tempel src ke dst (alpha lurus, rumus W3C) di daerah src. `isi` = Fill: pada delapan mode khusus Photoshop,
+/// Fill memudarkan warnanya ke warna netral, bukan opasitasnya.
+fn komposit<S: Asal>(dst: &mut Buf, src: &S, mode: &[u8; 4], op: f32, isi: f32) {
+    let netral = match mode {
+        b"idiv" | b"lbrn" => Some(1.0),
+        b"div " | b"lddg" | b"diff" => Some(0.0),
+        b"vLit" | b"lLit" | b"hMix" => Some(0.5),
+        _ => None,
+    }
+    .filter(|_| isi < 1.0);
+    let op = if netral.is_some() { op } else { op * isi };
+    if op <= 0.0 {
+        return;
+    }
+    let tiga = matches!(mode, b"dkCl" | b"lgCl" | b"hue " | b"sat " | b"colr" | b"lum ");
+    let (sx, sy, sw, sh) = src.kotak();
+    let x0 = sx.max(dst.x0);
+    let y0 = sy.max(dst.y0);
+    let x1 = (sx + sw).min(dst.x0 + dst.w);
+    let y1 = (sy + sh).min(dst.y0 + dst.h);
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let (dw, dx, dy) = (dst.w as usize, dst.x0, dst.y0);
+    let potong = &mut dst.d[(y0 - dy) as usize * dw..(y1 - dy) as usize * dw];
+    per_baris(potong, dw, |r, baris| {
+        let y = y0 + r as i32;
+        let o = ((y - sy) * sw + (x0 - sx)) as usize;
+        for (n, b) in baris[(x0 - dx) as usize..(x1 - dx) as usize].iter_mut().enumerate() {
+            let mut s = src.px(o + n);
             let as_ = s[3] * op;
             if as_ <= 0.0 {
                 continue;
             }
-            let b = &mut dst.d[((y - dst.y0) * dst.w + (x - dst.x0)) as usize];
+            if let Some(t) = netral {
+                (0..3).for_each(|c| s[c] = t + (s[c] - t) * isi);
+            }
             let ab = b[3];
             let ao = as_ + ab * (1.0 - as_);
+            let t3 = if tiga { blend_tiga(mode, [b[0], b[1], b[2]], [s[0], s[1], s[2]]) } else { None };
             for c in 0..3 {
-                let cs = (1.0 - ab) * s[c] + ab * blend(mode, b[c], s[c]);
+                let m = t3.map_or_else(|| blend(mode, b[c], s[c]), |t| t[c]);
+                let cs = (1.0 - ab) * s[c] + ab * m;
                 b[c] = (as_ * cs + ab * (1.0 - as_) * b[c]) / ao.max(1e-6);
             }
             b[3] = ao;
         }
-    }
+    });
 }
 
 fn levels_satu(x: f32, r: &[u16; 5]) -> f32 {
@@ -935,13 +1244,13 @@ fn atur_layer(b: &mut Buf, ly: &Layer, op: f32, mk: Option<&(Mask, Vec<u8>)>) {
 }
 
 fn sesuaikan(b: &mut Buf, tabel: &[[f32; 256]; 3], op: f32, mk: Option<&(Mask, Vec<u8>)>) {
-    for y in 0..b.h {
-        for x in 0..b.w {
-            let f = op * mk.map(|m| nilai_mask(m, b.x0 + x, b.y0 + y)).unwrap_or(1.0);
+    let (x0, y0, w) = (b.x0, b.y0, b.w as usize);
+    per_baris(&mut b.d, w, |y, r| {
+        for (x, p) in r.iter_mut().enumerate() {
+            let f = op * mk.map(|m| nilai_mask(m, x0 + x as i32, y0 + y as i32)).unwrap_or(1.0);
             if f <= 0.0 {
                 continue;
             }
-            let p = &mut b.d[(y * b.w + x) as usize];
             for c in 0..3 {
                 let t = p[c].clamp(0.0, 1.0) * 255.0;
                 let i0 = t.floor() as usize;
@@ -951,7 +1260,7 @@ fn sesuaikan(b: &mut Buf, tabel: &[[f32; 256]; 3], op: f32, mk: Option<&(Mask, V
                 p[c] += (v - p[c]) * f;
             }
         }
-    }
+    });
 }
 
 /// Drop Shadow Photoshop: alpha layer digeser menjauhi cahaya, diperlebar (spread), lalu diburamkan (size).
@@ -996,61 +1305,59 @@ fn buat_bayangan(src: &Buf, bs: &crate::psd::Bayangan, sudut: f64, kanvas: (i32,
     b
 }
 
-fn blur_kotak(a: &[f32], w: usize, h: usize, r: i32) -> Vec<f32> {
+/// Olah tiap baris lalu putar (baris jadi kolom), supaya sapuan tegak secepat sapuan mendatar.
+fn baris_putar(a: &[f32], w: usize, h: usize, f: impl Fn(&[f32], &mut [f32]) + Sync) -> Vec<f32> {
     let mut t = vec![0f32; w * h];
-    let n = (2 * r + 1) as f32;
-    for y in 0..h {
-        let row = &a[y * w..(y + 1) * w];
-        let mut s = 0f32;
-        for i in -r..=r {
-            s += row[i.clamp(0, w as i32 - 1) as usize];
-        }
-        for x in 0..w {
-            t[y * w + x] = s / n;
-            let keluar = (x as i32 - r).clamp(0, w as i32 - 1) as usize;
-            let masuk = (x as i32 + r + 1).clamp(0, w as i32 - 1) as usize;
-            s += row[masuk] - row[keluar];
-        }
-    }
+    per_baris(&mut t, w, |y, o| f(&a[y * w..(y + 1) * w], o));
     let mut o = vec![0f32; w * h];
-    for x in 0..w {
-        let mut s = 0f32;
-        for i in -r..=r {
-            s += t[i.clamp(0, h as i32 - 1) as usize * w + x];
+    per_baris(&mut o, h, |x, r| {
+        for (y, v) in r.iter_mut().enumerate() {
+            *v = t[y * w + x];
         }
-        for y in 0..h {
-            o[y * w + x] = s / n;
-            let keluar = (y as i32 - r).clamp(0, h as i32 - 1) as usize;
-            let masuk = (y as i32 + r + 1).clamp(0, h as i32 - 1) as usize;
-            s += t[masuk * w + x] - t[keluar * w + x];
-        }
-    }
+    });
     o
+}
+
+fn blur_kotak(a: &[f32], w: usize, h: usize, r: i32) -> Vec<f32> {
+    let sapu = |i: &[f32], o: &mut [f32]| {
+        let m = i.len() as i32 - 1;
+        let di = |x: i32| i[x.clamp(0, m) as usize];
+        let mut s: f32 = (-r..=r).map(di).sum();
+        let n = 1.0 / (2 * r + 1) as f32;
+        for (x, v) in o.iter_mut().enumerate() {
+            *v = (s * n).max(0.0);
+            s += di(x as i32 + r + 1) - di(x as i32 - r);
+        }
+    };
+    let t = baris_putar(a, w, h, sapu);
+    baris_putar(&t, h, w, sapu)
 }
 
 /// perlebar alpha (maksimum di jendela kotak) untuk Spread
 fn lebarkan(a: &[f32], w: usize, h: usize, r: i32) -> Vec<f32> {
-    let mut t = vec![0f32; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            let mut m = 0f32;
-            for i in (x as i32 - r).max(0)..=(x as i32 + r).min(w as i32 - 1) {
-                m = m.max(a[y * w + i as usize]);
+    let r = r as usize;
+    let sapu = |i: &[f32], o: &mut [f32]| {
+        // maksimum jendela lewat antrian menurun: tetap cepat walau jendelanya lebar
+        let mut q = std::collections::VecDeque::new();
+        let n = i.len();
+        for x in 0..n + r {
+            if x < n {
+                while q.back().is_some_and(|&b: &usize| i[b] <= i[x]) {
+                    q.pop_back();
+                }
+                q.push_back(x);
             }
-            t[y * w + x] = m;
-        }
-    }
-    let mut o = vec![0f32; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            let mut m = 0f32;
-            for j in (y as i32 - r).max(0)..=(y as i32 + r).min(h as i32 - 1) {
-                m = m.max(t[j as usize * w + x]);
+            if x >= r {
+                let t = x - r;
+                while q.front().is_some_and(|&b| b + r < t) {
+                    q.pop_front();
+                }
+                o[t] = q.front().map_or(0.0, |&b| i[b]);
             }
-            o[y * w + x] = m;
         }
-    }
-    o
+    };
+    let t = baris_putar(a, w, h, sapu);
+    baris_putar(&t, h, w, sapu)
 }
 
 /// Homografi 3x3 yang memetakan 4 titik `dari` ke `ke`.
@@ -1161,20 +1468,7 @@ fn isi_slot(b: &mut Buf, motif: &Motif, quad: [f64; 8], ukuran: (f64, f64), pn: 
             out[x as usize] = [c[0], c[1], c[2], 1.0];
         }
     };
-    // dibagi ke beberapa thread (maks 4 supaya PC tidak berat)
-    let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4);
-    let per = ((b.h as usize + n - 1) / n).max(1) * bw as usize;
-    std::thread::scope(|sc| {
-        for (i, potong) in b.d.chunks_mut(per.max(1)).enumerate() {
-            let baris = &baris;
-            sc.spawn(move || {
-                for (r, out) in potong.chunks_mut(bw as usize).enumerate() {
-                    let y = (i * per / bw as usize + r) as i32;
-                    baris(y, out);
-                }
-            });
-        }
-    });
+    per_baris(&mut b.d, bw as usize, |y, out| baris(y as i32, out));
 }
 
 /// Peran PSD mockup toko.

@@ -372,13 +372,27 @@ impl Warna {
     /// RGB (3 kanal) -> CMYK (4 kanal), per baris supaya hemat memori.
     pub fn rgb_ke_cmyk(&self, rgb: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
         let mut out = vec![0u8; w * h * 4];
-        let rows = 256;
-        for y0 in (0..h).step_by(rows) {
-            let y1 = (y0 + rows).min(h);
-            self.tr
-                .transform(&rgb[y0 * w * 3..y1 * w * 3], &mut out[y0 * w * 4..y1 * w * 4])
-                .map_err(|e| anyhow!("Konversi CMYK gagal: {e:?}"))?;
+        if w == 0 || h == 0 {
+            return Ok(out);
         }
+        // dibagi per blok baris ke beberapa thread; hasil per piksel tidak berubah
+        let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
+        let per = h.div_ceil(n);
+        std::thread::scope(|sc| {
+            let kerja: Vec<_> = out
+                .chunks_mut(per * w * 4)
+                .zip(rgb.chunks(per * w * 3))
+                .map(|(o, r)| {
+                    sc.spawn(move || {
+                        for (o, r) in o.chunks_mut(256 * w * 4).zip(r.chunks(256 * w * 3)) {
+                            self.tr.transform(r, o).map_err(|e| anyhow!("Konversi CMYK gagal: {e:?}"))?;
+                        }
+                        anyhow::Ok(())
+                    })
+                })
+                .collect();
+            kerja.into_iter().try_for_each(|k| k.join().map_err(|_| anyhow!("Konversi CMYK berhenti"))?)
+        })?;
         Ok(out)
     }
 }
@@ -1717,6 +1731,19 @@ fn sample(src: &Sumber, u: f64, v: f64, tepi: IsiTepi, kertas: [u8; 4], kubik: b
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);
     let (ix, iy) = (x0 as i64, y0 as i64);
+    // pratinjau, di dalam gambar: jalur singkat tanpa hitung cermin/ulang
+    if !kubik && ix >= 0 && iy >= 0 && ix + 1 < w && iy + 1 < h {
+        let o = (iy as usize * src.w + ix as usize) * 4;
+        let (a, b) = (&src.px[o..o + 8], &src.px[o + src.w * 4..o + src.w * 4 + 8]);
+        let (fx, fy) = ((fx * 256.0) as u32, (fy * 256.0) as u32);
+        let mut p = [0u8; 4];
+        for c in 0..4 {
+            let atas = a[c] as u32 * (256 - fx) + a[c + 4] as u32 * fx;
+            let bawah = b[c] as u32 * (256 - fx) + b[c + 4] as u32 * fx;
+            p[c] = ((atas * (256 - fy) + bawah * fy + 32768) >> 16) as u8;
+        }
+        return p;
+    }
     let mut acc = [0f64; 4];
     if kubik {
         let wx = cubic_w(fx);
@@ -1913,7 +1940,9 @@ impl Pelukis<'_> {
 
 struct StripCmyk<'a> {
     p: &'a Pelukis<'a>,
-    tinggi: usize,
+    /// strip berikutnya sudah dilukis thread lain selagi strip ini ditulis
+    datang: std::sync::mpsc::Receiver<(usize, usize, Vec<u8>)>,
+    kembali: std::sync::mpsc::Sender<Vec<u8>>,
     cache: RefCell<(usize, usize, Vec<u8>)>,
     progres: &'a dyn Fn(f32),
 }
@@ -1933,20 +1962,16 @@ impl jpeg_encoder::ImageBuffer for StripCmyk<'_> {
         let cw = self.p.sus.cw;
         let mut c = self.cache.borrow_mut();
         if y < c.0 || y >= c.1 {
-            let y0 = y;
-            let y1 = (y + self.tinggi).min(self.p.sus.ch);
-            c.2.resize((y1 - y0) * cw * 4, 0);
-            self.p.lukis(y0, y1, &mut c.2);
-            c.0 = y0;
-            c.1 = y1;
-            (self.progres)(y1 as f32 / self.p.sus.ch as f32);
+            let baru = self.datang.recv().expect("pelukis berhenti");
+            assert_eq!(baru.0, y, "urutan strip salah");
+            let lama = std::mem::replace(&mut *c, baru);
+            let _ = self.kembali.send(lama.2);
+            (self.progres)(c.1 as f32 / self.p.sus.ch as f32);
         }
         let o = (y - c.0) * cw * 4;
-        for px in c.2[o..o + cw * 4].chunks_exact(4) {
-            buffers[0].push(255 - px[0]);
-            buffers[1].push(255 - px[1]);
-            buffers[2].push(255 - px[2]);
-            buffers[3].push(255 - px[3]);
+        let baris = &c.2[o..o + cw * 4];
+        for (k, b) in buffers.iter_mut().enumerate() {
+            b.extend(baris.chunks_exact(4).map(|px| 255 - px[k]));
         }
     }
 }
@@ -1965,8 +1990,24 @@ pub fn simpan_jpg_cmyk(p: &Pelukis, dpi: u16, icc: &[u8], out: &Path, progres: &
         enc.set_density(jpeg_encoder::PixelDensity::dpi(dpi));
         enc.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1);
         enc.add_icc_profile(icc).map_err(|e| anyhow!("ICC: {e}"))?;
-        let img = StripCmyk { p, tinggi: 256, cache: RefCell::new((0, 0, Vec::new())), progres };
-        enc.encode_image(img).map_err(|e| anyhow!("Gagal menulis JPG: {e}"))?;
+        std::thread::scope(|sc| {
+            // paling banyak 2 strip menunggu, jadi memori tetap kecil
+            let (kirim, datang) = std::sync::mpsc::sync_channel(2);
+            let (kembali, bekas) = std::sync::mpsc::channel::<Vec<u8>>();
+            sc.spawn(move || {
+                for y0 in (0..p.sus.ch).step_by(256) {
+                    let y1 = (y0 + 256).min(p.sus.ch);
+                    let mut buf = bekas.try_recv().unwrap_or_default();
+                    buf.resize((y1 - y0) * p.sus.cw * 4, 0);
+                    p.lukis(y0, y1, &mut buf);
+                    if kirim.send((y0, y1, buf)).is_err() {
+                        return;
+                    }
+                }
+            });
+            let img = StripCmyk { p, datang, kembali, cache: RefCell::new((0, 0, Vec::new())), progres };
+            enc.encode_image(img).map_err(|e| anyhow!("Gagal menulis JPG: {e}"))
+        })?;
     }
     std::fs::rename(&tmp, out)?;
     Ok(())
@@ -1986,8 +2027,12 @@ pub struct Mentahan {
     /// file asli; dipakai lagi saat ekspor supaya mentahan CMYK tidak dikonversi bolak-balik
     pub jalur: std::path::PathBuf,
     pub rgb: Vec<u8>,
+    /// ukuran asli gambar
     pub w: usize,
     pub h: usize,
+    /// ukuran `rgb`; lebih kecil dari w x h setelah `ringkas`
+    pub rw: usize,
+    pub rh: usize,
 }
 
 /// Baca JPG CMYK sebagai tinta (0 = kosong, 255 = penuh). None kalau bukan JPG CMYK.
@@ -2026,11 +2071,70 @@ pub fn buka_gambar(p: &Path) -> Result<image::DynamicImage> {
     Ok(r.decode()?)
 }
 
+/// Perkecil RGB dengan rata-rata luas, dibagi ke beberapa thread (mentahan ratusan megapiksel pun sebentar).
+pub fn perkecil_rgb(px: &[u8], w: usize, h: usize, dw: usize, dh: usize) -> Vec<u8> {
+    // bobot 0..=256 untuk piksel sumber di tepi tiap kotak
+    let rentang = |i: usize, n: usize, dn: usize| {
+        let (a, b) = (i as f64 * n as f64 / dn as f64, (i + 1) as f64 * n as f64 / dn as f64);
+        let (ia, ib) = ((a as usize).min(n - 1), (b.ceil() as usize).clamp(1, n));
+        let bobot = move |k: usize| (((b.min((k + 1) as f64) - a.max(k as f64)) * 256.0).round() as u64).max(1);
+        (ia, ib.max(ia + 1), bobot(ia), bobot(ib.max(ia + 1) - 1))
+    };
+    let xs: Vec<_> = (0..dw).map(|x| rentang(x, w, dw)).collect();
+    let mut out = vec![0u8; dw * dh * 3];
+    let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
+    let per = dh.div_ceil(n).max(1);
+    std::thread::scope(|sc| {
+        for (ti, bagian) in out.chunks_mut(per * dw * 3).enumerate() {
+            let xs = &xs;
+            sc.spawn(move || {
+                let mut acc = vec![[0u64; 3]; dw];
+                for (r, baris) in bagian.chunks_mut(dw * 3).enumerate() {
+                    let (ya, yb, ba, bb) = rentang(ti * per + r, h, dh);
+                    acc.fill([0; 3]);
+                    let mut jum_y = 0;
+                    for y in ya..yb {
+                        let wy = if y == ya { ba } else if y + 1 == yb { bb } else { 256 };
+                        jum_y += wy;
+                        let s = &px[y * w * 3..(y + 1) * w * 3];
+                        for (a, &(xa, xb, wa, wb)) in acc.iter_mut().zip(xs) {
+                            let mut t = [0u32; 3];
+                            for p in s[xa * 3..xb * 3].chunks_exact(3) {
+                                t[0] += p[0] as u32;
+                                t[1] += p[1] as u32;
+                                t[2] += p[2] as u32;
+                            }
+                            for c in 0..3 {
+                                // tepi kotak hanya dihitung sebagian
+                                let mut v = t[c] as u64 * 256 - s[xa * 3 + c] as u64 * 256u64.saturating_sub(wa);
+                                if xb > xa + 1 {
+                                    v -= s[(xb - 1) * 3 + c] as u64 * 256u64.saturating_sub(wb);
+                                }
+                                a[c] += v * wy;
+                            }
+                        }
+                    }
+                    for (o, (a, &(xa, xb, wa, wb))) in baris.chunks_exact_mut(3).zip(acc.iter().zip(xs)) {
+                        let jum_x = if xb > xa + 1 { wa.min(256) + wb.min(256) + (xb - xa - 2) as u64 * 256 } else { wa.min(256) };
+                        let bagi = jum_x * jum_y;
+                        for c in 0..3 {
+                            o[c] = ((a[c] + bagi / 2) / bagi).min(255) as u8;
+                        }
+                    }
+                }
+            });
+        }
+    });
+    out
+}
+
 pub fn muat_mentahan(jalur: &Path) -> Result<Mentahan> {
     let img = buka_gambar(jalur).with_context(|| format!("Gambar tidak bisa dibuka: {}", jalur.display()))?;
-    let rgb = img.to_rgb8();
+    let rgb = img.into_rgb8();
     let (w, h) = (rgb.width() as usize, rgb.height() as usize);
     Ok(Mentahan {
+        rw: w,
+        rh: h,
         nama: jalur.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
         jalur: jalur.to_path_buf(),
         rgb: rgb.into_raw(),
@@ -2042,22 +2146,35 @@ pub fn muat_mentahan(jalur: &Path) -> Result<Mentahan> {
 impl Mentahan {
     pub fn sumber_rgba(&self, maks: usize) -> Sumber {
         // perkecil dulu untuk pratinjau supaya cepat
-        let f = (maks as f64 / self.w.max(self.h) as f64).min(1.0);
-        let (w, h) = (((self.w as f64) * f).round().max(1.0) as usize, ((self.h as f64) * f).round().max(1.0) as usize);
-        let img = image::RgbImage::from_raw(self.w as u32, self.h as u32, self.rgb.clone()).unwrap();
-        let img = if f < 1.0 {
-            image::imageops::resize(&img, w as u32, h as u32, image::imageops::FilterType::Triangle)
+        let f = (maks as f64 / self.rw.max(self.rh) as f64).min(1.0);
+        let (w, h) = (((self.rw as f64) * f).round().max(1.0) as usize, ((self.rh as f64) * f).round().max(1.0) as usize);
+        let kecil;
+        let rgb = if f < 1.0 {
+            kecil = perkecil_rgb(&self.rgb, self.rw, self.rh, w, h);
+            &kecil
         } else {
-            img
+            &self.rgb
         };
         let mut px = Vec::with_capacity(w * h * 4);
-        for p in img.pixels() {
+        for p in rgb.chunks_exact(3) {
             px.extend_from_slice(&[p[0], p[1], p[2], 255]);
         }
         Sumber::baru(w, h, px)
     }
 
+    /// Untuk layar: simpan versi kecilnya saja. Mentahan 300 megapiksel jadi puluhan MB, bukan hampir 1 GB.
+    /// Ekspor selalu membaca lagi file aslinya.
+    pub fn ringkas(&mut self, maks: usize) {
+        let f = maks as f64 / self.rw.max(self.rh) as f64;
+        if f < 1.0 {
+            let (w, h) = (((self.rw as f64 * f).round() as usize).max(1), ((self.rh as f64 * f).round() as usize).max(1));
+            self.rgb = perkecil_rgb(&self.rgb, self.rw, self.rh, w, h);
+            (self.rw, self.rh) = (w, h);
+        }
+    }
+
     pub fn sumber_cmyk(&self, warna: &Warna) -> Result<Sumber> {
+        anyhow::ensure!(self.rw == self.w && self.rh == self.h, "mentahan ringkas tidak boleh dipakai untuk cetak");
         // mentahan JPG CMYK: pakai nilai tinta aslinya apa adanya, tidak diubah sama sekali
         if let Some(px) = baca_jpg_cmyk(&self.jalur, self.w, self.h) {
             return Ok(Sumber::baru(self.w, self.h, px));

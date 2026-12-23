@@ -72,10 +72,16 @@ impl Komponen {
 #[derive(Deserialize)]
 struct Rupa {
     komponen: HashMap<String, Komponen>,
+    /// gambar panel yang punya beberapa warna: nama bawaan -> warna lainnya
+    #[serde(default)]
+    varian: HashMap<String, Vec<String>>,
 }
 
 pub struct Kulit {
     komponen: HashMap<String, Komponen>,
+    varian: Option<(String, Vec<String>)>,
+    /// (putaran gambar, panel berwarna ke berapa) supaya panel bersebelahan beda warna dan tetap tiap putaran
+    urut: std::cell::Cell<(u64, usize)>,
     svg: HashMap<String, (String, Vec2)>,
     tex: RefCell<HashMap<String, (f32, TextureHandle)>>,
     minta: RefCell<HashMap<String, f32>>,
@@ -98,7 +104,13 @@ impl Drop for Kulit {
 }
 
 thread_local! {
+    static PUTIH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static KULIT: RefCell<Option<Arc<Kulit>>> = const { RefCell::new(None) };
+}
+
+/// Panel berikutnya memakai warna bawaan: tempat motif dilihat harus netral.
+pub fn panel_putih() {
+    PUTIH.set(true);
 }
 
 fn berkas(id: &str) -> Option<&'static [u8]> {
@@ -111,6 +123,8 @@ fn berkas(id: &str) -> Option<&'static [u8]> {
         "alien" => include_bytes!("../assets/kulit/alien.zip"),
         "gelap" => include_bytes!("../assets/kulit/gelap.zip"),
         "balok" => include_bytes!("../assets/kulit/balok.zip"),
+        "stiker" => include_bytes!("../assets/kulit/stiker.zip"),
+        "liburan" => include_bytes!("../assets/kulit/liburan.zip"),
         _ => return None,
     })
 }
@@ -157,7 +171,7 @@ fn muat(ctx: &egui::Context, zip: &[u8]) -> anyhow::Result<Kulit> {
         let (k, ctx) = (kerja.clone(), ctx.clone());
         std::thread::spawn(move || pekerja(&k, &ctx));
     }
-    let k = Kulit { komponen: rupa.komponen, svg, tex: Default::default(), minta: Default::default(), kerja };
+    let k = Kulit { komponen: rupa.komponen, varian: rupa.varian.into_iter().next(), urut: Default::default(), svg, tex: Default::default(), minta: Default::default(), kerja };
     // kontrol lebih dulu supaya halaman langsung bisa dipakai
     let skala = ctx.pixels_per_point().max(1.0);
     for (n, c) in &k.komponen {
@@ -477,7 +491,16 @@ impl Kulit {
     pub fn bentuk_panel(&self, ctx: &egui::Context, r: Rect, kepala: bool, lega: bool) -> Vec<Shape> {
         // bidangnya sedikit lebih besar dari kotak isi supaya teks tidak menempel di tepi
         let r = if lega { r.expand2(vec2(6.0, 5.0)) } else { r };
-        self.bentuk_dengan(ctx, "panel", r, &[], |q, _| {
+        // panel lebar (pratinjau, daftar panjang) tetap putih supaya warna motif tidak salah dinilai
+        let putih = PUTIH.replace(false);
+        let ganti = self.varian.as_ref().filter(|v| !putih && !v.1.is_empty() && r.width() < 450.0).map(|(dari, ke)| {
+            let kini = ctx.cumulative_pass_nr();
+            let (lama, n) = self.urut.get();
+            let n = if lama == kini { n } else { 0 };
+            self.urut.set((kini, n + 1));
+            (dari.as_str(), ke[n % ke.len()].as_str())
+        });
+        self.bentuk_ganti(ctx, "panel", r, &[], ganti, |q, _| {
             // panel pendek (kartu, satu baris isi): tanpa hiasan kaki, bidang bacanya turun sampai dekat tepi
             if !lega && r.height() < 190.0 && q.height() > 0.0 {
                 if q.top() > r.height() - 20.0 && q.height() < 18.0 {

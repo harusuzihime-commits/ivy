@@ -184,6 +184,9 @@ fn di_atas<R>(ui: &mut Ui, isi: impl FnOnce(&mut Ui) -> R) -> R {
 
 pub fn angka<N: Numeric>(ui: &mut Ui, k: &Kulit, nilai: &mut N, laju: f64, batas: Option<RangeInclusive<N>>, desimal: Option<usize>, akhiran: &str) -> Response {
     let kp = k.komponen("angka").unwrap();
+    let tombol = matches!(pal().id, "stiker" | "liburan");
+    let jarak = batas.as_ref().map_or((f64::MIN, f64::MAX), |b| (b.start().to_f64(), b.end().to_f64()));
+    let langkah = if N::INTEGRAL { 1.0 } else { desimal.map_or(laju, |n| 10f64.powi(-(n as i32))) }.max(1e-6);
     let (r, _) = ui.allocate_exact_size(vec2(kp.ukuran[0], kp.ukuran[1]), Sense::hover());
     let i = ui.painter().add(Shape::Noop);
     let w = k.teks("angka", 0, r, Bobot::default()).map(|t| t.2);
@@ -198,8 +201,30 @@ pub fn angka<N: Numeric>(ui: &mut Ui, k: &Kulit, nilai: &mut N, laju: f64, batas
         if let Some(n) = desimal {
             d = d.fixed_decimals(n);
         }
-        ui.put(r.shrink2(vec2(18.0, 3.0)), d)
+        ui.put(r.shrink2(vec2(if tombol { 31.0 } else { 18.0 }, 3.0)), d)
     });
+    let mut resp = resp;
+    if tombol {
+        // tombol - dan +: ketuk satu langkah, tahan untuk terus berjalan
+        for (arah, q) in [(-1.0, Rect::from_min_max(r.min, pos2(r.left() + 31.0, r.bottom()))), (1.0, Rect::from_min_max(pos2(r.right() - 31.0, r.top()), r.max))] {
+            let t = ui.interact(q, resp.id.with(arah as i32), Sense::click_and_drag());
+            tangan(ui, &t, true);
+            let lama = ui.input(|i| i.pointer.press_start_time().map_or(0.0, |s| i.time - s));
+            let tahan = t.is_pointer_button_down_on() && lama > 0.45;
+            if tahan {
+                ui.ctx().request_repaint();
+            }
+            if (t.clicked() && lama <= 0.45) || tahan {
+                let (a, z) = jarak;
+                let v = nilai.to_f64() + arah * langkah;
+                let v = ((v / langkah).round() * langkah).clamp(a, z);
+                if v != nilai.to_f64() {
+                    *nilai = N::from_f64(v);
+                    resp.mark_changed();
+                }
+            }
+        }
+    }
     let b = Bobot::dari(ui.ctx(), &resp, ui.is_enabled(), false);
     ui.painter().set(i, Shape::Vec(alas(ui, k, "angka", r, b)));
     resp

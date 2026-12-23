@@ -10,8 +10,49 @@ use std::process::Command;
 
 use crate::update;
 
-/// Catatan perubahan per versi, ditampilkan sekali setelah update.
+/// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
+pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.4.2", "23 Des 2026"),
+    ("1.4.1", "22 Des 2026"),
+    ("1.4.0", "22 Des 2026"),
+    ("1.3.1", "22 Des 2026"),
+    ("1.3.0", "22 Des 2026"),
+    ("1.2.9", "22 Des 2026"),
+    ("1.2.8", "19 Des 2026"),
+    ("1.2.7", "19 Des 2026"),
+    ("1.2.6", "19 Des 2026"),
+    ("1.2.5", "19 Des 2026"),
+    ("1.2.4", "18 Des 2026"),
+    ("1.2.3", "18 Des 2026"),
+    ("1.2.2", "18 Des 2026"),
+    ("1.2.1", "18 Des 2026"),
+    ("1.2.0", "18 Des 2026"),
+    ("1.1.0", "18 Des 2026"),
+    ("0.1.9", "18 Des 2026"),
+    ("0.1.8", "18 Des 2026"),
+    ("0.1.7", "18 Des 2026"),
+    ("0.1.6", "18 Des 2026"),
+    ("0.1.5", "18 Des 2026"),
+    ("0.1.4", "17 Des 2026"),
+];
+
+/// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.4.2",
+        &[
+            "Dua tema baru: Lembar Stiker dan Pinguin Liburan. Pilih di menu Tampilan.",
+            "Mockup: bayangan PSD tidak lagi menghitam atau menutup seluruh gambar, dan lebih banyak efek Photoshop yang didukung.",
+            "Mockup dan Layout jauh lebih ringan, terutama di PC lama. Gambar besar dibuka tanpa membuat Ivy macet, dan motif langsung mengikuti selagi kamu menggeser bagian baju.",
+            "Ekspor dan antrian lebih cepat: beberapa ukuran dikerjakan sekaligus, kualitas file tetap sama persis.",
+            "Halaman Toko memeriksa PSD mockup dan memberi tahu kalau tampilannya bisa beda dari Photoshop.",
+            "Mencocokkan motif dengan foto mockup acuan lebih cepat.",
+            "Upscale memberi tahu kalau AI tidak bisa jalan di PC itu. Sebelumnya diam-diam memakai cara biasa.",
+            "Cek update tidak lagi salah bilang sudah versi terbaru saat GitHub membatasi pengecekan. Ivy juga mengecek ulang tiap 2 jam selama dipakai.",
+            "Unduhan update punya bilah progres dengan persen dan ukuran. Kalau terputus, ada tombol Coba lagi.",
+            "Riwayat perubahan semua versi bisa dibuka kapan saja di Tentang & update.",
+        ],
+    ),
     (
         "1.4.1",
         &[
