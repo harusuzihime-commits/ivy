@@ -85,6 +85,7 @@ pub fn baju(p: &Painter, r: Rect) {
         Tema::Neo if tema::pal().id == "balok" => include_str!("../assets/tema/baju-balok.svg"),
         Tema::Saku if tema::pal().id == "stiker" => include_str!("../assets/tema/baju-stiker.svg"),
         Tema::Saku if tema::pal().id == "liburan" => include_str!("../assets/tema/baju-liburan.svg"),
+        Tema::Saku if tema::pal().id == "anime" => include_str!("../assets/tema/baju-anime.svg"),
         Tema::Neo | Tema::Saku => include_str!("../assets/tema/baju-neo.svg"),
         Tema::Kucing => include_str!("../assets/tema/baju-kucing.svg"),
         Tema::Beruang => include_str!("../assets/tema/baju-beruang.svg"),
@@ -191,6 +192,67 @@ fn butiran(p: &Painter, r: Rect, t: f32) {
     }
 }
 
+/// Gambar latar pilihan pemakai (tema Anime saja). File dibaca dari PC ini dan tidak pernah disalin atau dikirim.
+struct Dinding {
+    kunci: String,
+    tex: TextureHandle,
+    redup: f32,
+}
+thread_local! {
+    static DINDING: std::cell::RefCell<Option<Dinding>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Muat gambar latar (sekali per file dan tingkat buram). Kosong = latar bawaan tema.
+pub fn atur_dinding(ctx: &egui::Context, jalur: &str, redup: f32, buram: f32) -> Result<(), String> {
+    if jalur.is_empty() || tema::pal().id != "anime" {
+        DINDING.set(None);
+        return Ok(());
+    }
+    let kunci = format!("{jalur}|{buram:.2}");
+    if DINDING.with_borrow_mut(|d| d.as_mut().filter(|d| d.kunci == kunci).map(|d| d.redup = redup).is_some()) {
+        return Ok(());
+    }
+    DINDING.set(None);
+    // isi file yang menentukan jenisnya, karena gambar dari internet sering salah akhiran
+    let img = image::ImageReader::open(jalur)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| e.to_string())
+        .and_then(|r| r.decode().map_err(|e| e.to_string()))
+        .map_err(|e| format!("Gambar latar tidak bisa dibuka, jadi dipakai latar bawaan: {e}"))?;
+    let maks = if buram > 0.01 { 960 } else { 1920 };
+    let img = if img.width().max(img.height()) > maks { img.resize(maks, maks, image::imageops::FilterType::Triangle) } else { img };
+    let mut img = img.to_rgb8();
+    if buram > 0.01 {
+        img = image::imageops::fast_blur(&img, 1.0 + buram * 20.0);
+    }
+    let c = egui::ColorImage::from_rgb([img.width() as usize, img.height() as usize], img.as_raw());
+    DINDING.set(Some(Dinding { kunci, tex: ctx.load_texture("latar-pilihan", c, TextureOptions::LINEAR), redup }));
+    Ok(())
+}
+
+/// Gambar pilihan memenuhi jendela; bagian atas sedikit lebih gelap supaya judul halaman selalu terbaca.
+fn lukis_dinding(p: &Painter, r: Rect) -> bool {
+    DINDING.with_borrow(|d| {
+        let Some(d) = d else { return false };
+        let u = d.tex.size_vec2();
+        let k = (r.width() / u.x).max(r.height() / u.y);
+        p.image(d.tex.id(), Rect::from_center_size(r.center(), u * k), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        let gelap = |a: f32| Color32::from_rgba_unmultiplied(18, 17, 28, (a.clamp(0.0, 1.0) * 255.0) as u8);
+        p.rect_filled(r, 0.0, gelap(d.redup));
+        let mut m = egui::Mesh::default();
+        for (y, a) in [(0.0, 0.72), (70.0, 0.62), (150.0, 0.0)] {
+            m.colored_vertex(pos2(r.left(), r.top() + y), gelap(a));
+            m.colored_vertex(pos2(r.right(), r.top() + y), gelap(a));
+        }
+        for i in [0, 2] {
+            m.add_triangle(i, i + 1, i + 2);
+            m.add_triangle(i + 1, i + 3, i + 2);
+        }
+        p.add(Shape::mesh(m));
+        true
+    })
+}
+
 /// Latar halaman penuh. true = sudah digambar (Neo memakai titik-titik lama).
 pub fn latar(ui: &egui::Ui, r: Rect) -> bool {
     let ctx = ui.ctx().clone();
@@ -200,6 +262,10 @@ pub fn latar(ui: &egui::Ui, r: Rect) -> bool {
     if let Some(k) = crate::kulit::ada("latar") {
         k.terima(&ctx);
         p.rect_filled(r, 0.0, c.latar);
+        if c.id == "anime" && lukis_dinding(&p, ctx.content_rect()) {
+            tema::minta_gerak(&ctx);
+            return true;
+        }
         k.latar(&p, ctx.content_rect(), suasana());
         tema::minta_gerak(&ctx);
         return true;
@@ -682,6 +748,7 @@ fn kartu_gambar(id: &str) -> Option<&'static [u8]> {
         "balok" => include_bytes!("../assets/kulit/balok.jpg"),
         "stiker" => include_bytes!("../assets/kulit/stiker.jpg"),
         "liburan" => include_bytes!("../assets/kulit/liburan.jpg"),
+        "anime" => include_bytes!("../assets/kulit/anime.jpg"),
         _ => return None,
     })
 }

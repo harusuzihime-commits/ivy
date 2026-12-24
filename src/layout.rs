@@ -1057,7 +1057,12 @@ fn acuan_set(data: &Path, set: &str) -> Option<(String, String)> {
 }
 
 /// Ukuran acuan sebuah set pola: L kalau ada, selain itu ukuran pertama.
+/// ACUAN.json = lembar L sebelum polanya diganti. Hanya patokan arah, tidak pernah dicetak: susunan lembar
+/// baru boleh diputar, tetapi setelan desain yang sudah tersimpan tetap dibaca di arah lembar lama.
 pub fn ukuran_acuan(folder_pola: &Path) -> Option<String> {
+    if folder_pola.join("ACUAN.json").exists() {
+        return Some("ACUAN".into());
+    }
     let u = ukuran_tersedia(folder_pola);
     if u.iter().any(|x| x == "L") { Some("L".into()) } else { u.first().cloned() }
 }

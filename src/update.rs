@@ -223,6 +223,59 @@ pub fn unduh_dan_pasang(r: &Rilis, kabar: impl Fn(u64, u64), memasang: impl Fn()
         std::thread::sleep(Duration::from_secs(4));
         bail!("versi tes: installer tidak dijalankan ({turun} byte)");
     }
-    Command::new(&tujuan).arg("/diam").spawn().context("installer tidak bisa dijalankan")?;
+    jalankan(&tujuan)
+}
+
+/// Halaman rilis, untuk mengunduh pemasang sendiri lewat browser.
+pub fn halaman_rilis() -> String {
+    format!("https://github.com/{REPO}/releases/latest")
+}
+
+/// Jalankan pemasang yang baru diunduh. Antivirus sering menahan file baru beberapa detik, jadi dicoba ulang;
+/// kalau Windows memang memblokirnya, alasannya disampaikan apa adanya (tidak diakali).
+pub fn jalankan(file: &std::path::Path) -> Result<()> {
+    let mut kepala = [0u8; 2];
+    let baca = std::fs::File::open(file).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut kepala));
+    if baca.is_ok() && &kepala != b"MZ" {
+        let _ = std::fs::remove_file(file);
+        bail!("file unduhan rusak, coba lagi");
+    }
+    let mulai = Instant::now();
+    let mut anak = loop {
+        match Command::new(file).arg("/diam").spawn() {
+            Ok(a) => break a,
+            // 5 = ditolak, 32/33 = sedang dipakai program lain (biasanya sedang dipindai)
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) && mulai.elapsed() < Duration::from_secs(20) => std::thread::sleep(Duration::from_millis(500)),
+            Err(e) if e.raw_os_error() == Some(740) => {
+                // Windows minta izin admin: "start" memunculkan jendela izinnya
+                let s = diam(Command::new("cmd").args(["/C", "start", ""]).arg(file).arg("/diam")).status()?;
+                if s.success() {
+                    return Ok(());
+                }
+                bail!("izin untuk menjalankan pemasang tidak diberikan");
+            }
+            Err(e) => bail!("{}", alasan(&e)),
+        }
+    };
+    // pemasang yang sehat menunggu Ivy tertutup; kalau langsung berhenti berarti dihentikan atau rusak
+    std::thread::sleep(Duration::from_millis(1500));
+    if let Some(s) = anak.try_wait()? {
+        if !s.success() {
+            bail!("pemasang langsung berhenti (kode {}), mungkin dihentikan antivirus", s.code().unwrap_or(-1));
+        }
+    }
     Ok(())
+}
+
+fn alasan(e: &std::io::Error) -> String {
+    let kode = e.raw_os_error().unwrap_or(0);
+    let t = match kode {
+        2 | 3 => "file pemasang hilang setelah diunduh, kemungkinan dikarantina antivirus",
+        5 | 32 | 33 => "Windows atau antivirus menahan file pemasang",
+        193 | 216 => "file unduhan rusak, coba lagi",
+        225 | 226 => "antivirus menganggap pemasang berbahaya dan memblokirnya",
+        577 | 1260 | 4551 => "pengaturan keamanan Windows di PC ini memblokir pemasang",
+        _ => return format!("pemasang tidak bisa dijalankan: {e}"),
+    };
+    format!("{t} (kode {kode})")
 }

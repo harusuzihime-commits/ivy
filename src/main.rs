@@ -183,6 +183,12 @@ fn main() -> eframe::Result {
             return Ok(());
         }
         #[cfg(debug_assertions)]
+        Some("--uji-jalankan") => {
+            let t = std::time::Instant::now();
+            println!("{:?} {:.1} dtk", update::jalankan(std::path::Path::new(&args[2])), t.elapsed().as_secs_f32());
+            return Ok(());
+        }
+        #[cfg(debug_assertions)]
         Some("--cek-psd") => {
             for p in &args[2..] {
                 let p = PathBuf::from(p);

@@ -4,8 +4,10 @@
 //!   /hapus           hapus Ivy (dipanggil dari "Apps & features")
 #![windows_subsystem = "windows"]
 
+mod jendela;
+
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -15,7 +17,15 @@ const KUNCI_UNINSTALL: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\U
 /// File milik pengguna yang tidak boleh ditimpa saat update.
 const JANGAN_TIMPA: &[&str] = &["data/setelan.json"];
 
+/// Versi tes memasang ke folder lain, tanpa mendaftar ke Windows dan tanpa membuka Ivy.
+fn uji() -> Option<PathBuf> {
+    if cfg!(debug_assertions) { Some(std::env::var("IVY_UJI_FOLDER").map_or_else(|_| std::env::temp_dir().join("ivy-uji-pasang"), PathBuf::from)) } else { None }
+}
+
 fn folder_pasang() -> PathBuf {
+    if let Some(f) = uji() {
+        return f;
+    }
     let lokal = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
     Path::new(&lokal).join("Programs").join("Ivy")
 }
@@ -40,6 +50,11 @@ fn diam(cmd: &mut Command) -> &mut Command {
 fn bongkar(tujuan: &Path) -> Result<usize, String> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(PAYLOAD)).map_err(|e| e.to_string())?;
     let mut n = 0;
+    // bilah dihitung dari byte: separuh saat membongkar, separuh saat menulis
+    let total: u64 = (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|f| f.size())).sum::<u64>().max(1) * 2;
+    let mut selesai = 0u64;
+    let kabar = |s: u64| jendela::maju(s as f32 / total as f32 * 0.96);
+    const POTONG: usize = 512 * 1024;
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
         let Some(rel) = f.enclosed_name() else { continue };
@@ -50,25 +65,41 @@ fn bongkar(tujuan: &Path) -> Result<usize, String> {
             continue;
         }
         if JANGAN_TIMPA.contains(&rel_str.as_str()) && p.exists() {
+            selesai += f.size() * 2;
             continue;
         }
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
         let mut isi = Vec::with_capacity(f.size() as usize);
-        f.read_to_end(&mut isi).map_err(|e| e.to_string())?;
+        while f.by_ref().take(POTONG as u64).read_to_end(&mut isi).map_err(|e| e.to_string())? > 0 {
+            kabar(selesai + isi.len() as u64);
+        }
+        selesai += isi.len() as u64;
         let mut coba = 0;
         loop {
-            match std::fs::write(&p, &isi) {
+            let hasil = std::fs::File::create(&p).and_then(|mut k| {
+                jendela::ket("Menyalin file Ivy...");
+                let mut s = selesai;
+                for x in isi.chunks(POTONG) {
+                    k.write_all(x)?;
+                    s += x.len() as u64;
+                    kabar(s);
+                }
+                Ok(())
+            });
+            match hasil {
                 Ok(_) => break,
                 Err(e) if coba < 120 => {
                     let _ = e;
                     coba += 1;
+                    jendela::ket("Menunggu Ivy tertutup...");
                     std::thread::sleep(std::time::Duration::from_millis(500));
                 }
                 Err(e) => return Err(format!("{}: {e}", p.display())),
             }
         }
+        selesai += isi.len() as u64;
         n += 1;
     }
     Ok(n)
@@ -122,12 +153,20 @@ fn pasang(diam_diam: bool) -> Result<(), String> {
     let dir = folder_pasang();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     bongkar(&dir)?;
+    jendela::ket("Merapikan...");
     // salin installer ini ke folder pasang (dipakai untuk hapus)
     if let Ok(saya) = std::env::current_exe() {
         let tujuan = dir.join("Ivy-Setup.exe");
         if saya != tujuan {
             let _ = std::fs::copy(&saya, &tujuan);
         }
+    }
+    jendela::maju(0.98);
+    if uji().is_some() {
+        jendela::maju(1.0);
+        jendela::ket("Selesai (versi tes).");
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        return Ok(());
     }
     let exe = dir.join("ivy.exe");
     if !diam_diam {
@@ -139,8 +178,19 @@ fn pasang(diam_diam: bool) -> Result<(), String> {
         }
     }
     daftar(&dir);
+    jendela::maju(1.0);
+    jendela::ket("Selesai, membuka Ivy...");
     let _ = Command::new(&exe).current_dir(&dir).spawn();
+    // jendela Ivy butuh sebentar untuk muncul; jangan tinggalkan layar kosong
+    std::thread::sleep(std::time::Duration::from_millis(1200));
     Ok(())
+}
+
+/// Pasang sambil menampilkan bilah progres.
+fn pasang_tampak(diam_diam: bool) -> Result<(), String> {
+    let judul = if diam_diam { format!("Memperbarui Ivy ke {VERSI}") } else { format!("Memasang Ivy {VERSI}") };
+    jendela::ket("Menyiapkan...");
+    jendela::sambil(&judul, move || pasang(diam_diam)).unwrap_or_else(|_| Err("pemasang berhenti tiba-tiba, coba lagi".into()))
 }
 
 fn hapus() {
@@ -169,7 +219,7 @@ fn main() {
         return;
     }
     if arg.iter().any(|a| a == "/diam") {
-        if let Err(e) = pasang(true) {
+        if let Err(e) = pasang_tampak(true) {
             pesan("Update Ivy gagal", &e, MessageLevel::Error);
         }
         return;
@@ -184,7 +234,7 @@ fn main() {
         return;
     }
     let _ = diam(Command::new("taskkill").args(["/IM", "ivy.exe"])).status();
-    match pasang(false) {
+    match pasang_tampak(false) {
         Ok(_) => {}
         Err(e) => pesan("Pemasangan gagal", &e, MessageLevel::Error),
     }

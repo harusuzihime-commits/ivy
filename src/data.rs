@@ -119,11 +119,15 @@ pub struct Tampilan {
     pub tanpa_animasi: bool,
     /// 0 kecil, 1 normal, 2 besar
     pub ukuran: usize,
+    /// gambar latar pilihan pemakai, hanya dipakai tema Anime (kosong = latar bawaan)
+    pub latar_gambar: String,
+    pub latar_redup: f32,
+    pub latar_buram: f32,
 }
 
 impl Default for Tampilan {
     fn default() -> Self {
-        Tampilan { tema: "neo".into(), tanpa_animasi: false, ukuran: 1 }
+        Tampilan { tema: "neo".into(), tanpa_animasi: false, ukuran: 1, latar_gambar: String::new(), latar_redup: 0.2, latar_buram: 0.0 }
     }
 }
 
@@ -155,7 +159,7 @@ impl Setelan {
 
 /// Set pola lama yang sudah dihapus: tetap disembunyikan walau foldernya masih tertinggal di komputer
 /// yang memasang versi lama (installer tidak menghapus folder).
-const SET_DIHAPUS: [&str; 5] = ["TEMPLATES LOOKCOOL", "TEMPLATES EXELPE", "POLA 120 LOOKCOOL", "POLA 120 TANPA KERAH", "DEFAULT"];
+const SET_DIHAPUS: [&str; 7] = ["KEMEJA LEBAR PENDEK", "KEMEJA LEBAR LEKUK PENDEK", "TEMPLATES LOOKCOOL", "TEMPLATES EXELPE", "POLA 120 LOOKCOOL", "POLA 120 TANPA KERAH", "DEFAULT"];
 
 pub fn set_pola_tersedia(data: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(data.join("pola"))
@@ -172,6 +176,7 @@ pub fn set_pola_tersedia(data: &Path) -> Vec<String> {
 
 /// Ciri sebuah set pola dibaca dari namanya, untuk menu tap di Layout Pola.
 /// "KEMEJA LEBAR ANAK PENDEK HEMAT" -> model "KEMEJA LEBAR", anak, pendek, hemat.
+/// "REVISI" bukan model sendiri: KEMEJA LEBAR REVISI = Kemeja Lebar dewasa.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CiriSet {
     pub nama: String,
@@ -185,7 +190,7 @@ pub fn ciri_set(nama: &str) -> CiriSet {
     let up = nama.to_uppercase().replace('_', " ");
     let kata: Vec<&str> = up.split_whitespace().collect();
     let ada = |k: &str| kata.iter().any(|w| *w == k);
-    let model: Vec<&str> = kata.iter().copied().filter(|w| !matches!(*w, "ANAK" | "DEWASA" | "PENDEK" | "PANJANG" | "HEMAT")).collect();
+    let model: Vec<&str> = kata.iter().copied().filter(|w| !matches!(*w, "ANAK" | "DEWASA" | "PENDEK" | "PANJANG" | "HEMAT" | "REVISI")).collect();
     CiriSet {
         nama: nama.to_string(),
         model: if model.is_empty() { up.clone() } else { model.join(" ") },

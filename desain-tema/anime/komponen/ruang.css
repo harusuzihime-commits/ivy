@@ -1,0 +1,171 @@
+/* Grup B tema "Anime". Rupa dari ../aset/b-*.svg dan a-panel-muka-0.svg; CSS hanya menata, menggeser, dan memutar. */
+.a-menuKiri,.a-panel,.a-kotakGambar,.a-jalur,.a-pemisah,.a-lencana,.a-pesan,.a-progres{box-sizing:border-box;color:#1D1B29;font:600 14px/1.45 Nunito,"Segoe UI",system-ui,sans-serif}
+.a-menuKiri *,.a-panel__kepala *,.a-kotakGambar *,.a-jalur *,.a-pesan *,.a-progres *{box-sizing:border-box}
+.a-menuKiri img,.a-kotakGambar img,.a-pesan img,.a-progres img,.a-panel>img,.a-latar img{display:block;max-width:none;pointer-events:none;user-select:none}
+
+/* ---------- latar: abu pucat bersih; penghuni hanya di pita atas kanan (420 x 95) ---------- */
+.a-latar{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.a-latar>*{position:absolute;display:block}
+.a-latar__papan{inset:0;background:url('../aset/b-latar-polos.svg') repeat}
+.a-latar__pantai{left:0;right:0;bottom:0;height:300px;background:url('../aset/b-latar-pantai.svg') repeat-x}
+.a-latar__net{left:auto;right:26px;bottom:34px;width:400px;height:124px}
+.a-latar__pojok{right:0;top:0;width:420px;height:96px}
+.a-latar__grup{position:absolute;left:0;top:0;width:420px;height:96px;opacity:0}
+.a-latar__grup>*{position:absolute;display:block}
+[data-suasana=santai] .a-latar__grup--santai,[data-suasana=kerja] .a-latar__grup--kerja,[data-suasana=selesai] .a-latar__grup--selesai,
+[data-suasana=masalah] .a-latar__grup--masalah,[data-suasana=sepi] .a-latar__grup--sepi{opacity:1}
+.a-latar__bola{left:336px;top:8px;width:72px;height:72px;transform-origin:36px 36px}
+.a-latar__kempis{left:334px;top:28px;width:80px;height:60px}
+.a-latar__percik{width:30px;height:30px}
+.a-latar__percik--0{left:300px;top:10px}
+.a-latar__percik--1{left:318px;top:58px;scale:.6}
+.a-latar__percik--2{left:270px;top:44px;scale:.7}
+
+/* ---------- panel: kartu permen rata sudut 18. Ruang isi sama dengan versi kucing: kiri 20, kanan 24, atas 54, bawah 27 ---------- */
+.a-panel{position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-width:180px;margin:0;padding:54px 24px 27px 20px;isolation:isolate}
+.a-panel__badan{position:absolute;z-index:-1;inset:0;border-style:solid;border-color:transparent;border-width:20px;border-image:url('../aset/a-panel-muka-0.svg') 20 fill stretch}
+.a-panel>.a-panel__stiker{position:absolute;top:13px;right:14px;width:34px;height:36px}
+.a-panel__kepala{position:absolute;left:0;right:0;top:0;height:50px;padding:18px 54px 0 20px}
+.a-panel__judul{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:800 16px/24px Nunito,"Segoe UI",sans-serif}
+.a-panel__isi{flex:1 1 0;min-height:0;min-width:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#B7B6C8 transparent}
+
+/* ---------- menu kiri: posisi tegak sama dengan versi kucing ---------- */
+.a-menuKiri{position:relative;width:230px;height:100%;overflow:hidden;isolation:isolate;transition:width .28s ease-in-out}
+.a-menuKiri__alas{position:absolute;z-index:-1;inset:0}
+.a-menuKiri__alas>span{position:absolute}
+.a-menuKiri__dasar{left:8px;right:2px;top:6px;bottom:6px;border-style:solid;border-color:transparent;border-width:22px 22px 24px;border-image:url('../aset/b-menu-papan.svg') 22 22 24 22 fill stretch}
+.a-menuKiri__atas{position:absolute;left:0;top:0;width:230px;height:164px;z-index:5}
+.a-menuKiri__logo{color:#fff;position:absolute;left:19px;top:13px;width:94px;height:50px;font:400 30px/50px IvyAnime,"Arial Rounded MT Bold",sans-serif}
+.a-menuKiri__alas>.a-menuKiri__titik{left:19px;top:13px;width:94px;height:56px;background:url('../aset/b-menu-logo.svg') no-repeat}
+.is-ciut .a-menuKiri__titik{visibility:hidden}
+.a-menuKiri__logo>span{position:absolute;left:0;top:0;width:90px;text-align:center}
+.a-menuKiri__sub{color:#C3C1D2;position:absolute;left:19px;top:70px;font-size:13.5px;line-height:20px;white-space:nowrap}
+.a-menuKiri__labeltoko{position:absolute;left:19px;top:105px;font:800 12.5px/16px Nunito,"Segoe UI",sans-serif;letter-spacing:.05em;color:#C3C1D2}
+.a-menuKiri__toko{position:absolute;left:18px;top:128px;width:194px;height:34px}
+.a-menuKiri__toko>*{display:block;width:194px}
+.a-menuKiri__pilih{width:194px;height:34px;font:800 14px Nunito,"Segoe UI",sans-serif;color:#1D1B29;background:#fff;border:2px solid #1D1B29;border-radius:17px;padding:0 8px}
+.a-menuKiri__ciut{position:absolute;left:184px;top:18px;width:34px;height:36px;padding:0;border:0;background:none;cursor:pointer;outline:none}
+.a-menuKiri__ciut span{position:absolute;inset:0}
+.a-menuKiri__mukaciut{background:url('../aset/b-menu-ciutbtn-diam.svg') no-repeat}
+.a-menuKiri__ciut:hover .a-menuKiri__mukaciut,.a-menuKiri__ciut.is-sentuh .a-menuKiri__mukaciut{background-image:url('../aset/b-menu-ciutbtn-sentuh.svg')}
+.a-menuKiri__ciut:active .a-menuKiri__mukaciut,.a-menuKiri__ciut.is-tekan .a-menuKiri__mukaciut{background-image:url('../aset/b-menu-ciutbtn-tekan.svg')}
+.a-menuKiri__ciut .a-menuKiri__fokus{background:url('../aset/b-menu-ciutbtn-fokus.svg') no-repeat;visibility:hidden}
+.a-menuKiri__ciut:focus-visible .a-menuKiri__fokus,.a-menuKiri__ciut.is-fokus .a-menuKiri__fokus{visibility:visible}
+.a-menuKiri.is-ciut .a-menuKiri__mukaciut{transform:scaleX(-1)}
+.a-menuKiri__gulung{position:absolute;left:0;right:0;top:164px;bottom:36px;overflow:hidden auto;scrollbar-width:thin;scrollbar-color:#B7B6C8 transparent;z-index:1}
+.a-menuKiri__pohon{position:relative}
+.a-menuKiri__papan{position:relative;height:16px;margin:17px 0 8px}
+.a-menuKiri__pelat{position:absolute;left:19px;top:-4px;width:124px;height:25px;border-style:solid;border-color:transparent;border-width:10px 16px;border-image:url('../aset/b-menu-grup.svg') 10 16 fill stretch}
+.a-menuKiri__grup{position:absolute;left:31px;top:-2px;font:800 12.5px/19px Nunito,"Segoe UI",sans-serif;letter-spacing:.07em;color:#FFFFFF;white-space:nowrap}
+.a-menuKiri__butir{position:relative;display:block;width:194px;height:36px;margin:0 0 6px 19px;padding:0;border:0;background:none;color:#FFFCFA;font:700 14px/36px Nunito,"Segoe UI",sans-serif;text-align:left;cursor:pointer;outline:none}
+.a-menuKiri__butir>span{position:absolute;display:block;pointer-events:none}
+.a-menuKiri__butir>.a-menuKiri__muka,.a-menuKiri__butir>.a-menuKiri__fokus{left:-3px;top:-3px;width:206px;height:48px;background:no-repeat 0 0/206px 48px}
+.a-menuKiri__butir:not(.is-aktif):hover>.a-menuKiri__muka,.a-menuKiri__butir.is-sentuh>.a-menuKiri__muka{background-image:url('../aset/b-menu-sentuh.svg')}
+.a-menuKiri__butir:not(.is-aktif):active>.a-menuKiri__muka,.a-menuKiri__butir.is-tekan>.a-menuKiri__muka{background-image:url('../aset/b-menu-tekan.svg')}
+.a-menuKiri__butir>.a-menuKiri__fokus{background-image:url('../aset/b-menu-fokus.svg');visibility:hidden}
+.a-menuKiri__butir:focus-visible>.a-menuKiri__fokus,.a-menuKiri__butir.is-fokus>.a-menuKiri__fokus{visibility:visible}
+.a-menuKiri__butir>.a-menuKiri__ikon{left:8px;top:3px;width:30px;height:30px}
+.a-menuKiri__ikon img{position:absolute;left:0;top:0;width:30px;height:30px}
+.a-menuKiri__butir>.a-menuKiri__teks{left:45px;top:0;white-space:nowrap}
+.a-menuKiri__butir.is-aktif{color:#1D1B29;font-weight:800}
+.a-menuKiri__butir>.a-menuKiri__ikon,.a-menuKiri__butir>.a-menuKiri__teks{transition:translate .16s,rotate .16s}
+.a-menuKiri__butir.is-sentuh>.a-menuKiri__ikon,.a-menuKiri__butir:hover>.a-menuKiri__ikon{rotate:-8deg}
+.a-menuKiri__butir.is-tekan>.a-menuKiri__ikon,.a-menuKiri__butir.is-tekan>.a-menuKiri__teks,
+.a-menuKiri__butir:active>.a-menuKiri__ikon,.a-menuKiri__butir:active>.a-menuKiri__teks{translate:0 1.5px}
+.a-menuKiri__penanda{position:absolute;left:16px;top:0;width:206px;height:48px;pointer-events:none;background:url('../aset/b-menu-penanda.svg') no-repeat 0 0/206px 48px;transform-origin:50% 80%}
+.a-menuKiri__bawah{position:absolute;left:0;right:0;bottom:0;height:32px;z-index:3}
+.a-menuKiri__bawah span{position:absolute;left:19px;top:2px;font-size:12.5px;line-height:18px;white-space:nowrap;color:#C3C1D2}
+
+/* ciut: 64 px, ikon saja; letak tegak tiap menu tidak berubah */
+.a-menuKiri.is-ciut{width:64px}
+.is-ciut .a-menuKiri__logo,.is-ciut .a-menuKiri__sub,.is-ciut .a-menuKiri__labeltoko,.is-ciut .a-menuKiri__toko,.is-ciut .a-menuKiri__teks,.is-ciut .a-menuKiri__bawah span,.is-ciut .a-menuKiri__grup{visibility:hidden}
+.is-ciut .a-menuKiri__atas{width:64px}
+.is-ciut .a-menuKiri__ciut{left:18px}
+.is-ciut .a-menuKiri__gulung{scrollbar-width:none}
+.is-ciut .a-menuKiri__pelat{left:18px;width:34px;top:-1px;height:21px}
+.a-menuKiri.is-ciut .a-menuKiri__butir{width:44px;margin-left:13px}
+.is-ciut .a-menuKiri__butir>.a-menuKiri__muka,.is-ciut .a-menuKiri__butir>.a-menuKiri__fokus{width:56px;background-size:56px 48px}
+.a-menuKiri.is-ciut .a-menuKiri__butir>.a-menuKiri__ikon{left:7px}
+.a-menuKiri.is-ciut .a-menuKiri__penanda{left:10px;width:56px;background-image:url('../aset/b-menu-penanda-ciut.svg');background-size:56px 48px}
+.a-menuKiri.is-ciut .a-menuKiri__butir:not(.is-aktif):hover>.a-menuKiri__muka,.a-menuKiri.is-ciut .a-menuKiri__butir.is-sentuh>.a-menuKiri__muka{background-image:url('../aset/b-menu-ciutsentuh.svg')}
+.a-menuKiri.is-ciut .a-menuKiri__butir:not(.is-aktif):active>.a-menuKiri__muka,.a-menuKiri.is-ciut .a-menuKiri__butir.is-tekan>.a-menuKiri__muka{background-image:url('../aset/b-menu-ciuttekan.svg')}
+.a-menuKiri.is-ciut .a-menuKiri__butir>.a-menuKiri__fokus{background-image:url('../aset/b-menu-ciutfokus.svg')}
+
+/* ---------- kotakGambar: tempat menempel stiker ---------- */
+.a-kotakGambar{position:relative;display:block;width:100%;min-width:76px;margin:0;padding:0;border:0;background:none;cursor:pointer;outline:0;isolation:isolate;flex:none;user-select:none}
+.a-kotakGambar>*{position:absolute;display:block;pointer-events:none}
+.a-kotakGambar__papan{left:0;right:0;top:0;bottom:0;border-style:solid;border-color:transparent;border-width:20px;border-image:url('../aset/b-kotak-diam.svg') 20 fill stretch}
+.a-kotakGambar:hover:not(:disabled) .a-kotakGambar__papan,.a-kotakGambar--sentuh .a-kotakGambar__papan,.a-kotakGambar.is-seret .a-kotakGambar__papan{border-image-source:url('../aset/b-kotak-sentuh.svg')}
+.a-kotakGambar:active:not(:disabled) .a-kotakGambar__papan,.a-kotakGambar--tekan .a-kotakGambar__papan{border-image-source:url('../aset/b-kotak-tekan.svg')}
+.a-kotakGambar:disabled .a-kotakGambar__papan{border-image-source:url('../aset/b-kotak-mati.svg')}
+.a-kotakGambar__tepi--a,.a-kotakGambar__tepi--b{left:17px;right:17px;height:2px;background:url('../aset/b-kotak-garis-x-abu.svg') repeat-x}
+.a-kotakGambar__tepi--l,.a-kotakGambar__tepi--r{top:17px;bottom:17px;width:2px;background:url('../aset/b-kotak-garis-y-abu.svg') repeat-y}
+.a-kotakGambar__tepi--a{top:5px}.a-kotakGambar__tepi--b{bottom:5px}.a-kotakGambar__tepi--l{left:5px}.a-kotakGambar__tepi--r{right:5px}
+.a-kotakGambar:is(:hover,:active,.a-kotakGambar--sentuh,.a-kotakGambar--tekan,.is-seret):not(:disabled) :is(.a-kotakGambar__tepi--a,.a-kotakGambar__tepi--b){background-image:url('../aset/b-kotak-garis-x-pink.svg')}
+.a-kotakGambar:is(:hover,:active,.a-kotakGambar--sentuh,.a-kotakGambar--tekan,.is-seret):not(:disabled) :is(.a-kotakGambar__tepi--l,.a-kotakGambar__tepi--r){background-image:url('../aset/b-kotak-garis-y-pink.svg')}
+.a-kotakGambar:disabled :is(.a-kotakGambar__tepi--a,.a-kotakGambar__tepi--b){background-image:url('../aset/b-kotak-garis-x-mati.svg')}
+.a-kotakGambar:disabled :is(.a-kotakGambar__tepi--l,.a-kotakGambar__tepi--r){background-image:url('../aset/b-kotak-garis-y-mati.svg')}
+.a-kotakGambar__bingkai{left:0;right:0;top:0;bottom:0;border-style:solid;border-color:transparent;border-width:18px 18px 20px;border-image:url('../aset/b-kotak-bingkai.svg') 18 18 20 18 fill stretch;opacity:0}
+.a-kotakGambar__badan{left:10px;right:10px;top:8px;bottom:8px;display:flex!important;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.a-kotakGambar__cetak{position:relative;display:block;width:46px;height:46px;margin-bottom:2px}
+.a-kotakGambar--besar .a-kotakGambar__cetak{width:76px;height:76px;margin-bottom:6px}
+.a-kotakGambar__cetak img{position:absolute;left:0;top:0;width:100%;height:100%;transition:translate .2s cubic-bezier(.3,2,.5,1),rotate .2s,scale .2s;transform-origin:50% 100%}
+.a-kotakGambar:hover:not(:disabled) .a-kotakGambar__kaos,.a-kotakGambar--sentuh .a-kotakGambar__kaos{translate:0 -6px;rotate:-6deg}
+.a-kotakGambar:active:not(:disabled) .a-kotakGambar__kaos,.a-kotakGambar--tekan .a-kotakGambar__kaos{translate:0 1px;rotate:0deg;scale:1.08 .92}
+.a-kotakGambar.is-seret .a-kotakGambar__kaos{translate:0 -10px;rotate:-10deg;animation:a-lompat .5s ease-in-out infinite alternate}
+@keyframes a-lompat{from{translate:0 -4px}to{translate:0 -12px}}
+.a-kotakGambar__teks{display:block;font:800 13px/18px Nunito,"Segoe UI",sans-serif;white-space:nowrap}
+.a-kotakGambar--besar .a-kotakGambar__teks{font-size:16px;line-height:22px}
+.a-kotakGambar__ket{display:block;font:600 12.5px/17px Nunito,"Segoe UI",sans-serif;color:#565468}
+.a-kotakGambar__foto{left:12px;top:12px;width:calc(100% - 24px);height:calc(100% - 26px);object-fit:contain;opacity:0;transform-origin:50% 100%}
+.a-kotakGambar__fokus{left:-3px;right:-3px;top:-3px;bottom:-3px;border-style:solid;border-color:transparent;border-width:20px;border-image:url('../aset/b-kotak-fokus.svg') 20 stretch;opacity:0}
+.a-kotakGambar.is-isi :is(.a-kotakGambar__papan,.a-kotakGambar__badan,.a-kotakGambar__tepi){opacity:0}
+.a-kotakGambar.is-isi .a-kotakGambar__bingkai,.a-kotakGambar.is-isi .a-kotakGambar__foto{opacity:1}
+.a-kotakGambar:focus-visible .a-kotakGambar__fokus,.a-kotakGambar--fokus .a-kotakGambar__fokus,.a-kotakGambar--aktif .a-kotakGambar__fokus{opacity:1}
+.a-kotakGambar:disabled{cursor:default;color:#565468}
+
+/* ---------- jalur: label tinta ---------- */
+.a-jalur{position:relative;display:flex;align-items:center;width:100%;height:31px;min-width:120px;padding:0 15px 2px;color:#fff;font:12.5px/18px Consolas,"Cascadia Mono",monospace}
+.a-jalur__pita{position:absolute;inset:0;border-style:solid;border-color:transparent;border-width:14px 16px 15px;border-image:url('../aset/b-jalur.svg') 14 16 15 16 fill stretch}
+.a-jalur__teks{position:relative;display:block;flex:1;min-width:0;overflow:hidden;white-space:pre}
+
+/* ---------- pemisah, lencana ---------- */
+.a-pemisah{position:relative;display:block;width:100%;height:14px;flex:none;pointer-events:none}
+.a-pemisah__lubang{position:absolute;inset:0;background:url('../aset/b-pemisah.svg') repeat-x}
+.a-lencana{position:relative;display:inline-block;height:28px;padding:0 15px;font:800 12.5px/26px Nunito,"Segoe UI",sans-serif;white-space:nowrap;vertical-align:middle}
+.a-lencana__badan{position:absolute;inset:0;border-style:solid;border-color:transparent;border-width:13px 16px;border-image:url('../aset/b-lencana.svg') 13 16 fill stretch}
+.a-lencana__teks{position:relative}
+
+/* ---------- pesan: kartu permen + satu stiker ---------- */
+.a-pesan{position:relative;display:block;width:100%;margin-top:6px}
+.a-pesan__kartu{position:absolute;left:0;right:0;top:0;bottom:0;border-style:solid;border-color:transparent;border-width:20px;border-image:url('../aset/b-pesan-biasa.svg') 20 fill stretch}
+.a-pesan__teks{position:relative;margin:0;padding:7px 62px 7px 16px;min-height:52px;display:flex;flex-direction:column;justify-content:center;font:700 13.5px/19px Nunito,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+.a-pesan .a-pesan__cap{position:absolute;right:9px;top:50%;width:44px;height:44px;margin-top:-22px;rotate:8deg}
+.a-pesan .a-pesan__lepas{position:absolute;right:9px;top:50%;width:48px;height:44px;margin-top:-22px;opacity:0}
+.a-pesan--masalah .a-pesan__kartu{border-image-source:url('../aset/b-pesan-masalah.svg')}
+.a-pesan.a-pesan--masalah .a-pesan__cap{opacity:0}
+.a-pesan.a-pesan--masalah .a-pesan__lepas{opacity:1}
+
+/* ---------- progres: dachshund memanjang di atas pita ukur ---------- */
+.a-progres{--v:0;display:inline-block;width:270px}
+.a-progres__panggung{position:relative;width:100%;height:172px}
+.a-progres__panggung>*{position:absolute;display:block}
+.a-progres__pita{left:0;right:0;top:118px;height:50px;border-style:solid;border-color:transparent;border-width:20px 22px 22px;border-image:url('../aset/b-progres-pita.svg') 20 22 22 22 fill stretch}
+.a-progres__garis{left:14px;right:14px;top:144px;height:12px;background:url('../aset/b-progres-garis.svg') repeat-x}
+.a-progres .a-progres__ekor{left:0;top:40px;width:62px;height:100px}
+.a-progres__badan{left:40px;top:40px;height:100px;width:calc(36px + (100% - 132px) * var(--v));background:repeat-x 0 0}
+.a-progres__badan{background-image:url('../aset/b-jejak-badan.svg')}
+.a-progres .a-progres__kepala{left:calc(46px + (100% - 132px) * var(--v));top:40px;width:86px;height:100px}
+.a-progres__panggung>.a-progres__kepala--senang{opacity:0}
+.a-progres.is-penuh .a-progres__kepala--senang{opacity:1}
+.a-progres .a-progres__label{left:50%;margin-left:-48px;top:2px;width:96px;height:40px}
+.a-progres__panggung>.a-progres__angka{left:50%;margin-left:-40px;top:9px;width:80px;text-align:center;color:#fff;font:800 17px/24px Nunito,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.a-progres .a-progres__cap{right:4px;top:0;width:48px;height:48px;rotate:10deg;opacity:0}
+.a-progres.is-penuh .a-progres__cap{opacity:1}
+.a-progres__teks{text-align:center;font:800 13.5px/20px Nunito,"Segoe UI",sans-serif;margin-top:2px}
+
+.a-menuKiri--mati,.a-jalur--mati,.a-pesan--mati,.a-progres--mati,.a-lencana--mati,.a-pemisah--mati,.a-panel--mati .a-panel__kepala{opacity:.55}
+
+@media (prefers-reduced-motion:reduce){
+  .a-menuKiri,.a-menuKiri *,.a-panel *,.a-kotakGambar *,.a-jalur *,.a-pesan *,.a-progres *,.a-latar *{transition:none!important;animation:none!important}
+}

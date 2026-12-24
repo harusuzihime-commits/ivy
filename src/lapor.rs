@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.4.3", "24 Des 2026"),
     ("1.4.2", "23 Des 2026"),
     ("1.4.1", "22 Des 2026"),
     ("1.4.0", "22 Des 2026"),
@@ -38,6 +39,17 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.4.3",
+        &[
+            "Pola Kemeja Lebar diperbarui (Revisi dan Anak, biasa dan hemat): lengan lebih sempit, kerah disesuaikan. Setelan desain lama tetap terpakai.",
+            "Pola Kemeja Lebar lama dan Kemeja Lebar Lekuk dihapus. Kemeja Lebar dewasa dan anak sekarang satu pilihan Model.",
+            "Tema baru: Anime. Tombol jaket kulit bergesper emas dan bola voli, gambar latarnya kamu pilih sendiri.",
+            "Saat Ivy dipasang atau diperbarui, sekarang ada bilah progres sampai Ivy terbuka lagi.",
+            "Update tidak langsung menyerah kalau antivirus sedang memeriksa file pemasang. Ivy menunggu lalu mencoba lagi.",
+            "Kalau update tetap gagal, Ivy menyebut alasannya dan ada tombol Unduh lewat browser.",
+        ],
+    ),
     (
         "1.4.2",
         &[

@@ -113,7 +113,7 @@ const fn hx(h: u32) -> Color32 {
 }
 
 #[rustfmt::skip]
-pub static PALET: [Palet; 11] = [
+pub static PALET: [Palet; 12] = [
     Palet { jenis: Tema::Neo, id: "neo", nama: "Neo Brutalism", ket: "Garis tebal, gaya asli Ivy", sorak: "SELESAI!", tinta: hx(0x0A0A0A), panel: hx(0xFFFFFF), latar: hx(0xE9E9E6), judul: hx(0x0A0A0A), redup: hx(0x555555), redup_latar: hx(0x555555), merah: hx(0xE03A2F), jingga: hx(0xB85C00), aksen: hx(0xD4FF1E), kuat: hx(0x9B5CFF), muda: hx(0xE6D9FF), hijau: hx(0x7DF09B), pink: hx(0xFFA6CF), bayang: hx(0x0A0A0A), lunak: hx(0xF4F4F1), side: hx(0x0A0A0A), side_teks: hx(0xFFFFFF), side_redup: hx(0x8A8A8A), side_lunak: hx(0x1C1C1C), side_aktif: hx(0x9B5CFF), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0xD4FF1E), tombol: hx(0xD4FF1E), tombol_teks: hx(0x0A0A0A), r: 2, rk: 2, tebal: 2.0, skala: 1.0, alas_maskot: 0.0, pemandangan: None, maskot: None, ikon: None },
     Palet { jenis: Tema::Neo, id: "balok", nama: "Neo V.2", ket: "Balok tebal di papan pasak", sorak: "SELESAI!", tinta: hx(0x111014), panel: hx(0xFFFDF5), latar: hx(0xEFE6D2), judul: hx(0x111014), redup: hx(0x55505C), redup_latar: hx(0x55505C), merah: hx(0xB3261E), jingga: hx(0xB85C00), aksen: hx(0xD4FF1E), kuat: hx(0x9B5CFF), muda: hx(0xE6D9FF), hijau: hx(0x7DF09B), pink: hx(0xFFA6CF), bayang: hx(0x111014), lunak: hx(0xF2EDE0), side: hx(0x221C2E), side_teks: hx(0xFFFDF5), side_redup: hx(0xBDB4CC), side_lunak: hx(0x3A3150), side_aktif: hx(0xD4FF1E), side_aktif_teks: hx(0x111014), side_aksen: hx(0xD4FF1E), tombol: hx(0xD4FF1E), tombol_teks: hx(0x111014), r: 2, rk: 2, tebal: 2.0, skala: 1.0, alas_maskot: 0.0, pemandangan: None, maskot: None, ikon: None },
     Palet { jenis: Tema::Kucing, id: "kucing", nama: "Geng Kucing", ket: "Tombol bertelinga, kucing melirik", sorak: "MEONG!", tinta: hx(0x2B2233), panel: hx(0xFFFDFA), latar: hx(0x1F5A57), judul: hx(0xFFF6E6), redup: hx(0x6A5F72), redup_latar: hx(0xD5EDE4), merah: hx(0xC4283A), jingga: hx(0xA34A00), aksen: hx(0xFFB36F), kuat: hx(0xB8325F), muda: hx(0xFFD9E4), hijau: hx(0xB9ECC8), pink: hx(0xFFB3C9), bayang: hx(0x2B2233), lunak: hx(0xF3EBE6), side: hx(0x1C5552), side_teks: hx(0xFFF3EA), side_redup: hx(0xBFE0D6), side_lunak: hx(0x2E6F6A), side_aktif: hx(0xFF9A4D), side_aktif_teks: hx(0x2B2233), side_aksen: hx(0xFF9A4D), tombol: hx(0xFF9A4D), tombol_teks: hx(0x2B2233), r: 14, rk: 8, tebal: 2.5, skala: 0.74, alas_maskot: 74.0, pemandangan: Some(&crate::tema_aset::KUCING_LATAR), maskot: Some(&crate::tema_aset::KUCING_HIAS), ikon: Some(crate::tema_aset::KUCING_IKON) },
@@ -125,9 +125,10 @@ pub static PALET: [Palet; 11] = [
     Palet { jenis: Tema::Alien, id: "alien", nama: "Stasiun Alien", ket: "Halte fajar dan piring terbang", sorak: "TERKIRIM!", tinta: hx(0x2B2147), panel: hx(0xFFF8EC), latar: hx(0xCDBDF2), judul: hx(0x2B2147), redup: hx(0x5D5478), redup_latar: hx(0x2B2147), merah: hx(0xA32C2C), jingga: hx(0x8F4A12), aksen: hx(0xFFE57A), kuat: hx(0x14706A), muda: hx(0xDDEFE6), hijau: hx(0x8FE3B0), pink: hx(0xFFC2A8), bayang: hx(0x3D2F66), lunak: hx(0xF3EADD), side: hx(0x3D2F66), side_teks: hx(0xFFF8EC), side_redup: hx(0xC9BFE6), side_lunak: hx(0x55447F), side_aktif: hx(0xFFE57A), side_aktif_teks: hx(0x2B2147), side_aksen: hx(0xFFE57A), tombol: hx(0xB8432F), tombol_teks: hx(0xFFF8EC), r: 4, rk: 6, tebal: 1.5, skala: 0.74, alas_maskot: 58.0, pemandangan: Some(&crate::tema_aset::ALIEN_LATAR), maskot: Some(&crate::tema_aset::ALIEN_HIAS), ikon: Some(crate::tema_aset::ALIEN_IKON) },
     Palet { jenis: Tema::Saku, id: "stiker", nama: "Lembar Stiker", ket: "Stiker imut di panel warna permen", sorak: "HORE!", tinta: hx(0x1E1B33), panel: hx(0xFCFCFE), latar: hx(0xE6E6EC), judul: hx(0x1E1B33), redup: hx(0x3F3B57), redup_latar: hx(0x55526B), merah: hx(0x8E0F2C), jingga: hx(0x7A3200), aksen: hx(0xF8D44C), kuat: hx(0xD12A7A), muda: hx(0xF6D3E6), hijau: hx(0x93EBB0), pink: hx(0xF68DC2), bayang: hx(0x9D9BB0), lunak: hx(0xF1F1F6), side: hx(0xFCFCFE), side_teks: hx(0x1E1B33), side_redup: hx(0x55526B), side_lunak: hx(0xF1F1F6), side_aktif: hx(0x1E1B33), side_aktif_teks: hx(0xFFFFFF), side_aksen: hx(0x1E1B33), tombol: hx(0xD12A7A), tombol_teks: hx(0xFFFFFF), r: 14, rk: 9, tebal: 2.0, skala: 0.74, alas_maskot: 0.0, pemandangan: None, maskot: None, ikon: None },
     Palet { jenis: Tema::Saku, id: "liburan", nama: "Pinguin Liburan", ket: "Papan bandara dan pinguin selancar", sorak: "MENDARAT!", tinta: hx(0x15161C), panel: hx(0xF0F1F6), latar: hx(0xFFFFFF), judul: hx(0x15161C), redup: hx(0x595C6B), redup_latar: hx(0x595C6B), merah: hx(0xB3261E), jingga: hx(0xA34A00), aksen: hx(0xFBCB3C), kuat: hx(0x1C66B4), muda: hx(0xD3E9FA), hijau: hx(0xA9E3B5), pink: hx(0xFBC0DB), bayang: hx(0x9A9DAD), lunak: hx(0xE4E5EC), side: hx(0x15161C), side_teks: hx(0xFFFFFF), side_redup: hx(0xB4B7C6), side_lunak: hx(0x2A2C37), side_aktif: hx(0xFBCB3C), side_aktif_teks: hx(0x15161C), side_aksen: hx(0xFBCB3C), tombol: hx(0xF2602C), tombol_teks: hx(0x15161C), r: 12, rk: 8, tebal: 2.0, skala: 0.74, alas_maskot: 0.0, pemandangan: None, maskot: None, ikon: None },
+    Palet { jenis: Tema::Saku, id: "anime", nama: "Anime", ket: "Jaket kulit, bola voli, latar pilihanmu", sorak: "SMASH!", tinta: hx(0x1D1B29), panel: hx(0xFFFCFA), latar: hx(0x2A62B2), judul: hx(0xFFFFFF), redup: hx(0x565468), redup_latar: hx(0xE6EEFA), merah: hx(0xB3132F), jingga: hx(0x9A4300), aksen: hx(0xEDB74A), kuat: hx(0xB51F45), muda: hx(0xFFDCE6), hijau: hx(0xA9E0DC), pink: hx(0xF792AE), bayang: hx(0x1D1B29), lunak: hx(0xF4EFF2), side: hx(0x2B2C3A), side_teks: hx(0xFFFCFA), side_redup: hx(0xC3C1D2), side_lunak: hx(0x3D4054), side_aktif: hx(0xF792AE), side_aktif_teks: hx(0x1D1B29), side_aksen: hx(0xF792AE), tombol: hx(0x2B2C3A), tombol_teks: hx(0xFFFFFF), r: 9, rk: 7, tebal: 2.0, skala: 0.74, alas_maskot: 0.0, pemandangan: None, maskot: None, ikon: None },
 ];
 
-const FONT_TEMA: [(&str, &[u8]); 8] = [
+const FONT_TEMA: [(&str, &[u8]); 9] = [
     ("kucing", include_bytes!("../assets/tema/IvyKucing.ttf")),
     ("beruang", include_bytes!("../assets/tema/IvyBeruang.ttf")),
     ("gelap", include_bytes!("../assets/tema/IvyGelap.ttf")),
@@ -136,6 +137,7 @@ const FONT_TEMA: [(&str, &[u8]); 8] = [
     ("alien", include_bytes!("../assets/tema/IvyAlien.ttf")),
     ("stiker", include_bytes!("../assets/tema/IvyStiker.ttf")),
     ("liburan", include_bytes!("../assets/tema/IvyLiburan.ttf")),
+    ("anime", include_bytes!("../assets/tema/IvyAnime.ttf")),
 ];
 
 static AKTIF: AtomicUsize = AtomicUsize::new(0);
@@ -426,6 +428,23 @@ pub fn info(ui: &mut egui::Ui, teks: &str) {
         ui.set_max_width(340.0);
         ui.label(RichText::new(teks).color(hitam()));
     });
+}
+
+/// Alas gelap untuk teks yang berdiri di atas gambar latar pilihan pemakai (tema Anime).
+pub fn alas_gelap() -> Option<Color32> {
+    (pal().id == "anime").then(|| Color32::from_rgba_unmultiplied(18, 17, 28, 178))
+}
+
+/// Label yang tetap terbaca di atas gambar latar. Di dalam panel atau di tema lain: label biasa.
+pub fn label_latar(ui: &mut egui::Ui, teks: RichText) {
+    match alas_gelap().filter(|_| DI_LATAR.get()) {
+        Some(w) => {
+            egui::Frame::new().fill(w).corner_radius(7).inner_margin(egui::Margin::symmetric(11, 6)).show(ui, |ui| ui.label(teks));
+        }
+        None => {
+            ui.label(teks);
+        }
+    }
 }
 
 /// Judul kapital, kecuali tema berkulit yang hurufnya sudah berwatak sendiri.

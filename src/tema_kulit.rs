@@ -30,7 +30,8 @@ pub fn tombol(ui: &mut Ui, k: &Kulit, nama: &str, aktif: bool, teks: &str) -> bo
     let kp = k.komponen(nama).unwrap();
     let f = huruf(kp.teks.first().map_or(14.0, |t| t.f));
     let g = ui.painter().layout_no_wrap(teks.to_string(), f, Color32::PLACEHOLDER);
-    let tepi = if nama == "utama" { 30.0 } else { 23.0 };
+    // tombol tema Anime diapit bola dan gesper
+    let tepi = if nama == "utama" && pal().id == "anime" { 39.0 } else if nama == "utama" { 30.0 } else { 23.0 };
     let min = if nama == "utama" { 126.0 } else { 76.0 };
     let (r, resp) = ui.allocate_exact_size(vec2((g.size().x + tepi * 2.0).max(min), kp.ukuran[1]), if aktif { Sense::click() } else { Sense::hover() });
     let b = Bobot::dari(ui.ctx(), &resp, aktif, false);
@@ -184,7 +185,7 @@ fn di_atas<R>(ui: &mut Ui, isi: impl FnOnce(&mut Ui) -> R) -> R {
 
 pub fn angka<N: Numeric>(ui: &mut Ui, k: &Kulit, nilai: &mut N, laju: f64, batas: Option<RangeInclusive<N>>, desimal: Option<usize>, akhiran: &str) -> Response {
     let kp = k.komponen("angka").unwrap();
-    let tombol = matches!(pal().id, "stiker" | "liburan");
+    let tombol = matches!(pal().id, "stiker" | "liburan" | "anime");
     let jarak = batas.as_ref().map_or((f64::MIN, f64::MAX), |b| (b.start().to_f64(), b.end().to_f64()));
     let langkah = if N::INTEGRAL { 1.0 } else { desimal.map_or(laju, |n| 10f64.powi(-(n as i32))) }.max(1e-6);
     let (r, _) = ui.allocate_exact_size(vec2(kp.ukuran[0], kp.ukuran[1]), Sense::hover());

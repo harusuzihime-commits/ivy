@@ -138,6 +138,7 @@ pub struct App {
     suasana: Option<(&'static str, f64)>,
     antri_tadi: bool,
     sorak: Option<f64>,
+    galat_latar: String,
 }
 
 #[derive(Default)]
@@ -195,6 +196,7 @@ impl App {
             suasana: None,
             antri_tadi: false,
             sorak: None,
+            galat_latar: String::new(),
             apa_baru: None,
         };
         let mut app = app;
@@ -202,6 +204,9 @@ impl App {
         {
             if let Ok(t) = std::env::var("IVY_TEMA") {
                 app.setelan.tampilan.tema = t;
+            }
+            if let Ok(t) = std::env::var("IVY_LATAR") {
+                app.setelan.tampilan.latar_gambar = t;
             }
             app.hal = match std::env::var("IVY_HAL").as_deref() {
                 Ok("tampilan") => Hal::Tampilan,
@@ -261,7 +266,7 @@ impl App {
         let tampak = (1.0 - ciut * 2.0).clamp(0.0, 1.0);
         ui.add_space(18.0);
         ui.horizontal(|ui| {
-            if ciut < 0.5 && tema::pal().id == "stiker" {
+            if ciut < 0.5 && matches!(tema::pal().id, "stiker" | "anime") {
                 // tulisannya duduk di tengah stiker kuning
                 let (r, _) = ui.allocate_exact_size(Vec2::new(100.0, 38.0), Sense::hover());
                 ui.painter().text(egui::pos2(ui.max_rect().left() + 47.0, r.center().y + 1.0), egui::Align2::CENTER_CENTER, "IVY", tema::f_judul(38.0), tema::side_teks().gamma_multiply(tampak));
@@ -333,7 +338,7 @@ impl App {
         ];
         let sisa = (ui.available_height() - if self.antrian.lock().unwrap().jalan { 110.0 } else { 70.0 }).max(120.0);
         egui::ScrollArea::vertical().id_salt("menu-samping").max_height(sisa).auto_shrink([false, true]).show(ui, |ui| {
-        if matches!(tema::pal().id, "stiker" | "liburan") {
+        if matches!(tema::pal().id, "stiker" | "liburan" | "anime") {
             ui.add_space(5.0); // papan judul pertama lebih tinggi dari tulisannya, jangan terpotong
         }
         for (judul, isi) in grup {
@@ -1115,7 +1120,7 @@ fn mulai_update(st: &update::Bersama, ctx: &egui::Context, r: &update::Rilis) {
         match hasil {
             Ok(_) => ctx2.send_viewport_cmd(egui::ViewportCommand::Close),
             Err(e) => {
-                lapor::catat(format!("Update gagal: {e}"));
+                lapor::error(format!("Update gagal: {e:#}"));
                 tulis(update::Status::GagalUnduh(r.clone(), e.to_string()));
             }
         }
@@ -1183,6 +1188,9 @@ impl App {
                                 mulai_update(&self.update, ctx, r);
                             }
                         }
+                        if gagal && tema::tombol(ui, "Unduh lewat browser") {
+                            lapor::buka_url(&update::halaman_rilis());
+                        }
                         if tema::tombol(ui, "Nanti") {
                             self.popup_nanti = true;
                         }
@@ -1237,9 +1245,14 @@ fn hal_tentang(ui: &mut egui::Ui, st: &update::Bersama, ctx: &egui::Context) {
             update::Status::GagalUnduh(r, e) => {
                 ui.label(format!("Versi {} belum terpasang: {e}.", r.versi));
                 ui.add_space(6.0);
-                if tema::tombol_utama(ui, true, "Coba lagi") {
-                    mulai_update(st, ctx, r);
-                }
+                ui.horizontal(|ui| {
+                    if tema::tombol_utama(ui, true, "Coba lagi") {
+                        mulai_update(st, ctx, r);
+                    }
+                    if tema::tombol(ui, "Unduh lewat browser") {
+                        lapor::buka_url(&update::halaman_rilis());
+                    }
+                });
             }
             update::Status::Gagal(e) => {
                 ui.label(format!("Belum tahu ada versi baru atau tidak: {e}."));
@@ -1319,6 +1332,7 @@ impl App {
         let t = &self.setelan.tampilan;
         tema::pakai(ctx, &t.tema, !t.tanpa_animasi);
         ctx.set_zoom_factor([0.9, 1.0, 1.12][t.ukuran.min(2)]);
+        self.galat_latar = tema_hidup::atur_dinding(ctx, &t.latar_gambar, t.latar_redup, t.latar_buram).err().unwrap_or_default();
     }
 
     fn hal_tampilan(&mut self, ui: &mut egui::Ui) {
@@ -1339,6 +1353,40 @@ impl App {
             });
         });
         ui.add_space(10.0);
+        if tema::pal().id == "anime" {
+            tema::kotak(ui, |ui| {
+                tema::sub(ui, "Gambar latar");
+                let t = &mut self.setelan.tampilan;
+                ui.horizontal(|ui| {
+                    if tema::tombol(ui, "Pilih gambar latar") {
+                        if let Some(p) = pilih_gambar(false).into_iter().next() {
+                            t.latar_gambar = p.display().to_string();
+                            ubah = true;
+                        }
+                    }
+                    if !t.latar_gambar.is_empty() && tema::tombol(ui, "Pakai latar bawaan") {
+                        t.latar_gambar.clear();
+                        ubah = true;
+                    }
+                });
+                let nama = Path::new(&t.latar_gambar).file_name().map(|n| n.to_string_lossy().to_string());
+                ui.label(RichText::new(nama.unwrap_or_else(|| "Sekarang memakai pantai bawaan. Gambar yang kamu pilih hanya dipakai di PC ini.".into())).color(tema::redup()));
+                if !self.galat_latar.is_empty() {
+                    ui.colored_label(tema::merah(), &self.galat_latar);
+                }
+                if !t.latar_gambar.is_empty() {
+                    egui::Grid::new("latar-pilihan").num_columns(2).show(ui, |ui| {
+                        for (nama, v, maks) in [("Redupkan", &mut t.latar_redup, 0.8f32), ("Buramkan", &mut t.latar_buram, 1.0)] {
+                            ui.label(nama);
+                            let r = tema::geser(ui, v, 0.0..=maks, 2, "");
+                            ubah |= r.drag_stopped() || (r.changed() && !r.dragged());
+                            ui.end_row();
+                        }
+                    });
+                }
+            });
+            ui.add_space(10.0);
+        }
         tema::kotak(ui, |ui| {
             tema::sub(ui, "Tema");
             ui.add_space(6.0);
@@ -1490,6 +1538,11 @@ impl App {
         let terang = if tema::pal().jenis == tema::Tema::Penjahit { tema::pal().panel } else { tema::pal().judul };
         let (w1, w2) = if k { (terang, terang) } else { (tema::side_teks(), tema::side_aksen()) };
         let naik = if k { 0.72 } else { 1.0 };
+        let kanan = if tema::alas_gelap().is_some() { kanan - Vec2::new(14.0, 16.0) } else { kanan };
+        if let Some(w) = tema::alas_gelap() {
+            let l = pj.layout_no_wrap(tema::kap(&self.setelan.toko().nama), tema::f_judul(34.0 * naik), Color32::WHITE).size().x.max(130.0);
+            pj.rect_filled(egui::Rect::from_min_max(kanan + Vec2::new(-l - 18.0, -18.0), kanan + Vec2::new(12.0, 78.0 * naik + 18.0)), 9.0, w.gamma_multiply(a3));
+        }
         pj.text(kanan, egui::Align2::RIGHT_CENTER, "TOKO AKTIF", tema::f_tebal(11.0), w1.gamma_multiply(if k { 0.85 } else { 0.6 }).gamma_multiply(a3));
         pj.text(kanan + Vec2::new(0.0, 34.0 * naik + (1.0 - a3) * 20.0), egui::Align2::RIGHT_CENTER, tema::kap(&self.setelan.toko().nama), tema::f_judul(34.0 * naik), w1.gamma_multiply(a3));
         let antri = if tot == 0 { "ANTRIAN KOSONG".to_string() } else { format!("ANTRIAN {sel}/{tot} SELESAI") };
@@ -1998,7 +2051,7 @@ impl HalLayout {
         }
         self.terima_muatan(&ui.ctx().clone(), toko, data);
         if ukuran.is_empty() {
-            ui.colored_label(tema::merah(), format!("Set pola '{}' tidak punya file ukuran di {}", self.set, folder_pola.display()));
+            tema::label_latar(ui, RichText::new(format!("Set pola '{}' tidak punya file ukuran di {}", self.set, folder_pola.display())).color(tema::merah()));
             return;
         }
         let ctx = ui.ctx().clone();
@@ -2503,7 +2556,7 @@ impl HalLayout {
             let tampil = self.set_layar(data);
             if tampil != self.set {
                 ui.horizontal(|ui| {
-                    tema::lencana(ui, "Tampil REVISI", tema::stabilo());
+                    tema::lencana(ui, "Tampil BIASA", tema::stabilo());
                     tema::info(ui, &format!("Layar memakai pola '{tampil}' supaya mudah dibaca. Hasil ekspor tetap disusun '{}'. Arah motif tiap panel sama.", self.set));
                 });
             }
@@ -4115,7 +4168,7 @@ impl Banding {
             if let Some(z) = z {
                 self.zoom = z.clamp(1.0, 24.0);
             }
-            ui.label(RichText::new("Geser garis untuk membandingkan. Scroll untuk zoom, seret dengan tombol kanan untuk menggeser.").small().color(tema::redup()));
+            tema::label_latar(ui, RichText::new("Geser garis untuk membandingkan. Scroll untuk zoom, seret dengan tombol kanan untuk menggeser.").small().color(tema::redup()));
         });
     }
 }
@@ -5109,7 +5162,7 @@ impl App {
         // ---------- kartu job
         let jobs = self.antrian.lock().unwrap().jobs.clone();
         if jobs.is_empty() {
-            ui.label(RichText::new("Antrian kosong. Seret folder job ke kotak di atas.").color(tema::redup()));
+            tema::label_latar(ui, RichText::new("Antrian kosong. Seret folder job ke kotak di atas.").color(tema::redup()));
         }
         let mut hapus = None;
         for j in &jobs {

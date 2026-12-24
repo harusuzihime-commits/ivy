@@ -125,6 +125,7 @@ fn berkas(id: &str) -> Option<&'static [u8]> {
         "balok" => include_bytes!("../assets/kulit/balok.zip"),
         "stiker" => include_bytes!("../assets/kulit/stiker.zip"),
         "liburan" => include_bytes!("../assets/kulit/liburan.zip"),
+        "anime" => include_bytes!("../assets/kulit/anime.zip"),
         _ => return None,
     })
 }
