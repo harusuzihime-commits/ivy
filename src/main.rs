@@ -172,13 +172,21 @@ fn main() -> eframe::Result {
             return Ok(());
         }
         #[cfg(debug_assertions)]
+        Some("--cek-layar") => {
+            // ivy --cek-layar <gambar> <folder hasil> : gambar tiap lembar menurut layar (RGB) dan menurut ekspor (CMYK)
+            println!("{:?}", cek_layar(&PathBuf::from(&args[2]), &PathBuf::from(&args[3])));
+            return Ok(());
+        }
+        #[cfg(debug_assertions)]
         Some("--uji-ekspor") => {
             // ivy --uji-ekspor <gambar> <set> <folder hasil> <ukuran>...
             let mut toko = data::Toko::bawaan();
             toko.folder_hasil = args[4].clone();
             let m = layout::muat_mentahan(std::path::Path::new(&args[2])).expect("gambar");
             let t = std::time::Instant::now();
-            let r = app::ekspor_satu(&data::folder_data(), &toko, &args[3], &args[5..], &m, None, &Default::default(), &|s| println!("{s}"), &|_| {});
+            // IVY_ATUR: file setelan panel; kosong = tanpa setelan
+            let atur = std::env::var("IVY_ATUR").ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            let r = app::ekspor_satu(&data::folder_data(), &toko, &args[3], &args[5..], &m, None, &atur, &|s| println!("{s}"), &|_| {});
             println!("{r:?} {:.1} dtk", t.elapsed().as_secs_f32());
             return Ok(());
         }
@@ -329,6 +337,87 @@ fn cek_hemat() -> anyhow::Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+/// Tes: yang tampil di layar harus sama dengan yang diekspor. Hasilnya dibandingkan oleh skrip di luar.
+/// layar-<n>-<set>-<ukuran>.png memakai set tampilan; cetak-<n>-... memakai set ekspornya (juga HEMAT).
+#[cfg(debug_assertions)]
+fn cek_layar(gambar: &std::path::Path, keluar: &std::path::Path) -> anyhow::Result<()> {
+    use layout::AturPanel;
+    std::fs::create_dir_all(keluar)?;
+    let data = data::folder_data();
+    let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(data.join("layout_config.json"))?)?;
+    let warna = layout::Warna::baru(&data.join("profiles").join("JapanColor2001Coated.icc"))?;
+    let cetak = layout::muat_mentahan(gambar)?.sumber_cmyk(&warna)?;
+    let mut m = layout::muat_mentahan(gambar)?;
+    m.ringkas(layout::SISI_LAYAR);
+    let layar = m.sumber_rgba(1400);
+    const DPI: f64 = 16.0;
+    let kerja = |set: &str| -> anyhow::Result<()> {
+        let tampil = layout::set_tampilan(&data, set).unwrap_or_else(|| set.to_string());
+        let dasar: std::collections::HashMap<String, AturPanel> = serde_json::from_str(&std::fs::read_to_string(data.join("pola").join(&tampil).join("atur_bawaan.json"))?)?;
+        for size in layout::ukuran_tersedia(&data.join("pola").join(set)) {
+            for kasus in 0..3 {
+                let mut atur = dasar["*"].clone();
+                let mut nama: Vec<String> = atur.keys().cloned().collect();
+                nama.sort();
+                for (i, n) in nama.iter().enumerate() {
+                    let a = atur.get_mut(n).unwrap();
+                    let badan = n.contains("DEPAN") || n.contains("BELAKANG");
+                    match kasus {
+                        0 => a.polos = !badan,
+                        1 => {
+                            a.polos = true;
+                            a.warna = Some([[200, 30, 40], [30, 60, 190], [30, 150, 70], [230, 190, 40], [130, 40, 150], [20, 20, 20], [240, 130, 160], [120, 90, 60]][i % 8]);
+                        }
+                        _ => {
+                            a.putar += [0.0, 25.0, -40.0, 90.0][i % 4];
+                            a.skala = [1.0, 1.4, 0.8, 1.7][i % 4];
+                            a.dx = [3.0, -4.0, 5.0, 0.0][i % 4];
+                            a.dy = [-5.0, 2.0, 0.0, 4.0][i % 4];
+                            a.balik_h = i % 3 == 1;
+                            a.balik_v = i % 5 == 2;
+                        }
+                    }
+                }
+                let buat = |s: &str, w: usize, h: usize| -> anyhow::Result<layout::Susunan> {
+                    let pola = layout::Pola::baca(&layout::jalur_pola(&data, s, &size))?;
+                    let (cfg, acuan) = layout::siapkan_set(&data, s, "default", &config, &pola, &size)?;
+                    let acuan = match acuan { Some((s, u)) => Some(layout::Pola::baca(&layout::jalur_pola(&data, &s, &u))?), None => None };
+                    layout::susun(&layout::Masukan { pola: &pola, cfg: &cfg, atur: &atur, src_w: w, src_h: h, dpi: DPI, kode: "", acuan: acuan.as_ref() })
+                };
+                let nf = format!("{kasus}-{}-{size}", set.replace(' ', "_"));
+                let a = buat(&tampil, layar.w, layar.h)?;
+                let px = layout::render_utuh(&layout::Pelukis { sus: &a, src: &layar, src2: None, tinta: layout::TINTA_RGB, tepi: layout::IsiTepi::Cermin, kubik: false });
+                image::save_buffer(keluar.join(format!("layar-{nf}.png")), &px, a.cw as u32, a.ch as u32, image::ColorType::Rgba8)?;
+                let mut e = buat(set, cetak.w, cetak.h)?;
+                if let Some(t) = layout::susun_tampilan(&data, set, "default", &config, &size, &atur, cetak.w, cetak.h, DPI, "") {
+                    layout::ikut_tampilan(&mut e, &t);
+                }
+                layout::warna_ke_cmyk(&mut e, &warna);
+                let p = layout::Pelukis { sus: &e, src: &cetak, src2: None, tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true };
+                layout::simpan_jpg_cmyk(&p, DPI as u32 as _, &warna.icc, &keluar.join(format!("cetak-{nf}.jpg")), &|_| {})?;
+                for c in e.catatan.iter().filter(|c| c.starts_with("Tidak")) {
+                    println!("{nf}: {c}");
+                }
+            }
+        }
+        Ok(())
+    };
+    let semua = data::set_pola_tersedia(&data);
+    let urut = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|sc| {
+        for _ in 0..4 {
+            sc.spawn(|| {
+                while let Some(set) = semua.get(urut.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) {
+                    if let Err(e) = kerja(set) {
+                        println!("GAGAL {set}: {e:#}");
+                    }
+                }
+            });
+        }
+    });
     Ok(())
 }
 

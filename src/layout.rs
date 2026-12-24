@@ -1668,25 +1668,25 @@ impl Sumber {
     /// pojok bisa saja kena garis motif.
     pub fn warna_latar(&self) -> [u8; 4] {
         *self.latar.get_or_init(|| {
-            let n = self.w * self.h;
-            if n == 0 {
-                return [0; 4];
-            }
-            let langkah = (n / 200_000).max(1);
-            let mut kotak: std::collections::HashMap<[u8; 4], ([u64; 4], u64)> = std::collections::HashMap::new();
-            for i in (0..n).step_by(langkah) {
-                let p = &self.px[i * 4..i * 4 + 4];
-                let e = kotak.entry([p[0] / 32, p[1] / 32, p[2] / 32, p[3] / 32]).or_default();
-                for k in 0..4 {
-                    e.0[k] += p[k] as u64;
-                }
-                e.1 += 1;
-            }
-            let (jum, c) = kotak.into_values().max_by_key(|v| v.1).unwrap_or_default();
-            let c = c.max(1);
-            [(jum[0] / c) as u8, (jum[1] / c) as u8, (jum[2] / c) as u8, (jum[3] / c) as u8]
+            let langkah = (self.w * self.h / 200_000).max(1);
+            warna_terbanyak(self.px.chunks_exact(4).step_by(langkah)).unwrap_or([0; 4])
         })
     }
+}
+
+/// Warna yang paling sering muncul (dikelompokkan kasar per 32 tingkat, lalu dirata-rata).
+fn warna_terbanyak<'a>(px: impl Iterator<Item = &'a [u8]>) -> Option<[u8; 4]> {
+    let mut kotak: std::collections::HashMap<[u8; 4], ([u64; 4], u64)> = std::collections::HashMap::new();
+    for p in px {
+        let e = kotak.entry([p[0] / 32, p[1] / 32, p[2] / 32, p[3] / 32]).or_default();
+        for k in 0..4 {
+            e.0[k] += p[k] as u64;
+        }
+        e.1 += 1;
+    }
+    // jumlah sama: kuncinya yang menentukan, supaya jawabannya selalu sama
+    let (_, (jum, c)) = kotak.into_iter().max_by_key(|(k, v)| (v.1, *k))?;
+    Some(std::array::from_fn(|k| (jum[k] / c) as u8))
 }
 
 #[derive(Clone, Copy)]
@@ -2038,7 +2038,13 @@ pub struct Mentahan {
     /// ukuran `rgb`; lebih kecil dari w x h setelah `ringkas`
     pub rw: usize,
     pub rh: usize,
+    /// warna latar, satu jawaban untuk layar dan cetak
+    latar: std::sync::OnceLock<[u8; 3]>,
 }
+
+/// Sisi terpanjang gambar yang disimpan untuk layar, dan gambar kecil tempat warna latar dihitung.
+pub const SISI_LAYAR: usize = 3200;
+const SISI_LATAR: usize = 1400;
 
 /// Baca JPG CMYK sebagai tinta (0 = kosong, 255 = penuh). None kalau bukan JPG CMYK.
 fn baca_jpg_cmyk(jalur: &Path, w: usize, h: usize) -> Option<Vec<u8>> {
@@ -2145,10 +2151,39 @@ pub fn muat_mentahan(jalur: &Path) -> Result<Mentahan> {
         rgb: rgb.into_raw(),
         w,
         h,
+        latar: Default::default(),
     })
 }
 
 impl Mentahan {
+    /// Warna latar mentahan (untuk panel polos "Latar"). Selalu dihitung dari gambar kecil yang sama. Kalau layar
+    /// dan ekspor menghitung sendiri-sendiri, motif yang hitam-putihnya hampir seimbang bisa hitam di layar
+    /// tetapi putih di cetakan.
+    pub fn latar(&self) -> [u8; 3] {
+        *self.latar.get_or_init(|| {
+            let kecil = |rgb: &[u8], w: usize, h: usize, maks: usize| {
+                let (dw, dh) = ukuran_maks(w, h, maks);
+                ((dw, dh) != (w, h)).then(|| (perkecil_rgb(rgb, w, h, dw, dh), dw, dh))
+            };
+            let satu = kecil(&self.rgb, self.rw, self.rh, SISI_LAYAR);
+            let (rgb, w, h) = satu.as_ref().map_or((&self.rgb[..], self.rw, self.rh), |s| (&s.0[..], s.1, s.2));
+            let dua = kecil(rgb, w, h, SISI_LATAR);
+            let (rgb, w, h) = dua.as_ref().map_or((rgb, w, h), |s| (&s.0[..], s.1, s.2));
+            let langkah = (w * h / 200_000).max(1);
+            let px: Vec<[u8; 4]> = rgb.chunks_exact(3).step_by(langkah).map(|p| [p[0], p[1], p[2], 255]).collect();
+            let c = warna_terbanyak(px.iter().map(|p| &p[..])).unwrap_or([255; 4]);
+            [c[0], c[1], c[2]]
+        })
+    }
+
+    /// Tinta asli mentahan CMYK di tempat-tempat yang warnanya = warna latar.
+    fn tinta_latar(&self, cmyk: &[u8]) -> Option<[u8; 4]> {
+        let l = self.latar().map(|v| v / 32);
+        let langkah = (self.w * self.h / 400_000).max(1);
+        let sama = self.rgb.chunks_exact(3).zip(cmyk.chunks_exact(4)).step_by(langkah).filter(|(r, _)| [r[0] / 32, r[1] / 32, r[2] / 32] == l);
+        warna_terbanyak(sama.map(|(_, c)| c))
+    }
+
     pub fn sumber_rgba(&self, maks: usize) -> Sumber {
         // perkecil dulu untuk pratinjau supaya cepat
         let f = (maks as f64 / self.rw.max(self.rh) as f64).min(1.0);
@@ -2164,15 +2199,15 @@ impl Mentahan {
         for p in rgb.chunks_exact(3) {
             px.extend_from_slice(&[p[0], p[1], p[2], 255]);
         }
-        Sumber::baru(w, h, px)
+        let l = self.latar();
+        Sumber { latar: [l[0], l[1], l[2], 255].into(), ..Sumber::baru(w, h, px) }
     }
 
     /// Untuk layar: simpan versi kecilnya saja. Mentahan 300 megapiksel jadi puluhan MB, bukan hampir 1 GB.
     /// Ekspor selalu membaca lagi file aslinya.
     pub fn ringkas(&mut self, maks: usize) {
-        let f = maks as f64 / self.rw.max(self.rh) as f64;
-        if f < 1.0 {
-            let (w, h) = (((self.rw as f64 * f).round() as usize).max(1), ((self.rh as f64 * f).round() as usize).max(1));
+        let (w, h) = ukuran_maks(self.rw, self.rh, maks);
+        if (w, h) != (self.rw, self.rh) {
             self.rgb = perkecil_rgb(&self.rgb, self.rw, self.rh, w, h);
             (self.rw, self.rh) = (w, h);
         }
@@ -2182,11 +2217,30 @@ impl Mentahan {
         anyhow::ensure!(self.rw == self.w && self.rh == self.h, "mentahan ringkas tidak boleh dipakai untuk cetak");
         // mentahan JPG CMYK: pakai nilai tinta aslinya apa adanya, tidak diubah sama sekali
         if let Some(px) = baca_jpg_cmyk(&self.jalur, self.w, self.h) {
-            return Ok(Sumber::baru(self.w, self.h, px));
+            let l = match self.tinta_latar(&px) {
+                Some(c) => c,
+                None => tinta_satu(warna, self.latar())?,
+            };
+            return Ok(Sumber { latar: l.into(), ..Sumber::baru(self.w, self.h, px) });
         }
         // mentahan RGB: konversi biasa lewat profil warna, tanpa aturan khusus
-        Ok(Sumber::baru(self.w, self.h, warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)?))
+        let px = warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)?;
+        Ok(Sumber { latar: tinta_satu(warna, self.latar())?.into(), ..Sumber::baru(self.w, self.h, px) })
     }
+}
+
+/// Ukuran setelah sisi terpanjang dibatasi `maks` (tidak pernah memperbesar).
+fn ukuran_maks(w: usize, h: usize, maks: usize) -> (usize, usize) {
+    let f = maks as f64 / w.max(h).max(1) as f64;
+    if f >= 1.0 {
+        return (w, h);
+    }
+    (((w as f64 * f).round() as usize).max(1), ((h as f64 * f).round() as usize).max(1))
+}
+
+fn tinta_satu(warna: &Warna, rgb: [u8; 3]) -> Result<[u8; 4]> {
+    let c = warna.rgb_ke_cmyk(&rgb, 1, 1)?;
+    Ok([c[0], c[1], c[2], c[3]])
 }
 
 /// Ukuran yang tersedia di satu set pola, urut S..4XL.

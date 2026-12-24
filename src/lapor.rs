@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.4.4", "24 Des 2026"),
     ("1.4.3", "24 Des 2026"),
     ("1.4.2", "23 Des 2026"),
     ("1.4.1", "22 Des 2026"),
@@ -39,6 +40,13 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.4.4",
+        &[
+            "Layout: panel polos dengan warna Latar sekarang selalu sama antara layar dan hasil ekspor. Sebelumnya, di motif yang dua warnanya hampir seimbang, lengan bisa hitam di layar tapi putih di file cetak.",
+            "Kalau pernah ekspor dengan warna Latar, cek lagi filenya sebelum dicetak.",
+        ],
+    ),
     (
         "1.4.3",
         &[

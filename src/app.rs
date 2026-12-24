@@ -1709,7 +1709,7 @@ enum Muatan {
 /// Buka mentahan untuk layar: cukup versi 3200 px, ekspor membaca file aslinya lagi.
 fn muat_layar(p: &Path) -> anyhow::Result<(Mentahan, Sumber)> {
     let mut m = layout::muat_mentahan(p)?;
-    m.ringkas(3200);
+    m.ringkas(layout::SISI_LAYAR);
     let prev = m.sumber_rgba(1400);
     Ok((m, prev))
 }
@@ -2691,7 +2691,9 @@ impl HalLayout {
                 });
                 ui.add_space(6.0);
                 tema::label(ui, "Pilih sendiri");
-                let mut w = a.warna.unwrap_or_else(|| palet.first().copied().unwrap_or([255, 255, 255]));
+                // titik di roda = warna yang benar-benar dipakai, juga saat "Latar" yang terpilih
+                let asal = if a.sumber == 1 { self.mentahan2.as_ref().or(self.mentahan.as_ref()) } else { self.mentahan.as_ref() };
+                let mut w = a.warna.unwrap_or_else(|| asal.map_or([255; 3], |m| m.latar()));
                 if tema::roda_warna(ui, &mut w) {
                     a.warna = Some(w);
                 }
