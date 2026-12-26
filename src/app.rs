@@ -5447,8 +5447,11 @@ pub fn kerjakan_job(
     } else {
         log("Tanpa mockup acuan: motif menutup panel dengan rasio pas.".into());
     }
-    let m2 = match cari_mentahan2(&job.mentahan) {
-        Some(p) => Some(layout::muat_mentahan(&p)?),
+    let m2 = match cari_belakang(&job.mentahan, false) {
+        Some(p) => {
+            log(format!("Motif belakang dari file {}", p.file_name().unwrap_or_default().to_string_lossy()));
+            Some(layout::muat_mentahan(&p)?)
+        }
         None => None,
     };
     if m2.is_some() {
@@ -5463,25 +5466,37 @@ pub fn kerjakan_job(
     ekspor_satu(data, toko, set, sizes, &m, m2.as_ref(), &atur, log, prog)
 }
 
-/// Mentahan kedua di folder yang sama: "<nama> 2", "<nama> bel", "<nama> belakang", "<nama>_back", dst.
+/// Mentahan kedua di folder yang sama: "<nama> 2", "<nama> bel", "<nama>_back", dst.
+/// Dipakai halaman yang menampilkan hasilnya (Layout Pola, Mockup).
 fn cari_mentahan2(utama: &Path) -> Option<PathBuf> {
-    let a = utama.file_stem()?.to_string_lossy().to_lowercase();
+    cari_belakang(utama, true)
+}
+
+/// `angka` = "<nama> 2" ikut dianggap motif belakang. Antrian otomatis tidak memakainya: di folder berisi
+/// banyak desain, file bernomor bisa desain lain dan tidak ada yang melihat hasilnya sebelum diekspor.
+fn cari_belakang(utama: &Path, angka: bool) -> Option<PathBuf> {
+    let a = utama.file_stem()?.to_string_lossy().trim().to_lowercase();
     let dir = utama.parent()?;
     let mut calon: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
         .flatten()
         .map(|e| e.path())
         .filter(|f| f != utama && alat::adalah_gambar(f) && jenis_mockup(f).is_none())
-        .filter(|f| {
-            let b = f.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-            match b.strip_prefix(&a) {
-                Some(sisa) => matches!(sisa.trim_matches(|c: char| c == ' ' || c == '_' || c == '-' || c == '(' || c == ')'), "2" | "bel" | "blk" | "belakang" | "back" | "b"),
-                None => false,
-            }
-        })
+        .filter(|f| akhiran_belakang(&a, &f.file_stem().map(|s| s.to_string_lossy().trim().to_lowercase()).unwrap_or_default(), angka))
         .collect();
     calon.sort();
     calon.into_iter().next()
+}
+
+/// Apakah `b` = `a` + tanda motif belakang. "XLP722" dan "XLP72(2)" (unduhan ganda) bukan pasangan "XLP72".
+fn akhiran_belakang(a: &str, b: &str, angka: bool) -> bool {
+    let Some(sisa) = b.strip_prefix(a) else { return false };
+    let isi = sisa.trim_matches([' ', '_', '-', '(', ')']);
+    match isi {
+        "bel" | "blk" | "belakang" | "back" => true,
+        "2" | "b" => angka && sisa.starts_with([' ', '_', '-']) && !sisa.contains('('),
+        _ => false,
+    }
 }
 
 /// Setelan panel dari mockup acuan: satu skala untuk semua panel, geser badan depan & belakang,

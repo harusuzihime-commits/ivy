@@ -218,6 +218,8 @@ pub struct Mockup {
     latar: Option<(Vec<String>, Option<Latar>)>,
     /// smart object latar/background (bukan tempat motif)
     uid_latar: std::collections::HashSet<String>,
+    /// layer yang disembunyikan Ivy (di PSD-nya tampil)
+    disembunyikan: Vec<usize>,
 }
 
 /// Selisih gambar jadi Photoshop dengan render Ivy (motif asli) di luar area motif, per kanal RGB.
@@ -355,7 +357,7 @@ impl Mockup {
                 peringatan.push(format!("Layer \"{}\": mode blend {} dianggap Normal", ly.nama, String::from_utf8_lossy(&ly.blend)));
             }
         }
-        Ok(Mockup { doc, pohon, uid_motif, peringatan, geser_layer: HashMap::new(), warna_layer: HashMap::new(), simpan_sumber: Default::default(), simpan_bayangan: Default::default(), simpan_mask: Default::default(), simpan_kecil: Default::default(), latar: None, uid_latar })
+        Ok(Mockup { doc, pohon, uid_motif, peringatan, geser_layer: HashMap::new(), warna_layer: HashMap::new(), simpan_sumber: Default::default(), simpan_bayangan: Default::default(), simpan_mask: Default::default(), simpan_kecil: Default::default(), latar: None, uid_latar, disembunyikan: Vec::new() })
     }
 
     /// Layer smart object yang bisa diganti motif: (indeks layer, nama, kotak x0 y0 x1 y1).
@@ -584,6 +586,41 @@ impl Mockup {
     }
 
     /// gabungan bawaan Photoshop (RGB), kalau ada
+    /// Tentukan sendiri layer smart object tempat motif (tanpa ini Ivy menebak yang paling banyak dipakai).
+    pub fn pilih_motif(&mut self, nama: &str) -> bool {
+        let cocok = |l: &&crate::psd::Layer| l.nama == nama && l.slot.is_some();
+        let Some(uid) = self.doc.layers.iter().filter(|l| !l.sembunyi).find(cocok).or_else(|| self.doc.layers.iter().find(cocok)).and_then(|l| l.slot.as_ref()).map(|s| s.uid.clone()) else { return false };
+        self.uid_latar.remove(&uid);
+        self.uid_motif = uid;
+        self.latar = None;
+        true
+    }
+
+    /// Sembunyikan layer `nama` yang satu grup dengan layer `dekat`. false = tidak ketemu.
+    pub fn sembunyikan(&mut self, nama: &str, dekat: &str) -> bool {
+        fn cari(simpul: &[Simpul], doc: &Doc, nama: &str, dekat: &str) -> Option<usize> {
+            let no = |s: &Simpul| match s {
+                Simpul::Layer(i) | Simpul::Grup(i, _) => *i,
+            };
+            if simpul.iter().any(|s| doc.layers[no(s)].nama == dekat) {
+                if let Some(i) = simpul.iter().rev().map(no).find(|&i| doc.layers[i].nama == nama) {
+                    return Some(i);
+                }
+            }
+            simpul.iter().rev().find_map(|s| match s {
+                Simpul::Grup(_, anak) => cari(anak, doc, nama, dekat),
+                _ => None,
+            })
+        }
+        let Some(i) = cari(&self.pohon, &self.doc, nama, dekat) else { return false };
+        if !self.doc.layers[i].sembunyi {
+            self.doc.layers[i].sembunyi = true;
+            self.disembunyikan.push(i);
+            self.latar = None;
+        }
+        true
+    }
+
     pub fn gabungan_ps(&self) -> Result<Option<Vec<u8>>> {
         self.doc.gabungan()
     }
@@ -677,7 +714,12 @@ impl Mockup {
         if ps.chunks_exact(3).all(|p| p == &ps[..3]) {
             return Ok(None);
         }
-        let lama = self.render_mentah(None)?;
+        // gambar jadi Photoshop disimpan dengan layer aslinya, jadi pembandingnya juga memakai layer asli
+        let buka = |m: &mut Mockup, v: bool| m.disembunyikan.clone().into_iter().for_each(|i| m.doc.layers[i].sembunyi = v);
+        buka(self, false);
+        let lama = self.render_mentah(None);
+        buka(self, true);
+        let lama = lama?;
         let slot: Vec<usize> = (0..self.doc.layers.len()).filter(|&i| self.doc.layers[i].slot.as_ref().is_some_and(|s| isi.contains_key(&s.uid))).collect();
         let simpan_warna = std::mem::take(&mut self.warna_layer);
         let mut uji = |c: u8| {

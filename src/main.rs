@@ -12,6 +12,7 @@ mod layout;
 mod mockup;
 mod psd;
 mod po;
+mod produk;
 mod tema;
 mod tema_aset;
 mod tema_hidup;
@@ -25,6 +26,10 @@ fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
     // mode perintah (untuk uji cepat tanpa jendela)
     match args.get(1).map(|s| s.as_str()) {
+        Some(p) if p.starts_with("--produk-") => {
+            // dipakai studio produk; tetap ada di versi rilis
+            std::process::exit(if produk::perintah(&args[1..]) { 0 } else { 1 });
+        }
         Some("--po") => {
             let hari = po::baca_pilihan(&args[2]).expect("hari");
             let files: Vec<PathBuf> = args[3..].iter().map(Into::into).collect();

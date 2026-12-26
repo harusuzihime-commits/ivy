@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.4.5", "26 Des 2026"),
     ("1.4.4", "24 Des 2026"),
     ("1.4.3", "24 Des 2026"),
     ("1.4.2", "23 Des 2026"),
@@ -40,6 +41,15 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.4.5",
+        &[
+            "Antrian: panel belakang tidak lagi mengambil motif dari file bernama mirip. Sebelumnya, belakang XLP72 bisa memakai gambar XLP722, XLP72(2) atau XLP72 2 yang ada di folder yang sama.",
+            "Kalau motif belakang memang beda, beri nama berakhiran bel, blk atau back, misalnya \"XLP72 bel\". Nama file yang dipakai tertulis di log antrian.",
+            "Di Layout Pola dan Mockup, \"XLP72 2\" tetap dianggap motif belakang; \"XLP722\" dan \"XLP72(2)\" tidak lagi.",
+            "Kalau pernah ekspor lewat Antrian, cek lagi panel belakangnya sebelum dicetak.",
+        ],
+    ),
     (
         "1.4.4",
         &[
