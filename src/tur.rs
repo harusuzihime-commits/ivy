@@ -28,22 +28,35 @@ fn lama(l: &Langkah) -> f32 {
 }
 
 /// Terbaru di atas.
-const TUR: &[(&str, &[Langkah])] = &[(
-    "1.5.0",
-    &[
-        Langkah { hal: "beranda", awal: "", sorot: "nav-kalender", tunjuk: "nav-kalender", aksi: "hal:kalender", judul: "Menu baru: Kalender", isi: "Kalender event 2027, rencana tahunan, tugas dan catatan sekarang ada di Ivy." },
-        Langkah { hal: "kalender", awal: "maret", sorot: "kal-kisi", tunjuk: "kal-tanggal", aksi: "ketuk", judul: "Semua tanggal penting", isi: "Libur nasional, cuti bersama, tanggal kembar, cutoff dan gajian sudah terisi. Ketuk tanggalnya untuk melihat rinciannya." },
-        Langkah { hal: "kalender", awal: "", sorot: "kal-rincian", tunjuk: "", aksi: "ketik", judul: "Tulis tugas di tanggal itu", isi: "Ketik, lalu tekan Enter. Tugasnya langsung menempel di tanggal yang dipilih." },
-        Langkah { hal: "kalender", awal: "tab-rencana", sorot: "kal-bulan", tunjuk: "", aksi: "", judul: "Rencana setahun", isi: "Tema promo dan ide motif tiap bulan sudah disiapkan dan bisa diubah. \"Buat tugas persiapan\" menghitung mundur jadwalnya untukmu." },
-        Langkah { hal: "kalender", awal: "tab-catatan", sorot: "kal-tab", tunjuk: "", aksi: "", judul: "Tugas dan catatan", isi: "Tab Tugas mengurutkan yang paling mendesak. Tab Catatan untuk ide dan hal penting lainnya." },
-        Langkah { hal: "beranda", awal: "", sorot: "beranda-ringkas", tunjuk: "", aksi: "", judul: "Ringkasannya di Beranda", isi: "Event terdekat, tugas mendesak dan satu catatan pilihanmu tampil setiap kali Ivy dibuka." },
-    ],
-)];
+const TUR: &[(&str, &[Langkah])] = &[
+    (
+        "1.5.1",
+        &[
+            Langkah { hal: "kalender", awal: "januari", sorot: "kal-kisi", tunjuk: "kal-tanggal", aksi: "", judul: "Kalender lebih rapi", isi: "Tanggal yang penting untuk jualan sekarang berwarna penuh: hari besar, promo, cutoff, dan gajian. Klik tanggal mana saja untuk detailnya." },
+            Langkah { hal: "kalender", awal: "ketuk", sorot: "kal-detail", tunjuk: "", aksi: "", judul: "Detail tiap tanggal", isi: "Apa yang harus disiapkan, waktunya ganti dekorasi, dan ide motifnya ada di sini. Tugas untuk tanggal itu juga ditulis di sini." },
+            Langkah { hal: "kalender", awal: "tab-rencana", sorot: "kal-bulan", tunjuk: "", aksi: "", judul: "Grand tema setahun", isi: "Dua belas bulan dalam satu layar. Klik bulannya untuk membuka kalendernya." },
+            Langkah { hal: "mockup", awal: "", sorot: "mockup-cermin", tunjuk: "", aksi: "", judul: "Cermin motif di mockup", isi: "Balik motif kiri-kanan atau atas-bawah langsung di mockup. Pilih Semua untuk seluruh baju, atau klik satu bagian saja." },
+            Langkah { hal: "layout", awal: "", sorot: "layout-tampilan", tunjuk: "", aksi: "", judul: "Depan kanan & kiri bareng", isi: "Sekarang di Susunan cetak pun dua sisi depan bergeser bersama, jadi motifnya tetap menyambung. Bisa dipisah lewat centang di bawah daftar panel." },
+            Langkah { hal: "tampilan", awal: "", sorot: "kursor-kartu", tunjuk: "", aksi: "", judul: "Kursor hewan", isi: "Pilih kucing, shiba, kelinci atau hamster yang mengejar mouse, menepuk saat kamu klik, ikut mengetik, dan bisa diangkat dengan tekan lalu geser. Penunjuknya bisa diganti laser atau titik hitam. Nyalakan di sini kalau mau." },
+            Langkah { hal: "tampilan", awal: "kucing-galeri", sorot: "kucing-galeri", tunjuk: "", aksi: "", judul: "Cara memainkannya", isi: "Semua gerakannya beserta caranya, misalnya putar scroll supaya dia berguling. Arahkan mouse ke kotaknya untuk melihat contohnya. Daftar ini bisa dibuka lagi kapan saja dari menu Tampilan." },
+        ],
+    ),
+    (
+        "1.5.0",
+        &[
+            Langkah { hal: "beranda", awal: "", sorot: "nav-kalender", tunjuk: "nav-kalender", aksi: "hal:kalender", judul: "Menu baru: Kalender", isi: "Kalender 2027, rencana tahunan, tugas dan catatan sekarang ada di Ivy." },
+            Langkah { hal: "kalender", awal: "tab-catatan", sorot: "kal-tab", tunjuk: "", aksi: "", judul: "Tugas dan catatan", isi: "Tab Tugas mengurutkan yang paling mendesak. Tab Catatan untuk ide dan hal penting lainnya." },
+            Langkah { hal: "beranda", awal: "", sorot: "beranda-ringkas", tunjuk: "", aksi: "", judul: "Ringkasannya di Beranda", isi: "Jadwal terdekat, tugas mendesak dan satu catatan pilihanmu tampil setiap kali Ivy dibuka." },
+        ],
+    ),
+];
 
 /// Langkah tur untuk versi sesudah `lama` (kosong = semua yang ada di versi terbaru).
 pub fn langkah(lama: &str) -> Vec<&'static Langkah> {
+    // melompati beberapa versi: diputar dari yang paling lama
     TUR.iter()
         .enumerate()
+        .rev()
         .filter(|(i, (v, _))| !update::lebih_baru(v, update::VERSI) && if lama.is_empty() { *i == 0 } else { update::lebih_baru(v, lama) })
         .flat_map(|(_, (_, l))| l.iter())
         .collect()
@@ -132,6 +145,8 @@ impl Tur {
         self.kini = sorot.or(self.kini);
 
         let (mut maju, mut mundur, mut tutup) = (false, false, false);
+        // tetap di atas popup yang sedang didemokan
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("tur-fitur")));
         egui::Area::new(egui::Id::new("tur-fitur")).order(egui::Order::Foreground).fixed_pos(layar.min).constrain(false).show(ctx, |ui| {
             // mengetuk bagian yang disorot sama dengan "Lanjut"
             ui.allocate_rect(layar, Sense::click_and_drag());

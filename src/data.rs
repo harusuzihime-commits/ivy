@@ -123,11 +123,32 @@ pub struct Tampilan {
     pub latar_gambar: String,
     pub latar_redup: f32,
     pub latar_buram: f32,
+    pub kursor: Kursor,
+}
+
+/// Kursor hidup: bawaannya mati, jadi mouse tetap seperti biasa.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Kursor {
+    pub kucing: bool,
+    /// id hewan (lihat kucing_gambar::KARAKTER)
+    pub hewan: String,
+    /// 0 kecil, 1 sedang, 2 besar
+    pub ukuran: usize,
+    /// 0 panah Windows, 1 laser, 2 titik hitam
+    pub penunjuk: usize,
+    pub efek: bool,
+}
+
+impl Default for Kursor {
+    fn default() -> Self {
+        Kursor { kucing: false, hewan: "abu".into(), ukuran: 1, penunjuk: 0, efek: false }
+    }
 }
 
 impl Default for Tampilan {
     fn default() -> Self {
-        Tampilan { tema: "neo".into(), tanpa_animasi: false, ukuran: 1, latar_gambar: String::new(), latar_redup: 0.2, latar_buram: 0.0 }
+        Tampilan { tema: "neo".into(), tanpa_animasi: false, ukuran: 1, latar_gambar: String::new(), latar_redup: 0.2, latar_buram: 0.0, kursor: Kursor::default() }
     }
 }
 

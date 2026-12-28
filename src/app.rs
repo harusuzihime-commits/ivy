@@ -129,6 +129,7 @@ pub struct App {
     /// animasi: cover pembuka, perpindahan halaman, sidebar ciut
     cover_mulai: Option<f64>,
     cover_selesai: bool,
+    kucing: crate::kucing::Kucing,
     hal_sejak: f64,
     hal_terakhir: Hal,
     ciut: bool,
@@ -195,6 +196,7 @@ impl App {
             popup_nanti: false,
             cover_mulai: None,
             cover_selesai: false,
+            kucing: Default::default(),
             hal_sejak: 0.0,
             hal_terakhir: Hal::Asisten,
             ciut: false,
@@ -236,6 +238,11 @@ impl App {
             };
             app.sorak = std::env::var("IVY_SORAK").is_ok().then_some(5.0);
             app.ciut = std::env::var("IVY_CIUT").is_ok();
+            app.kucing.galeri_buka = std::env::var("IVY_GALERI").is_ok();
+            app.kucing.galeri_sorot = app.kucing.galeri_buka;
+            if let Ok(p) = std::env::var("IVY_KUCING") {
+                app.setelan.tampilan.kursor = crate::data::Kursor { kucing: true, hewan: std::env::var("IVY_HEWAN").unwrap_or("abu".into()), ukuran: 1, penunjuk: p.parse().unwrap_or(1), efek: true };
+            }
             app.setelan.tampilan.tanpa_animasi |= std::env::var("IVY_DIAM").is_ok();
         }
         app.terapkan_tampilan(&cc.egui_ctx);
@@ -852,6 +859,13 @@ impl App {
                 "" => {}
                 "beranda" => self.hal = Hal::Asisten,
                 "kalender" => self.hal = Hal::Kalender,
+                "tampilan" => self.hal = Hal::Tampilan,
+                "mockup" => self.hal = Hal::Mockup,
+                "layout" => self.hal = Hal::Layout,
+                "kucing-galeri" => {
+                    self.kucing.galeri_buka = true;
+                    self.kucing.galeri_sorot = true;
+                }
                 _ => self.rencana.tur(a, now),
             }
         }
@@ -860,6 +874,7 @@ impl App {
                 self.tur_update = Some(p.tuntas);
             }
             self.rencana.tur("selesai", now);
+            self.kucing.galeri_buka = false;
             self.hal = Hal::Asisten;
             self.tur = None;
         }
@@ -965,13 +980,15 @@ fn nama_panel(n: &str) -> String {
     }
 }
 
-/// Tampilan editorial menyatukan depan kanan & kiri: perubahan salah satu ikut ke pasangannya
+/// Depan kanan & kiri diatur bareng: perubahan salah satu ikut ke pasangannya
 /// (geser ditambahkan selisihnya, skala/putar/cermin disalin; polos diatur sendiri per sisi).
 fn samakan_depan(atur: &mut HashMap<String, layout::AturPanel>, sebelum: &HashMap<String, layout::AturPanel>) {
     const PASANG: [(&str, &str); 2] = [("<DEPAN_KANAN>", "<DEPAN_KIRI>"), ("<DEPAN_KIRI>", "<DEPAN_KANAN>")];
     let kunci: Vec<String> = atur.keys().chain(sebelum.keys()).cloned().collect();
     for k in kunci {
         for (a, b) in PASANG {
+            // ukuran yang baru dibuat khusus berangkat dari setelan semua ukuran
+            let umum = |n: &str| sebelum.get(SEMUA).and_then(|m| m.get(n)).copied().unwrap_or_default();
             let lama = sebelum.get(&k).and_then(|m| m.get(a)).copied();
             let baru = atur.get(&k).and_then(|m| m.get(a)).copied();
             let lama_b = sebelum.get(&k).and_then(|m| m.get(b)).copied();
@@ -985,8 +1002,8 @@ fn samakan_depan(atur: &mut HashMap<String, layout::AturPanel>, sebelum: &HashMa
                     m.remove(b);
                 }
                 Some(n) => {
-                    let o = lama.unwrap_or_default();
-                    let mut p = lama_b.unwrap_or_default();
+                    let o = lama.unwrap_or_else(|| umum(a));
+                    let mut p = lama_b.unwrap_or_else(|| umum(b));
                     p.dx += n.dx - o.dx;
                     p.dy += n.dy - o.dy;
                     p.skala = n.skala;
@@ -1160,6 +1177,13 @@ impl eframe::App for App {
         if self.antri_tadi && !jalan && tot > 0 && sel == tot {
             self.sorak = Some(now);
         }
+        use crate::kucing::Kabar;
+        let kabar = match (jalan, self.antri_tadi && tot > 0) {
+            (true, _) => Kabar::Bekerja,
+            (_, true) if sel == tot => Kabar::Beres,
+            (_, true) => Kabar::Masalah,
+            _ => Kabar::Tidak,
+        };
         self.antri_tadi = jalan;
         if let Some(t0) = self.sorak {
             if !tema::animasi() || !tema_hidup::sorak(&ctx, (now - t0) as f32) {
@@ -1190,6 +1214,9 @@ impl eframe::App for App {
         }
         self.rencana.simpan(&ctx, false);
         self.cover(&ctx, now);
+        if self.cover_selesai {
+            self.kucing.tampil(&ctx, &self.setelan.tampilan.kursor, kabar);
+        }
     }
 }
 
@@ -1445,6 +1472,11 @@ impl App {
                 tema::tombol_warna(ui, true, "Tombol lain", tema::putih());
                 tema::tombol(ui, "Tombol kecil");
             });
+        });
+        ui.add_space(10.0);
+        tema::kotak(ui, |ui| {
+            tema::sub(ui, "Kursor hewan");
+            ubah |= self.kucing.kartu(ui, &mut self.setelan.tampilan.kursor);
         });
         ui.add_space(10.0);
         if tema::pal().id == "anime" {
@@ -1744,6 +1776,8 @@ struct HalLayout {
     palet: Option<(String, Vec<[u8; 3]>)>,
     /// false = tampilan editorial (panel tegak & badan berjajar); true = persis seperti hasil cetak
     tampil_cetak: bool,
+    /// susunan cetak: depan kanan & kiri digeser sendiri-sendiri (bawaan: bareng)
+    pisah_depan: bool,
     jalur: Option<PathBuf>,
     mentahan: Option<Arc<Mentahan>>,
     sumber_prev: Option<Sumber>,
@@ -1837,6 +1871,11 @@ fn file_atur(hasil: &Path, nama: &str) -> PathBuf {
 }
 
 impl HalLayout {
+    /// Editorial menampilkan depan kanan & kiri menyatu, jadi selalu bareng; di susunan cetak bisa dipisah.
+    fn depan_bareng(&self) -> bool {
+        !self.tampil_cetak || !self.pisah_depan
+    }
+
     /// Kunci tempat menyimpan geseran dari seret mouse.
     fn kunci(&self) -> String {
         let nama = self.panel.clone().unwrap_or_default();
@@ -2178,7 +2217,7 @@ impl HalLayout {
                 ui.set_width(dalam_kanan.width() - 14.0);
                 let sebelum = self.atur.clone();
                 self.panel_kanan(ui, data, toko, &ukuran);
-                if !self.tampil_cetak && self.atur != sebelum {
+                if self.depan_bareng() && self.atur != sebelum {
                     samakan_depan(&mut self.atur, &sebelum);
                     self.kotor = true;
                 }
@@ -2286,26 +2325,26 @@ impl HalLayout {
                     self.geser += d;
                     self.geser_tampil += d;
                 } else if let Some(nama) = self.panel.clone() {
-                    // editorial: depan kanan & kiri tampil menyatu, jadi digeser bersama
                     let mut sasaran = vec![nama.clone()];
-                    if !self.tampil_cetak && (nama == "<DEPAN_KANAN>" || nama == "<DEPAN_KIRI>") {
+                    if self.depan_bareng() && (nama == "<DEPAN_KANAN>" || nama == "<DEPAN_KIRI>") {
                         let lain = if nama == "<DEPAN_KANAN>" { "<DEPAN_KIRI>" } else { "<DEPAN_KANAN>" };
                         if sus.tempel.iter().any(|t| t.nama == lain) {
                             sasaran.push(lain.to_string());
                         }
                     }
                     let kunci = self.kunci();
+                    // geseran di layar -> arah ukuran acuan (panel bisa diputar di ukuran ini). Dihitung dari panel
+                    // yang dipegang: di susunan cetak pasangannya bisa terpasang dengan putaran lain
+                    let tp = sus.tempel.iter().find(|t| t.nama == nama);
+                    let rel = tp.map(|t| t.putar_acuan).unwrap_or(0.0).to_radians();
+                    // layar editorial ditegakkan: kembalikan ke arah kanvas asli (q^T)
+                    let q = tp.map(|t| t.tampil).unwrap_or([1.0, 0.0, 0.0, 1.0]);
+                    let (lx, ly) = ((d.x / s) as f64, (d.y / s) as f64);
+                    let (lx, ly) = (q[0] * lx + q[2] * ly, q[1] * lx + q[3] * ly);
+                    let (gx, gy) = (lx / sus.ppc, -ly / sus.ppc);
                     for nama in &sasaran {
                         let awal = atur_efektif(&self.atur, &self.size).get(nama).copied().unwrap_or_default();
                         let a = self.atur.entry(kunci.clone()).or_default().entry(nama.clone()).or_insert(awal);
-                        // geseran di layar -> arah ukuran acuan (panel bisa diputar di ukuran ini)
-                        let tp = sus.tempel.iter().find(|t| &t.nama == nama);
-                        let rel = tp.map(|t| t.putar_acuan).unwrap_or(0.0).to_radians();
-                        // layar editorial ditegakkan: kembalikan ke arah kanvas asli (q^T)
-                        let q = tp.map(|t| t.tampil).unwrap_or([1.0, 0.0, 0.0, 1.0]);
-                        let (lx, ly) = ((d.x / s) as f64, (d.y / s) as f64);
-                        let (lx, ly) = (q[0] * lx + q[2] * ly, q[1] * lx + q[3] * ly);
-                        let (gx, gy) = (lx / sus.ppc, -ly / sus.ppc);
                         a.dx += rel.cos() * gx + rel.sin() * gy;
                         a.dy += -rel.sin() * gx + rel.cos() * gy;
                     }
@@ -2318,7 +2357,8 @@ impl HalLayout {
             }
             // garis tepi panel terpilih
             for t in &sus.tempel {
-                let aktif = self.panel.as_deref() == Some(t.nama.as_str());
+                let depan = |n: &str| n == "<DEPAN_KANAN>" || n == "<DEPAN_KIRI>";
+                let aktif = self.panel.as_deref().is_some_and(|n| n == t.nama || self.depan_bareng() && depan(n) && depan(&t.nama));
                 let diatur = atur_efektif(&self.atur, &self.size).contains_key(&t.nama);
                 if !aktif && !diatur {
                     continue;
@@ -2680,7 +2720,8 @@ impl HalLayout {
             tema::info(ui, "Editorial: panel ditegakkan dan badan depan + belakang dijajarkan rapat supaya motif gampang disamakan. Hasil ekspor tetap susunan cetak.");
         });
         let lama = self.tampil_cetak;
-        tema::pilihan(ui, &mut self.tampil_cetak, &[(false, "Editorial"), (true, "Susunan cetak")]);
+        let r = ui.scope(|ui| tema::pilihan(ui, &mut self.tampil_cetak, &[(false, "Editorial"), (true, "Susunan cetak")]));
+        tur::tandai(ui.ctx(), "layout-tampilan", r.response.rect);
         if lama != self.tampil_cetak {
             self.kotor = true;
             self.versi += 1;
@@ -2707,6 +2748,19 @@ impl HalLayout {
                 }
             }
         });
+        if self.panel.as_deref().is_some_and(|n| n.starts_with("<DEPAN_K")) && panel_list.iter().filter(|n| n.starts_with("<DEPAN_K")).count() == 2 {
+            ui.add_space(8.0);
+            if self.tampil_cetak {
+                let mut bareng = !self.pisah_depan;
+                ui.horizontal(|ui| {
+                    tema::centang(ui, &mut bareng, "Depan kanan & kiri bareng");
+                    tema::info(ui, "Geser, putar, skala dan cermin berlaku untuk dua sisi depan sekaligus, jadi motifnya tetap menyambung. Hilangkan centangnya untuk mengatur satu sisi saja.");
+                });
+                self.pisah_depan = !bareng;
+            } else {
+                ui.label(RichText::new("Depan kanan & kiri bergerak bareng. Mau satu sisi saja? Pindah ke Susunan cetak.").small().color(tema::redup()));
+            }
+        }
         if let Some(nama) = self.panel.clone() {
             let size = self.size.clone();
             ui.add_space(8.0);
@@ -3929,8 +3983,16 @@ impl HalMockup {
                     tema::geser(ui, &mut v.dy, -0.5..=0.5, 2, "");
                     tema::label(ui, "Skala");
                     tema::geser(ui, &mut v.skala, 0.3..=3.0, 2, "");
+                    ui.add_space(4.0);
+                    let r = ui.horizontal(|ui| {
+                        tema::centang(ui, &mut v.balik_h, "Cermin kiri-kanan");
+                        tema::centang(ui, &mut v.balik_v, "atas-bawah");
+                    });
+                    tur::tandai(ui.ctx(), "mockup-cermin", r.response.rect);
                     if v != lama {
                         self.ubah(si, &b, |p| {
+                            p.balik_h = v.balik_h;
+                            p.balik_v = v.balik_v;
                             p.dx += v.dx - lama.dx;
                             p.dy += v.dy - lama.dy;
                             p.skala *= v.skala / lama.skala.max(1e-6);
@@ -5718,4 +5780,32 @@ fn gambar_uji() -> Option<PathBuf> {
         return None;
     }
     std::env::var_os("IVY_GAMBAR").map(PathBuf::from)
+}
+
+#[cfg(test)]
+mod uji_depan {
+    use super::*;
+
+    #[test]
+    fn rencana_depan_bareng() {
+        let (ka, ki) = ("<DEPAN_KANAN>".to_string(), "<DEPAN_KIRI>".to_string());
+        let mut dasar: HashMap<String, AturPanel> = HashMap::new();
+        dasar.entry(SEMUA.into()).or_default().insert(ka.clone(), Atur { dx: 1.0, ..Default::default() });
+        dasar.entry(SEMUA.into()).or_default().insert(ki.clone(), Atur { dx: 3.0, polos: true, ..Default::default() });
+        // digeser + dicermin: selisih geser ikut, polos milik sisi kiri tetap
+        let mut a = dasar.clone();
+        let p = a.get_mut(SEMUA).unwrap().get_mut(&ka).unwrap();
+        p.dx = 2.5;
+        p.balik_h = true;
+        samakan_depan(&mut a, &dasar);
+        let b = a[SEMUA][&ki];
+        assert!(b.dx == 4.5 && b.balik_h && b.polos);
+        // "Hanya L" pada satu sisi: pasangannya ikut khusus dengan setelan lamanya sendiri
+        let mut a = dasar.clone();
+        let v = a[SEMUA][&ka];
+        a.entry("L".into()).or_default().insert(ka.clone(), v);
+        samakan_depan(&mut a, &dasar);
+        let b = a["L"][&ki];
+        assert!(b.dx == 3.0 && b.polos);
+    }
 }

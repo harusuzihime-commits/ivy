@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.5.1", "28 Des 2026"),
     ("1.5.0", "28 Des 2026"),
     ("1.4.5", "26 Des 2026"),
     ("1.4.4", "24 Des 2026"),
@@ -42,6 +43,20 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.5.1",
+        &[
+            "Kalender lebih rapi: isinya hanya tanggal yang penting untuk jualan, dan kotaknya diberi warna supaya langsung terlihat. Kapan menyiapkan motif, menaikkan produk, dan ganti dekorasi ada di popup detailnya.",
+            "Klik tanggal mana saja untuk popup detail: jadwal tiap musim, dekorasi, ide motif, dan tugasnya.",
+            "Hari yang tidak berpengaruh ke jualan baju tidak ditulis lagi di kalender. Angkanya tetap merah kalau libur.",
+            "Rencana tahunan diringkas jadi 12 kartu grand tema dalam satu layar. Catatan sendiri ditulis di tab Catatan.",
+            "Pola baru 28 Desember untuk Koko, Slim Fit dan Kemeja Slim Fit, dewasa dan anak. Lengan panjang sekarang tanpa manset.",
+            "Kerah Koko dan Slim Fit sekarang terisi motif, tidak lagi putih polos. Dua kerah Kemeja Slim Fit Panjang juga sudah searah.",
+            "Kursor hewan: enam warna kucing, shiba, kelinci atau hamster yang mengejar mouse, menepuk saat klik, berguling saat scroll, ikut mengetik, tidur saat ditinggal, dan bisa diangkat. Ada juga penunjuk laser, titik hitam, dan efek klik. Nyalakan di menu Tampilan.",
+            "Mockup: motif bisa dicermin kiri-kanan atau atas-bawah, untuk semua bagian sekaligus atau satu bagian saja.",
+            "Layout Pola: di Susunan cetak, depan kanan dan kiri sekarang bergeser bareng seperti di Editorial. Mau satu sisi saja? Hilangkan centang 'Depan kanan & kiri bareng'.",
+        ],
+    ),
     (
         "1.5.0",
         &[

@@ -181,11 +181,16 @@ pub struct Penempatan {
     pub dx: f64,
     pub dy: f64,
     pub skala: f64,
+    /// motif dicermin di tempatnya: kiri-kanan / atas-bawah
+    #[serde(default)]
+    pub balik_h: bool,
+    #[serde(default)]
+    pub balik_v: bool,
 }
 
 impl Default for Penempatan {
     fn default() -> Self {
-        Penempatan { dx: 0.0, dy: 0.0, skala: 1.0 }
+        Penempatan { dx: 0.0, dy: 0.0, skala: 1.0, balik_h: false, balik_v: false }
     }
 }
 
@@ -1061,7 +1066,7 @@ impl Mockup {
             let s = ly.slot.as_ref().unwrap();
             let (mt, mut pn) = pasang.unwrap();
             if let Some(g) = self.geser_layer.get(&idx) {
-                pn = Penempatan { dx: pn.dx + g.dx, dy: pn.dy + g.dy, skala: pn.skala * g.skala };
+                pn = Penempatan { dx: pn.dx + g.dx, dy: pn.dy + g.dy, skala: pn.skala * g.skala, balik_h: pn.balik_h ^ g.balik_h, balik_v: pn.balik_v ^ g.balik_v };
             }
             match self.warna_layer.get(&idx) {
                 Some(w) => {
@@ -1447,7 +1452,9 @@ fn isi_slot(b: &mut Buf, motif: &Motif, quad: [f64; 8], ukuran: (f64, f64), pn: 
     let skala = (sw / mw).max(sh / mh) * pn.skala.clamp(0.1, 10.0);
     let (crop_w, crop_h) = (sw / skala, sh / skala);
     // geser motif ke kanan/bawah = jendela potong bergeser ke kiri/atas
-    let (cx, cy) = ((mw - crop_w) / 2.0 - pn.dx * crop_w, (mh - crop_h) / 2.0 - pn.dy * crop_h);
+    // (dicermin: arah jendelanya terbalik, supaya geser kanan tetap ke kanan di layar)
+    let (ah, av) = (if pn.balik_h { -1.0 } else { 1.0 }, if pn.balik_v { -1.0 } else { 1.0 });
+    let (cx, cy) = ((mw - crop_w) / 2.0 - ah * pn.dx * crop_w, (mh - crop_h) / 2.0 - av * pn.dy * crop_h);
     let q = [(quad[0], quad[1]), (quad[2], quad[3]), (quad[4], quad[5]), (quad[6], quad[7])];
     // perkecil dulu kalau slot jauh lebih kecil dari motif (hindari bergerigi); hasilnya disimpan
     let panjang = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
@@ -1476,15 +1483,12 @@ fn isi_slot(b: &mut Buf, motif: &Motif, quad: [f64; 8], ukuran: (f64, f64), pn: 
     } else {
         (motif, 1.0)
     };
-    let ke = [
-        (cx * f, cy * f),
-        ((cx + crop_w) * f, cy * f),
-        ((cx + crop_w) * f, (cy + crop_h) * f),
-        (cx * f, (cy + crop_h) * f),
-    ];
+    let (u0, v0, u1, v1) = (cx * f, cy * f, (cx + crop_w) * f, (cy + crop_h) * f);
+    let (ki, ka) = if pn.balik_h { (u1, u0) } else { (u0, u1) };
+    let (at, ba) = if pn.balik_v { (v1, v0) } else { (v0, v1) };
+    let ke = [(ki, at), (ka, at), (ka, ba), (ki, ba)];
     let h = homografi(&q, &ke);
     let (bw, x0, y0) = (b.w, b.x0, b.y0);
-    let (u0, v0, u1, v1) = (ke[0].0, ke[0].1, ke[2].0, ke[2].1);
     // di luar motif: dicerminkan supaya tidak ada tepi kosong
     let cermin = |t: f64, n: f64| {
         let r = t.rem_euclid(2.0 * n);

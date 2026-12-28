@@ -8,6 +8,8 @@ mod cocok;
 mod data;
 mod lapor;
 mod kulit;
+mod kucing;
+mod kucing_gambar;
 mod layout;
 mod mockup;
 mod psd;
@@ -119,10 +121,10 @@ fn main() -> eframe::Result {
                     println!("selisih vs Photoshop: {:?} ({:.1} dtk)", m.cek_mirip()?, t.elapsed().as_secs_f32());
                 } else {
                     let motif = mockup::Motif::dari_file(&PathBuf::from(&args[3]))?;
-                    // IVY_PN="dx,dy,skala" untuk uji penempatan motif
+                    // IVY_PN="dx,dy,skala[,cermin h,cermin v]" (1 = ya) untuk uji penempatan motif
                     let pn = std::env::var("IVY_PN").ok().and_then(|v| {
                         let a: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-                        (a.len() == 3).then(|| mockup::Penempatan { dx: a[0], dy: a[1], skala: a[2] })
+                        (a.len() >= 3).then(|| mockup::Penempatan { dx: a[0], dy: a[1], skala: a[2], balik_h: a.get(3) == Some(&1.0), balik_v: a.get(4) == Some(&1.0) })
                     });
                     // IVY_WARNA="26,27=000000" untuk uji blok warna polos per layer
                     if let Ok(v) = std::env::var("IVY_WARNA") {

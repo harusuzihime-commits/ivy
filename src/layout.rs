@@ -1237,6 +1237,8 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
     for s in shapes {
         if s.typ == 6 && clean(if s.name.is_empty() { &s.text } else { &s.name }).contains("kode") {
             texts.push(s);
+        } else if s.name.trim().starts_with('<') {
+            // panel berbentuk kotak (kerah koko 50 x 12) bukan kotak label: jangan ditimpa putih
         } else if s.typ == 1 && s.fill_type == 1 && !s.segs.is_empty() {
             labels.push(s);
         } else if s.typ == 1 && !s.segs.is_empty() && s.outline_type != 0 && s.name.is_empty() {
