@@ -11,12 +11,14 @@ mod kulit;
 mod layout;
 mod mockup;
 mod psd;
+mod rencana;
 mod po;
 mod produk;
 mod tema;
 mod tema_aset;
 mod tema_hidup;
 mod tema_kulit;
+mod tur;
 mod update;
 
 use std::path::PathBuf;

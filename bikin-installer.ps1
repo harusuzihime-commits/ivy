@@ -21,6 +21,7 @@ New-Item -ItemType Directory -Force $isi | Out-Null
 Copy-Item (Join-Path $target 'release\ivy.exe') $isi
 Copy-Item -Recurse data (Join-Path $isi 'data')
 Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\setelan.json')
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\rencana*.json*')  # catatan pribadi pembuat
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\log')
 # lisensi huruf Nunito wajib ikut dibagikan
 Copy-Item desain-tema\font\nunito\OFL.txt (Join-Path $isi 'data\Nunito-OFL.txt')

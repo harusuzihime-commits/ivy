@@ -10,9 +10,11 @@ use crate::mockup;
 use crate::update;
 use crate::layout::{self, Atur, AturPanel, IsiTepi, Mentahan, Pelukis, Pola, Sumber, Susunan};
 use crate::po;
+use crate::rencana;
 use crate::tema;
 use crate::tema_hidup;
 use crate::tema_kulit;
+use crate::tur;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, Vec2};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -81,6 +83,7 @@ fn tampil_tugas(ui: &mut egui::Ui, t: &Tugas) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hal {
     Asisten,
+    Kalender,
     Antrian,
     Layout,
     Mockup,
@@ -104,6 +107,10 @@ pub struct App {
     antrian_set: String,
     antrian_ukuran: HashMap<String, bool>,
     po: HalPo,
+    rencana: rencana::HalRencana,
+    tur: Option<tur::Tur>,
+    /// tur sesudah update sudah dijalankan; Some(true) = ditonton sampai selesai
+    tur_update: Option<bool>,
     vector: HalAlat,
     prat_vec: PratVector,
     upscale: HalAlat,
@@ -159,7 +166,11 @@ impl App {
         tema::pasang(&cc.egui_ctx);
         let data = data::folder_data();
         let setelan = Setelan::muat(&data);
+        let rencana = rencana::HalRencana::baru(&data);
         let mut app = App {
+            rencana,
+            tur: None,
+            tur_update: None,
             data,
             setelan,
             hal: Hal::Asisten,
@@ -209,6 +220,7 @@ impl App {
                 app.setelan.tampilan.latar_gambar = t;
             }
             app.hal = match std::env::var("IVY_HAL").as_deref() {
+                Ok("kalender") => Hal::Kalender,
                 Ok("tampilan") => Hal::Tampilan,
                 Ok("antrian") => Hal::Antrian,
                 Ok("layout") => Hal::Layout,
@@ -246,6 +258,16 @@ impl App {
         }
         if cfg!(debug_assertions) && std::env::var("IVY_BARU").is_ok() {
             app.apa_baru = Some("1.3.0".into());
+        }
+        // uji: mulai tur di langkah ke-n / buka tab tertentu
+        #[cfg(debug_assertions)]
+        {
+            if let Some(n) = std::env::var("IVY_TUR").ok().and_then(|t| t.parse::<usize>().ok()) {
+                app.tur = tur::Tur::baru(tur::langkah("").into_iter().skip(n).collect());
+            }
+            if let Ok(t) = std::env::var("IVY_TAB") {
+                app.rencana.tur(&t, 0.0);
+            }
         }
         // cek versi baru sekali saat dibuka (versi rilis saja)
         if !cfg!(debug_assertions) || std::env::var("IVY_VERSI_UJI").is_ok() {
@@ -332,7 +354,7 @@ impl App {
         }
 
         let grup = [
-            ("KERJA", vec![(Hal::Asisten, "Beranda"), (Hal::Antrian, "Antrian"), (Hal::Layout, "Layout pola"), (Hal::Mockup, "Mockup"), (Hal::Po, "Ganti PO")]),
+            ("KERJA", vec![(Hal::Asisten, "Beranda"), (Hal::Kalender, "Kalender"), (Hal::Antrian, "Antrian"), (Hal::Layout, "Layout pola"), (Hal::Mockup, "Mockup"), (Hal::Po, "Ganti PO")]),
             ("GAMBAR", vec![(Hal::Vector, "Vector"), (Hal::Upscale, "Upscale"), (Hal::Konversi, "Konversi & nama")]),
             ("PENGATURAN", vec![(Hal::Toko, "Toko"), (Hal::Tampilan, "Tampilan"), (Hal::Lapor, "Lapor & saran"), (Hal::Tentang, "Tentang & update")]),
         ];
@@ -354,8 +376,16 @@ impl App {
             }
             ui.add_space(2.0);
             for (h, t) in isi {
+                let y = ui.cursor().top();
                 if tema::item_nav(ui, t, ikon_hal(h).0, self.hal == h, ciut) {
                     self.hal = h;
+                }
+                if h == Hal::Kalender {
+                    let r = egui::Rect::from_min_max(egui::pos2(ui.max_rect().left(), y), egui::pos2(ui.max_rect().right(), ui.cursor().top() - ui.spacing().item_spacing.y));
+                    tur::tandai(ui.ctx(), "nav-kalender", r.intersect(ui.clip_rect()));
+                    if self.tur.is_some() && !ui.clip_rect().contains_rect(r) {
+                        ui.scroll_to_rect(r, None);
+                    }
                 }
             }
             ui.add_space(10.0);
@@ -812,21 +842,60 @@ impl App {
         }
     }
 
+    /// Demo fitur baru: tur hanya memindah halaman dan memberi contoh, tidak mengubah data.
+    fn jalankan_tur(&mut self, ctx: &egui::Context) {
+        let Some(t) = &mut self.tur else { return };
+        let p = t.tampil(ctx);
+        let now = ctx.input(|i| i.time);
+        for a in std::iter::once(p.hal).chain(p.aksi.iter().map(|a| a.strip_prefix("hal:").unwrap_or(a))) {
+            match a {
+                "" => {}
+                "beranda" => self.hal = Hal::Asisten,
+                "kalender" => self.hal = Hal::Kalender,
+                _ => self.rencana.tur(a, now),
+            }
+        }
+        if p.selesai {
+            if self.apa_baru.is_some() {
+                self.tur_update = Some(p.tuntas);
+            }
+            self.rencana.tur("selesai", now);
+            self.hal = Hal::Asisten;
+            self.tur = None;
+        }
+    }
+
     /// Sekali setelah update: apa yang baru.
     fn popup_apa_baru(&mut self, ctx: &egui::Context) {
-        if self.crash.is_some() {
+        if self.crash.is_some() || self.tur.is_some() || self.tur_update.is_none() {
             return;
         }
+        // demonya sudah ditonton: cukup ringkasannya; dilewati atau tanpa demo: keterangan lengkap
+        let tuntas = self.tur_update == Some(true);
         let Some(lama) = self.apa_baru.clone() else { return };
         let mut tutup = false;
         // daftar bisa panjang kalau melompat banyak versi: dibatasi setinggi layar dan bisa di-scroll
         let tinggi_daftar = (ctx.content_rect().height() - 260.0).max(120.0);
         let resp = egui::Modal::new(egui::Id::new("popup-apa-baru")).frame(App::bingkai_popup(tema::stabilo())).show(ctx, |ui| {
             ui.set_width(500.0);
-            ui.label(RichText::new(format!("APA YANG BARU DI {}", update::VERSI)).font(tema::f_judul(32.0)).color(tema::hitam()));
+            ui.label(RichText::new(if tuntas { format!("RINGKASAN {}", update::VERSI) } else { format!("APA YANG BARU DI {}", update::VERSI) }).font(tema::f_judul(32.0)).color(tema::hitam()));
             ui.add_space(6.0);
             egui::ScrollArea::vertical().id_salt("apa-baru-gulir").max_height(tinggi_daftar).auto_shrink([false, true]).show(ui, |ui| {
-            for (versi, isi) in lapor::APA_BARU {
+            if tuntas {
+                for l in tur::langkah(if lama.is_empty() { "0" } else { &lama }) {
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                        ui.painter().rect_filled(r, 2.0, tema::hitam());
+                        let t = |x: f32, y: f32| r.min + Vec2::new(x, y);
+                        ui.painter().add(egui::Shape::line(vec![t(4.0, 9.5), t(7.5, 13.0), t(14.0, 5.5)], egui::Stroke::new(2.0, tema::stabilo())));
+                        ui.label(RichText::new(l.judul).font(tema::f_tebal(15.0)).color(tema::hitam()));
+                    });
+                    ui.add_space(2.0);
+                }
+                ui.add_space(6.0);
+                ui.label(RichText::new("Catatan lengkap dan ulangan demonya ada di Tentang & update.").color(tema::hitam()));
+            }
+            for (versi, isi) in lapor::APA_BARU.iter().filter(|_| !tuntas) {
                 // semua versi di antara versi lama dan sekarang
                 if update::lebih_baru(versi, update::VERSI) || (!lama.is_empty() && !update::lebih_baru(versi, &lama)) {
                     continue;
@@ -840,9 +909,7 @@ impl App {
             });
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                if tema::tombol_warna(ui, true, "Mantap", tema::putih()) {
-                    tutup = true;
-                }
+                tutup |= tema::tombol_warna(ui, true, "Mantap", tema::putih());
                 if tema::tombol(ui, "Kirim saran") {
                     self.lapor.jenis = 1;
                     self.hal = Hal::Lapor;
@@ -952,6 +1019,10 @@ fn pegas(t: f32) -> f32 {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.rencana.simpan(&egui::Context::default(), true);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
@@ -1007,6 +1078,12 @@ impl eframe::App for App {
             match self.hal {
             Hal::Asisten => {
                 egui::ScrollArea::vertical().id_salt("beranda").auto_shrink([false, false]).show(ui, |ui| self.hal_asisten(ui));
+            }
+            Hal::Kalender => {
+                egui::ScrollArea::vertical().id_salt("kalender").auto_shrink([false, false]).show(ui, |ui| {
+                    tema::kepala_ikon(ui, Some(ikon_hal(Hal::Kalender)), "Kalender", "Event 2027, rencana promo, tugas dan catatan. Tersimpan di komputer ini.");
+                    self.rencana.tampil(ui);
+                });
             }
             Hal::Antrian => {
                 egui::ScrollArea::vertical().show(ui, |ui| self.hal_antrian(ui));
@@ -1094,10 +1171,24 @@ impl eframe::App for App {
             lapor::atur_kirim_otomatis(self.setelan.kirim_otomatis == Some(true), &self.setelan.pemakai, &self.setelan.toko().nama);
             self.popup_crash(&ctx);
             self.popup_apa_baru(&ctx);
-            if self.crash.is_none() && self.apa_baru.is_none() {
-                self.popup_izin(&ctx);
+            // sesudah update: demonya langsung jalan, popup tulisannya menyusul setelah selesai atau dilewati
+            if let Some(lama) = self.apa_baru.as_deref().filter(|_| self.crash.is_none() && self.tur_update.is_none()) {
+                self.tur = tur::Tur::baru(tur::langkah(if lama.is_empty() { "0" } else { lama }));
+                self.tur_update = Some(false);
+            }
+            let ulang = egui::Id::new("tur-ulang");
+            if ctx.data_mut(|d| d.remove_temp::<bool>(ulang)).is_some() {
+                self.tur = tur::Tur::baru(tur::langkah(""));
+            }
+            if self.crash.is_none() {
+                if self.tur.is_some() {
+                    self.jalankan_tur(&ctx);
+                } else if self.apa_baru.is_none() {
+                    self.popup_izin(&ctx);
+                }
             }
         }
+        self.rencana.simpan(&ctx, false);
         self.cover(&ctx, now);
     }
 }
@@ -1295,6 +1386,9 @@ fn riwayat_versi(ui: &mut egui::Ui) {
     tema::kotak(ui, |ui| {
         tema::sub(ui, "Riwayat perubahan");
         ui.label(RichText::new("Ketuk versinya untuk melihat apa saja yang berubah.").color(tema::redup()));
+        if !tur::langkah("").is_empty() && tema::tombol(ui, "Ulangi demo fitur terbaru") {
+            ui.data_mut(|d| d.insert_temp(egui::Id::new("tur-ulang"), true));
+        }
         ui.add_space(4.0);
         for (i, (versi, isi)) in lapor::APA_BARU.iter().enumerate() {
             let terbuka = buka == i;
@@ -1462,6 +1556,7 @@ fn ikon_hal(h: Hal) -> (tema::Ikon, Color32) {
     use tema::Ikon::*;
     match h {
         Hal::Asisten => (Beranda, tema::stabilo()),
+        Hal::Kalender => (Agenda, tema::ungu_muda()),
         Hal::Antrian => (Folder, tema::hijau()),
         Hal::Layout => (Kaos, tema::stabilo()),
         Hal::Mockup => (Gambar, tema::pink()),
@@ -1528,7 +1623,7 @@ impl App {
         pj.text(
             kotak.min + Vec2::new(30.0, 142.0),
             egui::Align2::LEFT_CENTER,
-            jam.format("%d %B %Y").to_string().to_uppercase(),
+            rencana::tgl_panjang(jam.date_naive()).to_uppercase(),
             tema::f_tebal(12.0),
             tema::hitam().gamma_multiply(a3 * 0.7),
         );
@@ -1565,7 +1660,11 @@ impl App {
             }
             tema::info(ui, "Antrian: banyak folder job sekaligus, langsung jadi layout semua ukuran + mockup. Layout satu gambar: atur posisi motif per panel dengan tangan.");
         });
-        ui.add_space(18.0);
+        ui.add_space(14.0);
+        if self.rencana.ringkas(ui) {
+            self.hal = Hal::Kalender;
+        }
+        ui.add_space(14.0);
 
         // ---------- kartu alat
         let kartu = [

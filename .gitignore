@@ -1,6 +1,7 @@
 /target
 /hasil
 data/setelan.json
+data/rencana*.json*
 *.jpg.tmp
 # kunci / kredensial jangan pernah masuk repo
 *.env

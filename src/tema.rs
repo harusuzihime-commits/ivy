@@ -591,6 +591,7 @@ pub enum Ikon {
     Gambar,
     Pesan,
     Kuas,
+    Agenda,
 }
 
 pub fn ikon(p: &egui::Painter, r: egui::Rect, ik: Ikon, warna: Color32, tebal: f32) {
@@ -675,6 +676,13 @@ pub fn ikon(p: &egui::Painter, r: egui::Rect, ik: Ikon, warna: Color32, tebal: f
             kotak(3.0, 3.0, 21.0, 21.0);
             p.rect_filled(egui::Rect::from_center_size(t(12.0, 7.5), Vec2::splat(3.0 * s)), 0.0, warna);
             garis(vec![t(12.0, 11.0), t(12.0, 17.5)]);
+        }
+        // buku agenda: pembatas, tanda centang dan baris
+        Ikon::Agenda => {
+            kotak(4.0, 3.0, 20.0, 21.0);
+            garis(vec![t(8.0, 3.0), t(8.0, 21.0)]);
+            garis(vec![t(11.0, 9.5), t(12.8, 11.3), t(16.5, 7.0)]);
+            garis(vec![t(11.0, 16.0), t(17.0, 16.0)]);
         }
         Ikon::Folder => {
             tutup(vec![t(2.5, 5.0), t(9.0, 5.0), t(11.0, 7.5), t(21.5, 7.5), t(21.5, 20.0), t(2.5, 20.0)]);

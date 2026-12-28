@@ -15,7 +15,7 @@ const PAYLOAD: &[u8] = include_bytes!(env!("IVY_PAYLOAD_PATH"));
 const VERSI: &str = env!("IVY_VERSI");
 const KUNCI_UNINSTALL: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ivy";
 /// File milik pengguna yang tidak boleh ditimpa saat update.
-const JANGAN_TIMPA: &[&str] = &["data/setelan.json"];
+const JANGAN_TIMPA: &[&str] = &["data/setelan.json", "data/rencana.json"];
 
 /// Versi tes memasang ke folder lain, tanpa mendaftar ke Windows dan tanpa membuka Ivy.
 fn uji() -> Option<PathBuf> {

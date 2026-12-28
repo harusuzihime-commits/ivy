@@ -358,6 +358,7 @@ pub fn item_nav(ui: &mut Ui, k: &Kulit, teks: &str, ik: Ikon, aktif: bool, ciut:
         Ikon::Toko => "toko",
         Ikon::Pesan => "lapor",
         Ikon::Kuas => "tampilan",
+        Ikon::Agenda => "agenda",
         _ => "tentang",
     };
     // menu ciut: penanda selebar menu tidak muat, diganti bantalan sewarna di belakang ikon
@@ -366,6 +367,12 @@ pub fn item_nav(ui: &mut Ui, k: &Kulit, teks: &str, ik: Ikon, aktif: bool, ciut:
     }
     k.lukis_menu(p, nama, q, b, id);
     let (t, f, w) = k.teks("butir", 0, q, b).unwrap_or((q, 13.5, side_teks()));
+    // tema belum punya gambar untuk menu ini: ikon garis sewarna tulisannya
+    if ik == Ikon::Agenda {
+        let c = if ciut > 0.5 { q.center() } else { pos2(q.left() + (t.left() - q.left()) * 0.52, t.center().y) };
+        let w = if ciut > 0.5 && aktif && !lebar { side_teks() } else { w };
+        tema::ikon(p, Rect::from_center_size(c, vec2(19.0, 19.0)), ik, w, 1.8);
+    }
     let alfa = (1.0 - ciut * 2.0).clamp(0.0, 1.0);
     if alfa > 0.0 {
         p.with_clip_rect(r.expand(4.0).intersect(ui.clip_rect())).text(pos2(t.left(), t.center().y), Align2::LEFT_CENTER, teks, huruf(f), w.gamma_multiply(alfa));

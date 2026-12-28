@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.5.0", "28 Des 2026"),
     ("1.4.5", "26 Des 2026"),
     ("1.4.4", "24 Des 2026"),
     ("1.4.3", "24 Des 2026"),
@@ -41,6 +42,15 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.5.0",
+        &[
+            "Menu baru: Kalender. Libur nasional, cuti bersama, tanggal kembar dan hari penting 2027 sudah terisi, termasuk cutoff rekap penjualan tiap tanggal 26 dan gajian di akhir bulan. Tugas dan acara sendiri bisa ditambah di tanggalnya.",
+            "Rencana tahunan: tema promo dan ide motif tiap bulan, bisa diubah. Tugas persiapannya bisa dibuat otomatis dengan jadwal mundur.",
+            "Tugas dan catatan, lengkap dengan ringkasannya di Beranda.",
+            "Sesudah update, demo fitur baru langsung jalan di layar. Muncul sekali saja; bisa diulang dari Tentang & update.",
+        ],
+    ),
     (
         "1.4.5",
         &[
