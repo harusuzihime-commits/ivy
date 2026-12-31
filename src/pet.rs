@@ -9,6 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use crate::suara::bunyi;
 
+mod adegan;
+use adegan::{Adegan, Jenis as Lakon};
+
 pub struct Jenis {
     pub id: &'static str,
     pub nama: &'static str,
@@ -32,7 +35,7 @@ const LANTAI: f32 = 1.0 - 0.25 / 3.4;
 const UKURAN: [f32; 3] = [140.0, 190.0, 250.0];
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Aksi { Diam, Lihat, Jalan, Lari, Tidur, Angkat, Jatuh, Mendarat, Kaget, Senang, Elus, Pingsan, Dorong, Duduk, Sapa, Ketuk, Putar, Pantul, Pesawat, Melet, Cair, Bingung, Malas, Nguap, Regang, Jilat, Joget, Bersin, Intai, Makan, Gelinding, Garuk }
+enum Aksi { Diam, Lihat, Jalan, Lari, Tidur, Angkat, Jatuh, Mendarat, Kaget, Senang, Elus, Pingsan, Dorong, Duduk, Sapa, Ketuk, Putar, Pantul, Pesawat, Melet, Cair, Bingung, Malas, Nguap, Regang, Jilat, Joget, Bersin, Intai, Makan, Gelinding, Garuk, Marah, Pukul, Mesra, Nempel }
 use Aksi::*;
 impl Aksi {
     /// nama berkas, jumlah gambar, gambar per detik, berulang
@@ -70,6 +73,10 @@ impl Aksi {
             Makan => ("makan", 10, 10.0, true),
             Gelinding => ("gelinding", 12, 13.0, true),
             Garuk => ("garuk", 6, 15.0, true),
+            Marah => ("marah", 10, 12.0, true),
+            Pukul => ("pukul", 8, 16.0, false),
+            Mesra => ("mesra", 12, 8.0, true),
+            Nempel => ("nempel", 8, 7.0, true),
         }
     }
     /// Sisi gambar aslinya. Dua gerakan ini dipakai saat kucingnya muncul besar.
@@ -82,7 +89,7 @@ impl Aksi {
     }
     /// Punya gambar peralihan dari berdiri ke gerakan ini (m-<nama>_00..03).
     fn alih(self) -> bool {
-        matches!(self, Jalan | Lari | Tidur | Duduk | Malas | Jilat | Joget | Intai | Makan | Gelinding | Garuk | Pesawat | Melet | Elus | Bingung | Dorong | Cair | Pingsan | Ketuk)
+        matches!(self, Jalan | Lari | Tidur | Duduk | Malas | Jilat | Joget | Intai | Makan | Gelinding | Garuk | Pesawat | Melet | Elus | Bingung | Dorong | Cair | Pingsan | Ketuk | Marah | Mesra)
     }
     /// Peralihannya dari gambar terakhir: dipakai saat bangun lagi.
     fn akhir(self) -> bool { matches!(self, Cair | Pingsan) }
@@ -104,10 +111,10 @@ impl Aksi {
     }
 }
 /// Pilihan "Ajak main" di klik kanan.
-const TRIK: [(&str, Aksi, f64); 17] = [
+const TRIK: [(&str, Aksi, f64); 18] = [
     ("Joget", Joget, 5.0), ("Muter", Putar, 2.3), ("Gelinding", Gelinding, 2.8), ("Loncat-loncat", Pantul, 3.0), ("Lompat senang", Senang, 3.0), ("Duduk", Duduk, 14.0),
     ("Makan", Makan, 7.0), ("Jilat tangan", Jilat, 5.0), ("Garuk-garuk", Garuk, 3.0), ("Ngulet", Regang, 0.0), ("Nguap", Nguap, 0.0), ("Melet", Melet, 4.0),
-    ("Kuping pesawat", Pesawat, 5.0), ("Mencair", Cair, 5.0), ("Rebahan malas", Malas, 15.0), ("Miring bingung", Bingung, 4.0), ("Bersin", Bersin, 0.0),
+    ("Kuping pesawat", Pesawat, 5.0), ("Mencair", Cair, 5.0), ("Rebahan malas", Malas, 15.0), ("Miring bingung", Bingung, 4.0), ("Bersin", Bersin, 0.0), ("Menggertak", Marah, 4.0),
 ];
 /// Lama layar didiamkan sebelum kucingnya muncul besar (detik), urut sesuai pilihan di menu Pet.
 const DIAM: [f64; 4] = [f64::INFINITY, 60.0, 180.0, 300.0];
@@ -504,11 +511,14 @@ impl Drop for Rapat {
 /// Satu jendela tembus pandang beserta gambarnya.
 struct Lapis { h: H, dc: H, bmp: H, lama: H, isi: *mut u8, sisi: usize }
 impl Lapis {
-    fn baru(sisi: usize) -> anyhow::Result<Lapis> {
+    fn baru(sisi: usize) -> anyhow::Result<Lapis> { Lapis::buat(sisi, 0) }
+    /// Klik mouse menembusnya.
+    fn tembus(sisi: usize) -> anyhow::Result<Lapis> { Lapis::buat(sisi, 0x20) }
+    fn buat(sisi: usize, gaya: u32) -> anyhow::Result<Lapis> {
         let (kelas, nama) = (lebar(KELAS), lebar("Ivy Pet"));
         unsafe {
             // berlapis, jendela alat (tidak muncul di taskbar/Alt+Tab), paling atas, tidak merebut fokus
-            let h = CreateWindowExW(0x0008_0000 | 0x80 | 0x8 | 0x0800_0000, kelas.as_ptr(), nama.as_ptr(), 0x8000_0000, 0, 0, sisi as i32, sisi as i32, 0, 0, GetModuleHandleW(std::ptr::null()), 0);
+            let h = CreateWindowExW(0x0008_0000 | 0x80 | 0x8 | 0x0800_0000 | gaya, kelas.as_ptr(), nama.as_ptr(), 0x8000_0000, 0, 0, sisi as i32, sisi as i32, 0, 0, GetModuleHandleW(std::ptr::null()), 0);
             anyhow::ensure!(h != 0, "jendela pet gagal dibuat");
             // menyorot ikon di taskbar membuat Windows menyembunyikan semua jendela lain: pet dikecualikan
             DwmSetWindowAttribute(h, 12, &1i32 as *const _ as _, 4);
@@ -599,6 +609,8 @@ struct Kucing {
     /// sedang memperhatikan mainan, dan kapan boleh bertindak lagi
     main: bool,
     jeda_main: f64,
+    /// sedang dalam adegan berdua
+    adegan: bool,
     jatuh_dari: f32,
     pegang: Option<(f32, f32, bool, f64)>,
     elus: f32,
@@ -619,7 +631,7 @@ impl Kucing {
         let arsip = Arsip::buka(&berkas(data, id))?;
         Ok(Kucing {
             id: id.into(), arsip, simpan: HashMap::new(), l: Lapis::baru(sisi)?, sisi, x, y, vx: 0.0, vy: 0.0, kiri: false, aksi: Jatuh, mulai: 0.0, sampai: 0.0, tujuan: x,
-            pijak: None, rumah: None, lompat: false, pegas: Pegas::default(), terakhir: None, jalur: Vec::new(), jalur_mulai: 0.0, jalur_lama: 0.2, umur_lalu: 0.0, tamat: None, main: false, jeda_main: 0.0,
+            pijak: None, rumah: None, lompat: false, pegas: Pegas::default(), terakhir: None, jalur: Vec::new(), jalur_mulai: 0.0, jalur_lama: 0.2, umur_lalu: 0.0, tamat: None, main: false, jeda_main: 0.0, adegan: false,
             jatuh_dari: y, pegang: None, elus: 0.0, lihat: 0.0, jeda_teman: 0.0, terpasang: None, pudar: None, letak: (i32::MIN, 0), tepi: None, longgar: 3.0,
         })
     }
@@ -643,12 +655,13 @@ impl Kucing {
         let Some((dari, dk)) = self.terakhir.replace(kini) else { return };
         if (dari, dk) == kini { return }
         let (ke, kk) = kini;
-        if dari != ke {
+        if dari != ke && (!self.adegan || ke == Pingsan) {
             match ke {
                 Angkat => bunyi("angkat"),
                 Mendarat | Pingsan => bunyi("jatuh"),
                 Elus => bunyi("elus"),
                 Kaget => bunyi("kaget"),
+                Nempel => bunyi("nempel"),
                 Makan => bunyi("makan"),
                 Tidur => bunyi("tidur"),
                 Sapa => bunyi("sapa"),
@@ -658,12 +671,12 @@ impl Kucing {
         let di_tengah = !self.jalur.is_empty() || self.tamat.is_some() || self.umur_lalu < 0.0;
         self.jalur.clear();
         self.tamat = None;
-        if matches!(ke, Angkat | Jatuh | Mendarat) {
+        if matches!(ke, Angkat | Jatuh | Mendarat | Nempel) {
             self.pudar = None; // gerakan mendadak: langsung ganti
             return;
         }
         self.pudar = Some((self.l.titik().to_vec(), now));
-        if ke == Kaget || matches!(dari, Angkat | Jatuh) { return }
+        if ke == Kaget || matches!(dari, Angkat | Jatuh | Nempel) { return }
         if dari != ke && dari.alih() && !di_tengah { self.jalur.push((dari, true, dk)) }
         if dk != kk { self.jalur.extend([(Lihat, false, dk), (Lihat, true, kk)]) }
         if dari != ke && ke.alih() && !ke.akhir() { self.jalur.push((ke, false, kk)) }
@@ -687,7 +700,7 @@ impl Kucing {
         self.sampai += lama;
     }
     fn di_tanah(&self) -> bool {
-        !matches!(self.aksi, Angkat | Jatuh | Sapa | Ketuk)
+        !matches!(self.aksi, Angkat | Jatuh | Nempel | Sapa | Ketuk)
     }
     fn gambar(&mut self, a: Aksi, i: usize) -> Option<&Potong> {
         if self.simpan.len() > 34 { self.simpan.retain(|k, _| k.0 == a) } // cukup gerakan yang sedang dipakai
@@ -869,7 +882,7 @@ fn batas(k: &Kucing) -> (f32, f32) {
     if a > b { (k.x, k.x) } else { (a, b) }
 }
 
-fn menu(k: &Kucing, nama: &str, p: Titik) -> usize {
+fn menu(k: &Kucing, nama: &str, teman: Option<&str>, p: Titik) -> usize {
     unsafe {
         let (m, main) = (CreatePopupMenu(), CreatePopupMenu());
         for (i, (t, ..)) in TRIK.iter().enumerate() {
@@ -881,6 +894,8 @@ fn menu(k: &Kucing, nama: &str, p: Titik) -> usize {
         let mainan = CreatePopupMenu();
         for (i, j) in MAINAN.iter().enumerate() { AppendMenuW(mainan, 0, 200 + i, lebar(j.nama).as_ptr()); }
         AppendMenuW(m, 0x10, mainan as usize, lebar("Keluarkan mainan").as_ptr());
+        let t = teman.map(|t| format!(" {t}")).unwrap_or_default();
+        for (i, l) in ["Ajak tarung", "Ajak romantis sama"].iter().enumerate() { AppendMenuW(m, if teman.is_some() { 0 } else { 1 }, 300 + i, lebar(&format!("{}{t}", if teman.is_some() { l } else { l.trim_end_matches(" sama") })).as_ptr()); }
         let sembunyi = format!("Sembunyikan {nama}");
         for (i, t) in ["Coba sapaan besar", "Suruh tidur", "Panggil semua ke sini", "", sembunyi.as_str(), "Sembunyikan semua"].iter().enumerate() {
             let w = lebar(t);
@@ -1114,6 +1129,10 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
     let mut uji_mainan = std::env::var("IVY_MAINAN").ok().and_then(|d| d.parse::<usize>().ok()).unwrap_or(0);
     let mut medan = Medan::default();
     let mut depan_lalu: H = 0;
+    let (mut lakon, mut lakon_lagi): (Option<Adegan>, f64) = (None, 60.0);
+    let mut uji_lakon = std::env::var("IVY_ADEGAN").ok().and_then(|d| d.parse::<u8>().ok()).unwrap_or(0);
+    let uji_lempar = std::env::var_os("IVY_LEMPAR").is_some();
+    let mut lempar_lagi = uji_lempar;
     let mut uji_taruh = std::env::var_os("IVY_PET_TARUH").is_some();
     loop {
         unsafe {
@@ -1139,6 +1158,16 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
             uji_taruh = false;
             if let (Some(k), Some(r)) = (semua.first_mut(), medan.alas.first().map(|r| medan.panel(r))) {
                 (k.x, k.y, k.vx, k.vy, k.rumah) = ((r.l + r.r) as f32 / 2.0, r.t as f32 - 30.0, 0.0, 0.0, None);
+                k.lepas(now);
+            }
+        }
+        // IVY_LEMPAR=1: detik ke-5 kucing pertama dilempar ke tembok kanan, atau "kiri" (untuk pengecekan)
+        if lempar_lagi && now > 5.0 {
+            lempar_lagi = false;
+            if let Some(k) = semua.first_mut() {
+                let kiri = std::env::var("IVY_LEMPAR").is_ok_and(|v| v == "kiri");
+                if kiri { k.x = 600.0 }
+                (k.vx, k.vy) = (if kiri { -2500.0 } else { 2500.0 }, -1500.0);
                 k.lepas(now);
             }
         }
@@ -1198,6 +1227,8 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
         }
         if sembunyi {
             besar = None;
+            lakon = None;
+            for k in semua.iter_mut() { k.adegan = false }
             rapat.atur(false);
             KLIK.with(|k| k.borrow_mut().clear());
             jeda = 500;
@@ -1208,6 +1239,7 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
         panggil_lalu = panggil;
 
         let mut coba_sapa = false;
+        let mut ajak: Option<(Lakon, usize, usize)> = None;
         // IVY_PET_UJI=detik: peragakan semua tingkah bergantian, sapaan besar di akhir (untuk pengecekan)
         if let Some(d) = uji {
             let ke = (now / d) as usize;
@@ -1217,6 +1249,22 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
                     Some(&(_, a, _)) => for k in semua.iter_mut().filter(|k| k.di_tanah()) { k.ganti(a, now, d) },
                     None => coba_sapa = ke == TRIK.len() + 1,
                 }
+            }
+        }
+        // IVY_ADEGAN=1 tarung, 2 romantis: dimulai di detik ke-5 (untuk pengecekan)
+        if uji_lakon > 0 && now > 5.0 && semua.len() > 1 && adegan::cocok(&semua[0], &semua[1]) {
+            ajak = Some((if uji_lakon == 1 { Lakon::Tarung } else { Lakon::Mesra }, 0, 1));
+            uji_lakon = 0;
+        }
+        // sesekali mulai sendiri
+        if now > lakon_lagi {
+            lakon_lagi = now + r.antara(80.0, 200.0) as f64;
+            let n = semua.len();
+            if n > 1 && lakon.is_none() {
+                let i = (r.f() * n as f32) as usize % n;
+                let santai = |k: &Kucing| matches!(k.aksi, Diam | Duduk | Jalan | Jilat | Melet) && !k.main;
+                let dekat = (0..n).filter(|&j| santai(&semua[i]) && santai(&semua[j]) && adegan::cocok(&semua[i], &semua[j]) && (semua[i].x - semua[j].x).abs() < sisi as f32 * 9.0).collect::<Vec<_>>();
+                if !dekat.is_empty() { ajak = Some((if r.f() < 0.5 { Lakon::Tarung } else { Lakon::Mesra }, i, dekat[(r.f() * dekat.len() as f32) as usize % dekat.len()])) }
             }
         }
         // ---- klik
@@ -1239,14 +1287,19 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
                 }
                 continue;
             }
-            let Some(k) = semua.iter_mut().find(|k| k.l.h == h) else { continue };
+            let Some(ini) = semua.iter().position(|k| k.l.h == h) else { continue };
+            let teman = (0..semua.len()).filter(|&t| adegan::cocok(&semua[ini], &semua[t])).min_by(|&a, &b| (semua[a].x - semua[ini].x).abs().total_cmp(&(semua[b].x - semua[ini].x).abs())).filter(|_| lakon.is_none());
+            let id_teman = teman.map(|t| semua[t].id.clone());
+            let k = &mut semua[ini];
             if m == 0x0201 {
                 unsafe { SetCapture(h) };
                 k.pegang = Some((kursor.x as f32, kursor.y as f32, false, now));
             } else {
-                let nama = pesan.lock().unwrap().nama.iter().find(|n| n.0 == k.id).map_or(String::new(), |n| n.1.replace('&', "&&"));
-                match menu(k, &nama, kursor) {
+                let nama = |id: &str| pesan.lock().unwrap().nama.iter().find(|n| n.0 == id).map_or(String::new(), |n| n.1.replace('&', "&&"));
+                let pilihan = menu(k, &nama(&k.id), id_teman.as_deref().map(nama).as_deref(), kursor);
+                match pilihan {
                     1 => coba_sapa = true,
+                    300 | 301 => ajak = teman.map(|t| (if pilihan == 300 { Lakon::Tarung } else { Lakon::Mesra }, ini, t)),
                     n if n >= 200 => minta.push(n - 200),
                     n if n >= 100 && k.di_tanah() => {
                         let (_, a, lama) = TRIK[(n - 100).min(TRIK.len() - 1)];
@@ -1350,6 +1403,27 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
                 k.pasang(now);
                 continue;
             }
+            // gepeng di tembok: tersendat-sendat merosot, makin lama makin cepat, lalu lepas
+            if k.aksi == Nempel {
+                k.pegas.maju(dt);
+                let (y0, t) = (k.y, (now - k.mulai) as f32);
+                if t > 0.45 {
+                    let u = t - 0.45;
+                    k.y += skala * (22.0 + 48.0 * u) * (0.25 + 1.3 * (u * 5.5).sin().max(0.0)) * dt;
+                }
+                let kerja = layar(k.x, y0 - s * 0.3).1;
+                let (lantai, alas) = medan.lantai(k.x, y0 - 3.0, &kerja, s * 0.4);
+                if k.y >= lantai {
+                    (k.y, k.pijak) = (lantai, alas);
+                    k.ganti(Mendarat, now, 0.0);
+                } else if now > k.sampai {
+                    (k.vx, k.vy) = (if k.kiri { 130.0 } else { -130.0 } * skala, 0.0);
+                    k.lepas(now);
+                }
+                cepat = cepat.min(10);
+                k.pasang(now);
+                continue;
+            }
             if k.aksi == Jatuh {
                 let y0 = k.y;
                 k.pegas.maju(dt);
@@ -1365,6 +1439,18 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
                 if k.x < a || k.x > b {
                     let sisi = if k.x < a { -1.0 } else { 1.0 };
                     k.x = k.x.clamp(a, b);
+                    // terlempar kencang: kadang nempel di tembok
+                    if k.vx.abs() > 900.0 * skala && !k.lompat && !k.adegan && r.f() < if uji_lempar { 1.0 } else { 0.6 } {
+                        k.x = if sisi < 0.0 { monitor.l as f32 + s * 0.37 } else { monitor.r as f32 - s * 0.37 };
+                        k.y = k.y.max(monitor.t as f32 + s);
+                        k.kiri = sisi < 0.0;
+                        k.pegas = Pegas { q: 0.5, v: 0.0, arah: (sisi, 0.0) };
+                        (k.vx, k.vy) = (0.0, 0.0);
+                        k.ganti(Nempel, now, r.antara(2.6, 5.0) as f64);
+                        cepat = cepat.min(10);
+                        k.pasang(now);
+                        continue;
+                    }
                     if k.vx.abs() > 350.0 * skala { k.pegas.tabrak(k.vx.abs() / skala * 1.1, (sisi, 0.0)) }
                     k.vx *= -0.42;
                 }
@@ -1518,7 +1604,7 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
         // ---- layar didiamkan: satu kucing muncul besar dan melambai, hilang begitu mouse atau keyboard disentuh
         if berkala || besar.is_some() || coba_sapa {
             let diam = lama_diam();
-            if besar.is_none() && !semua.is_empty() && (coba_sapa || (diam > sapa && now > sapa_lagi)) {
+            if besar.is_none() && lakon.is_none() && !semua.is_empty() && (coba_sapa || (diam > sapa && now > sapa_lagi)) {
                 giliran += 1;
                 let id = semua[giliran % semua.len()].id.clone();
                 let l = layar(kursor.x as f32, kursor.y as f32).1;
@@ -1551,6 +1637,23 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
             }
         }
 
+        // ---- adegan berdua
+        if let (Some((j, a, b)), None) = (ajak, &lakon) {
+            match Adegan::baru(j, &semua[a], &semua[b], &mut r, now) {
+                Ok(l) => {
+                    unsafe { ShowWindow(l.jendela(), 4) };
+                    lakon = Some(l);
+                    depan_lalu = 0; // efeknya harus di atas kedua kucing
+                }
+                Err(e) => crate::lapor::catat(format!("Adegan pet: {e:#}")),
+            }
+        }
+        if let Some(l) = &mut lakon {
+            for k in semua.iter_mut() { k.adegan = l.main(&k.id) }
+            if !l.maju(&mut semua, &mut r, now, dt, skala) { lakon = None }
+            cepat = cepat.min(16);
+        }
+
         // ---- ketemu teman
         for i in 0..semua.len() {
             for j in 0..semua.len() {
@@ -1577,7 +1680,13 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
                 } else if lari {
                     semua[j].ganti(Kaget, now, 0.0);
                     semua[i].ganti(Kaget, now, 0.0);
-                } else if u < if iseng { 0.75 } else { 0.35 } {
+                } else if u > 0.8 && lakon.is_none() && adegan::cocok(&semua[i], &semua[j]) {
+                    if let Ok(l) = Adegan::baru(if u > if iseng { 0.86 } else { 0.92 } { Lakon::Tarung } else { Lakon::Mesra }, &semua[i], &semua[j], &mut r, now) {
+                        unsafe { ShowWindow(l.jendela(), 4) };
+                        lakon = Some(l);
+                        depan_lalu = 0;
+                    }
+                } else if u < if iseng { 0.62 } else { 0.35 } {
                     let jauh = s * r.antara(0.5, 1.0);
                     let ke = (semua[j].x + arah * jauh).clamp(bt.0, bt.1);
                     semua[i].kiri = kiri;
@@ -1596,7 +1705,7 @@ fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &efra
         let depan = unsafe { GetForegroundWindow() };
         if (berkala && (now * 2.0) as u64 % 4 == 0) || depan != depan_lalu {
             depan_lalu = depan;
-            for h in semua.iter().map(|k| k.l.h).chain(mainan.iter().map(|m| m.l.h)) { unsafe { SetWindowPos(h, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10) }; }
+            for h in semua.iter().map(|k| k.l.h).chain(mainan.iter().map(|m| m.l.h)).chain(lakon.iter().map(|l| l.jendela())) { unsafe { SetWindowPos(h, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10) }; }
         }
         rapat.atur(cepat <= 20);
         jeda = cepat.max(8);

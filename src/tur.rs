@@ -30,6 +30,12 @@ fn lama(l: &Langkah) -> f32 {
 /// Terbaru di atas.
 const TUR: &[(&str, &[Langkah])] = &[
     (
+        "1.8.0",
+        &[
+            Langkah { hal: "pet", awal: "", sorot: "pet-cara", tunjuk: "", aksi: "", judul: "Kucing lebih ekspresif, bisa tarung dan romantis", isi: "Mukanya sekarang ikut kegiatannya. Keluarkan dua kucing atau lebih. Sesekali mereka berantem atau mesra sendiri. Mau langsung lihat? Klik kanan salah satu kucing, lalu pilih Ajak tarung atau Ajak romantis." },
+        ],
+    ),
+    (
         "1.7.0",
         &[
             Langkah { hal: "pet", awal: "", sorot: "pet-mainan", tunjuk: "", aksi: "", judul: "Mainan untuk kucing", isi: "Klik salah satu untuk mengeluarkannya. Pencet supaya penyet, atau tekan lalu ayunkan untuk melempar. Kucing di dekatnya akan mengejar. Kucingnya sendiri juga bisa dilempar atau ditaruh di atas panel Ivy." },

@@ -1650,15 +1650,16 @@ impl App {
         ui.add_space(12.0);
         ubah |= self.suara_pet(ui);
         ui.add_space(12.0);
-        tema::kotak(ui, |ui| {
+        let k = tema::kotak(ui, |ui| {
             tema::sub(ui, "Cara mainnya");
             for (a, b) in [
                 ("Gosok mouse di badannya", "dia keenakan"),
                 ("Klik", "dia lompat, muter, melet, atau malah kaget"),
                 ("Tekan lalu geser", "dia terangkat. Lepas di atas jendela lain atau di atas panel Ivy, dia duduk di sana. Jendelanya diminimalkan lalu dibuka lagi, dia balik ke tempatnya"),
-                ("Ayunkan lalu lepas", "dia terlempar, gepeng kalau kena tepi layar"),
+                ("Ayunkan lalu lepas", "dia terlempar. Kalau kencang ke samping, kadang nempel di tepi layar lalu merosot pelan-pelan"),
                 ("Jatuhkan dari tinggi", "gepeng, kadang pingsan sebentar"),
-                ("Klik kanan", "17 tingkah di Ajak main, keluarkan mainan, coba sapaan besar, suruh tidur, panggil, atau sembunyikan"),
+                ("Dua kucing atau lebih", "sesekali tarung atau romantis sendiri. Mau langsung? Klik kanan salah satu, pilih Ajak tarung atau Ajak romantis"),
+                ("Klik kanan", "18 tingkah di Ajak main, keluarkan mainan, coba sapaan besar, suruh tidur, panggil, atau sembunyikan"),
             ] {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(a).font(tema::f_tebal(13.5)));
@@ -1667,7 +1668,9 @@ impl App {
             }
             ui.add_space(4.0);
             ui.label(RichText::new("Antrian selesai: semuanya ikut senang. Ada yang gagal: mereka kaget. Saat ada aplikasi layar penuh, mereka sembunyi sendiri.").color(tema::redup()));
+            ui.min_rect()
         });
+        tur::tandai_gulir(ui, "pet-cara", k);
         ui.add_space(14.0);
         if ubah {
             self.simpan_setelan();

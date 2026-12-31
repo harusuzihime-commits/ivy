@@ -8,15 +8,18 @@ use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub struct Slot { pub id: &'static str, pub judul: &'static str, pub kapan: &'static str, jeda: f32 }
-pub const SLOT: [Slot; 14] = [
+pub const SLOT: [Slot; 17] = [
     Slot { id: "klik", judul: "Diklik", kapan: "Kucingnya diklik", jeda: 0.25 },
     Slot { id: "angkat", judul: "Diangkat", kapan: "Mulai ditarik dengan mouse", jeda: 0.6 },
     Slot { id: "lempar", judul: "Dilempar", kapan: "Dilepas sambil diayun", jeda: 0.4 },
+    Slot { id: "nempel", judul: "Nempel di tembok", kapan: "Dilempar kencang ke samping layar", jeda: 0.8 },
     Slot { id: "jatuh", judul: "Mendarat", kapan: "Sampai di lantai atau di atas jendela", jeda: 0.6 },
     Slot { id: "elus", judul: "Dielus", kapan: "Mouse digosok di badannya", jeda: 3.0 },
     Slot { id: "kaget", judul: "Kaget", kapan: "Dibangunkan atau ditabrak teman", jeda: 1.0 },
     Slot { id: "pukul", judul: "Memukul mainan", kapan: "Berhasil mengejar mainannya", jeda: 0.4 },
     Slot { id: "penyet", judul: "Mainan penyet", kapan: "Mainan dipencet atau terbentur keras", jeda: 0.2 },
+    Slot { id: "tarung", judul: "Tarung", kapan: "Kucing saling pukul", jeda: 0.3 },
+    Slot { id: "mesra", judul: "Romantis", kapan: "Dua kucing tempel pipi", jeda: 3.0 },
     Slot { id: "makan", judul: "Makan", kapan: "Mulai makan", jeda: 4.0 },
     Slot { id: "tidur", judul: "Tidur", kapan: "Mulai tidur", jeda: 10.0 },
     Slot { id: "iseng", judul: "Bunyi sendiri", kapan: "Sesekali, paling sering semenit sekali", jeda: 60.0 },

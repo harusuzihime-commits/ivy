@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.8.0", "31 Des 2026"),
     ("1.7.0", "31 Des 2026"),
     ("1.6.0", "31 Des 2026"),
     ("1.5.1", "28 Des 2026"),
@@ -45,6 +46,17 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.8.0",
+        &[
+            "Muka kucing sekarang ikut kegiatannya: panik waktu diangkat, senyum merona waktu dielus, menggeram waktu marah, mengedip waktu melet, dan seterusnya.",
+            "Pet bisa tarung: pasang kuda-kuda, saling cakar, bergumul di awan debu, lalu yang kalah terpental dan pusing.",
+            "Pet bisa romantis: mendekat, tempel pipi, saling jilat, lalu tidur berdampingan atau joget bareng.",
+            "Keduanya muncul sesekali kalau kucingnya dua atau lebih, atau lewat klik kanan: Ajak tarung dan Ajak romantis.",
+            "Lempar kucing kencang ke samping: kadang dia nempel gepeng di tepi layar, lalu merosot pelan-pelan.",
+            "Tiga isian suara baru: Tarung, Romantis, dan Nempel di tembok.",
+        ],
+    ),
     (
         "1.7.0",
         &[
