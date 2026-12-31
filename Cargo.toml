@@ -1,6 +1,6 @@
 [package]
 name = "ivy"
-version = "1.6.0"
+version = "1.7.0"
 edition = "2024"
 description = "Ivy - asisten tim marketing (layout pola, PO, vector, upscale, konversi)"
 
@@ -23,6 +23,9 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 vtracer = "1.0.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader"] }
 
 [profile.dev]
 opt-level = 1

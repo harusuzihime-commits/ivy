@@ -126,6 +126,9 @@ pub struct Pet {
     pub sapa: usize,
     /// nama pemberian sendiri: id kucing -> nama (Ivy tidak bisa diganti)
     pub nama: std::collections::BTreeMap<String, String>,
+    /// suara buatan sendiri (bentuk lama yang tidak dikenal diabaikan, jangan sampai setelan lain ikut hilang)
+    #[serde(deserialize_with = "crate::suara::longgar")]
+    pub suara: crate::suara::Setelan,
 }
 impl Pet {
     pub fn nama<'a>(&'a self, id: &str, bawaan: &'a str) -> &'a str {
@@ -135,7 +138,7 @@ impl Pet {
 
 impl Default for Pet {
     fn default() -> Self {
-        Pet { aktif: false, hewan: vec!["ivy".into()], ukuran: 1, sapa: 1, nama: Default::default() }
+        Pet { aktif: false, hewan: vec!["ivy".into()], ukuran: 1, sapa: 1, nama: Default::default(), suara: Default::default() }
     }
 }
 

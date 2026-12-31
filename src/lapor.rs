@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.7.0", "31 Des 2026"),
     ("1.6.0", "31 Des 2026"),
     ("1.5.1", "28 Des 2026"),
     ("1.5.0", "28 Des 2026"),
@@ -44,6 +45,17 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.7.0",
+        &[
+            "Pet tidak hilang lagi saat Ivy ada di depan, saat Ivy diminimalkan lalu dibuka, atau saat ikon di taskbar disorot.",
+            "Kucing bisa ditaruh di atas panel Ivy. Kalau jendela tempatnya bertengger ditutup sebentar, dia melompat balik waktu jendelanya dibuka lagi.",
+            "Mainan pet: squishy, bola benang, tikus, dan ikan. Bisa dipencet, dilempar, penyet di tembok, dan dikejar kucing.",
+            "Kucingnya juga bisa dilempar, dan gepeng kalau kena tepi layar.",
+            "Pergantian gerakan kucing jauh lebih halus: berdiri dulu, berbalik badan, baru lanjut.",
+            "Suara pet buatan sendiri: rekam atau unggah suara untuk 14 kejadian. Bawaannya tetap hening.",
+        ],
+    ),
     (
         "1.6.0",
         &[
@@ -599,7 +611,8 @@ static HITUNG: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
 
 /// Dipanggil aplikasi saat dibuka / setelan berubah.
 pub fn atur_kirim_otomatis(izin: bool, pemakai: &str, toko: &str) {
-    IZIN.store(izin && bisa_kirim_langsung(), Ordering::Relaxed);
+    // versi percobaan tidak ikut melapor ke GitHub
+    IZIN.store(izin && bisa_kirim_langsung() && !cfg!(debug_assertions), Ordering::Relaxed);
     *PENGIRIM.lock().unwrap() = (pemakai.to_string(), toko.to_string());
 }
 

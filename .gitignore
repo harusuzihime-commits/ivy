@@ -26,3 +26,6 @@ desain-tema/semua-tema.jpg
 desain-tema/*/*-*.html
 desain-tema/*/Saku.html
 _kulit*.html
+
+# suara pet rekaman pemakai
+data/suara/

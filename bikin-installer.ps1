@@ -23,6 +23,7 @@ Copy-Item -Recurse data (Join-Path $isi 'data')
 Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\setelan.json')
 Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\rencana*.json*')  # catatan pribadi pembuat
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\log')
+Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\suara')
 # lisensi huruf Nunito wajib ikut dibagikan
 Copy-Item desain-tema\font\nunito\OFL.txt (Join-Path $isi 'data\Nunito-OFL.txt')
 if (Test-Path ai) { Copy-Item -Recurse ai (Join-Path $isi 'ai') } else { Write-Warning 'folder ai tidak ada: installer tanpa upscale AI' }

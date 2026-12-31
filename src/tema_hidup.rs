@@ -301,6 +301,7 @@ fn keliling(r: Rect) -> [Pos2; 5] {
 
 /// Seperti `bentuk_panel`, dari kulit tema kalau ada. Di sana kartu tidak diwarnai: bahannya sudah berwatak.
 pub fn bentuk_panel_di(ctx: &egui::Context, r: Rect, isi: Option<Color32>, lega: bool) -> Vec<Shape> {
+    if !lega { ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<Rect>>(egui::Id::new(ALAS_PET)).push(r)) }
     if let Some(k) = crate::kulit::ada("panel") {
         if k.siap("panel") {
             return k.bentuk_panel(ctx, r, false, lega);
@@ -309,6 +310,9 @@ pub fn bentuk_panel_di(ctx: &egui::Context, r: Rect, isi: Option<Color32>, lega:
     }
     bentuk_panel(r, isi)
 }
+
+/// Panel yang tampil di bingkai ini: tepi atasnya bisa dipijak pet.
+pub const ALAS_PET: &str = "alas-pet";
 
 /// Bentuk kotak isi sesuai tema. `isi` None = warna panel biasa.
 pub fn bentuk_panel(r: Rect, isi: Option<Color32>) -> Vec<Shape> {

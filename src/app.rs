@@ -8,6 +8,7 @@ use crate::logo;
 use crate::antrian::jenis_mockup;
 use crate::data::{self, Setelan, Toko};
 use crate::mockup;
+use crate::suara;
 use crate::update;
 use crate::layout::{self, Atur, AturPanel, IsiTepi, Mentahan, Pelukis, Pola, Sumber, Susunan};
 use crate::po;
@@ -137,6 +138,7 @@ pub struct App {
     cover_selesai: bool,
     kucing: crate::kucing::Kucing,
     pet: crate::pet::Kandang,
+    suara_galat: Option<String>,
     pet_tex: HashMap<&'static str, egui::TextureHandle>,
     hal_sejak: f64,
     hal_terakhir: Hal,
@@ -209,7 +211,7 @@ impl App {
             cover_selesai: false,
             kucing: Default::default(),
             pet: Default::default(),
-            pet_tex: HashMap::new(),
+            suara_galat: None, pet_tex: HashMap::new(),
             hal_sejak: 0.0,
             hal_terakhir: Hal::Asisten,
             ciut: false,
@@ -1254,6 +1256,10 @@ impl eframe::App for App {
                 }
                 g.1
             };
+            let panel = ctx.data_mut(|d| d.remove_temp::<Vec<egui::Rect>>(egui::Id::new(tema_hidup::ALAS_PET))).unwrap_or_default();
+            if self.setelan.pet.aktif { self.pet.alas(&panel, ctx.pixels_per_point()) }
+            suara::atur(&self.data, &self.setelan.pet.suara);
+            if suara::ambil_hasil(&mut self.setelan.pet.suara) { self.simpan_setelan() }
             if self.pet.atur(&self.data, &mut self.setelan.pet, kabar_pet, &ctx) {
                 self.simpan_setelan();
             }
@@ -1596,14 +1602,63 @@ impl App {
         });
         tur::tandai(ui.ctx(), "pet-pilih", k);
         ui.add_space(12.0);
+        let k = tema::kotak(ui, |ui| {
+            ui.horizontal(|ui| {
+                tema::sub(ui, "Mainan");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if tema::tombol(ui, "Simpan semua mainan") { self.pet.simpan_mainan() }
+                });
+            });
+            ui.label(RichText::new("Klik untuk mengeluarkannya. Tekan lalu ayunkan untuk melempar; kucing di dekatnya akan mengejar.").color(tema::redup()));
+            ui.add_space(8.0);
+            let sela = 12.0;
+            let lebar = ((ui.available_width() + sela) / 4.0 - sela - 1.0).floor().min(230.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = sela;
+                for (i, m) in crate::pet::MAINAN.iter().enumerate() {
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(lebar, 142.0), Sense::click());
+                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let hv = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.14);
+                    ui.painter().rect(r, 8.0, tema::lunak(), Stroke::new(1.0 + hv, tema::hitam().gamma_multiply(0.35 + 0.65 * hv)), egui::StrokeKind::Inside);
+                    if !self.pet_tex.contains_key(m.nama) {
+                        if let Some(img) = crate::pet::contoh_mainan(i) {
+                            self.pet_tex.insert(m.nama, ui.ctx().load_texture(m.nama, ke_warna(img), egui::TextureOptions::LINEAR));
+                        }
+                    }
+                    if let Some(t) = self.pet_tex.get(m.nama) {
+                        // ditekan: penyet
+                        let q = ui.ctx().animate_bool_with_time(resp.id.with("penyet"), resp.is_pointer_button_down_on(), 0.09);
+                        let g = egui::Rect::from_center_size(r.center_top() + Vec2::new(0.0, 48.0 - 4.0 * hv + 14.0 * q), Vec2::new(92.0 * (1.0 + 0.2 * q), 92.0 * (1.0 - 0.32 * q)));
+                        ui.painter().image(t.id(), g, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                    }
+                    ui.painter().text(r.center_bottom() - Vec2::new(0.0, 30.0), egui::Align2::CENTER_BOTTOM, m.nama, tema::f_tebal(15.0), tema::hitam());
+                    ui.painter().text(r.center_bottom() - Vec2::new(0.0, 11.0), egui::Align2::CENTER_BOTTOM, m.sifat, egui::FontId::proportional(12.5), tema::redup_panel());
+                    if resp.clicked() {
+                        let s = &mut self.setelan.pet;
+                        if !s.aktif {
+                            if s.hewan.is_empty() { s.hewan.push("ivy".into()) }
+                            s.aktif = true;
+                            ubah = true;
+                        }
+                        self.pet.mainan(i);
+                    }
+                }
+            });
+            ui.min_rect()
+        });
+        tur::tandai_gulir(ui, "pet-mainan", k);
+        ui.add_space(12.0);
+        ubah |= self.suara_pet(ui);
+        ui.add_space(12.0);
         tema::kotak(ui, |ui| {
             tema::sub(ui, "Cara mainnya");
             for (a, b) in [
                 ("Gosok mouse di badannya", "dia keenakan"),
                 ("Klik", "dia lompat, muter, melet, atau malah kaget"),
-                ("Tekan lalu geser", "dia terangkat. Lepas di atas jendela lain, dia duduk di sana dan ikut kalau jendelanya digeser"),
+                ("Tekan lalu geser", "dia terangkat. Lepas di atas jendela lain atau di atas panel Ivy, dia duduk di sana. Jendelanya diminimalkan lalu dibuka lagi, dia balik ke tempatnya"),
+                ("Ayunkan lalu lepas", "dia terlempar, gepeng kalau kena tepi layar"),
                 ("Jatuhkan dari tinggi", "gepeng, kadang pingsan sebentar"),
-                ("Klik kanan", "17 tingkah di Ajak main, coba sapaan besar, suruh tidur, panggil, atau sembunyikan"),
+                ("Klik kanan", "17 tingkah di Ajak main, keluarkan mainan, coba sapaan besar, suruh tidur, panggil, atau sembunyikan"),
             ] {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(a).font(tema::f_tebal(13.5)));
@@ -1617,6 +1672,70 @@ impl App {
         if ubah {
             self.simpan_setelan();
         }
+    }
+
+    /// Suara buatan sendiri, satu per kejadian. true = setelannya berubah.
+    fn suara_pet(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut ubah = false;
+        let merekam = suara::merekam();
+        let k = tema::kotak(ui, |ui| {
+            tema::sub(ui, "Suara");
+            ui.label(RichText::new(format!("Bawaannya hening. Isi yang kamu mau: rekam sendiri (paling lama {:.0} detik) atau unggah berkas mp3, m4a, wav, wma. Semuanya tersimpan di komputer ini saja.", suara::TERLAMA)).color(tema::redup()));
+            ui.add_space(6.0);
+            let s = &mut self.setelan.pet.suara;
+            ui.horizontal(|ui| {
+                ubah |= tema::centang(ui, &mut s.aktif, "Nyalakan suara").changed();
+                ui.add_space(14.0);
+                tema::label(ui, "Volume");
+                let r = tema::geser(ui, &mut s.volume, 0.0..=100.0, 0, "%");
+                ubah |= r.drag_stopped() || r.lost_focus();
+            });
+            if let Some(g) = self.suara_galat.clone().or_else(suara::galat) {
+                ui.label(RichText::new(g).color(tema::merah()));
+            }
+            ui.add_space(6.0);
+            for j in suara::SLOT.iter() {
+                let isi = s.berkas.get(j.id).map(|b| b.1.clone());
+                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::hover());
+                ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, tema::hitam().gamma_multiply(0.12)));
+                let p = ui.painter().with_clip_rect(r.with_max_x(r.right() - 330.0));
+                p.text(r.left_center() - Vec2::new(0.0, 1.0), egui::Align2::LEFT_BOTTOM, j.judul, tema::f_tebal(14.5), tema::hitam());
+                p.text(r.left_center() + Vec2::new(0.0, 2.0), egui::Align2::LEFT_TOP, isi.as_deref().unwrap_or(j.kapan), egui::FontId::proportional(12.5), if isi.is_some() { tema::hitam() } else { tema::redup_panel() });
+                let mut e = ui.new_child(egui::UiBuilder::new().id_salt(j.id).max_rect(r).layout(egui::Layout::right_to_left(egui::Align::Center)));
+                match &merekam {
+                    Some((id, detik, keras)) if id == j.id => {
+                        if tema::tombol(&mut e, "Selesai") { suara::selesai() }
+                        e.label(RichText::new(format!("{detik:.1} dtk")).color(tema::hitam()));
+                        let (b, _) = e.allocate_exact_size(Vec2::new(120.0, 10.0), Sense::hover());
+                        e.painter().rect_filled(b, 5.0, tema::hitam().gamma_multiply(0.12));
+                        e.painter().rect_filled(b.with_max_x(b.left() + b.width() * keras.sqrt()), 5.0, tema::merah());
+                    }
+                    Some(_) => {}
+                    None => {
+                        if isi.is_some() && tema::tombol(&mut e, "Hapus") {
+                            suara::hapus(s, j.id);
+                            ubah = true;
+                        }
+                        if tema::tombol(&mut e, if isi.is_some() { "Ganti" } else { "Unggah" }) {
+                            if let Some(f) = rfd::FileDialog::new().add_filter("Audio", &suara::EKSTENSI).pick_file() {
+                                self.suara_galat = suara::unggah(s, j.id, &f).err().map(|e| e.to_string());
+                                if self.suara_galat.is_none() { suara::coba(j.id) }
+                                ubah = true;
+                            }
+                        }
+                        if tema::tombol(&mut e, "Rekam") {
+                            self.suara_galat = None;
+                            suara::rekam(j.id);
+                        }
+                        if isi.is_some() && tema::tombol(&mut e, "Putar") { suara::coba(j.id) }
+                    }
+                }
+            }
+            if merekam.is_some() { ui.ctx().request_repaint_after(std::time::Duration::from_millis(50)) } else { ui.ctx().request_repaint_after(std::time::Duration::from_millis(400)) }
+            ui.min_rect()
+        });
+        tur::tandai_gulir(ui, "pet-suara", k.with_max_y(k.bottom().min(k.top() + 330.0)));
+        ubah
     }
 
     fn hal_tampilan(&mut self, ui: &mut egui::Ui) {

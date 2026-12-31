@@ -26,6 +26,7 @@ mod tema_hidup;
 mod tema_kulit;
 mod tur;
 mod update;
+mod suara;
 
 use std::path::PathBuf;
 
@@ -335,7 +336,7 @@ fn main() -> eframe::Result {
     let opsi = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Ivy")
-            .with_inner_size(if kecil { [960.0, 600.0] } else { [1280.0, 780.0] })
+            .with_inner_size(if kecil { [960.0, 600.0] } else { [1140.0, 640.0] })
             .with_maximized(!kecil)
             .with_min_inner_size([960.0, 600.0])
             .with_icon(eframe::egui::IconData { rgba: tema::ikon_app(64), width: 64, height: 64 }),
