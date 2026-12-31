@@ -2,16 +2,20 @@
 #![allow(dead_code)]
 
 mod alat;
+mod bersih;
 mod antrian;
 mod app;
 mod cocok;
 mod data;
+mod halftone;
+mod logo;
 mod lapor;
 mod kulit;
 mod kucing;
 mod kucing_gambar;
 mod layout;
 mod mockup;
+mod pet;
 mod psd;
 mod rencana;
 mod po;
@@ -162,6 +166,17 @@ fn main() -> eframe::Result {
             let t = std::time::Instant::now();
             let _ = std::fs::create_dir_all(&keluar);
             let r = match jenis.as_str() {
+                "halftone" | "dtf" => {
+                    // ivy --alat <halftone|dtf> <gambar> <folder> [bentuk 0-8] [lebar cm] [jarak mm / lpi]
+                    let a = |i: usize| args.get(i).and_then(|t| t.parse::<f32>().ok());
+                    let mut s = halftone::Setelan::default();
+                    s.bentuk = { use halftone::Bentuk::*; [Titik, Garis, Lingkaran, Acak, Kotak, Wajik, Gelombang, Silang, Butir][a(5).unwrap_or(0.0) as usize % 9] };
+                    s.raster = s.bentuk;
+                    if let Some(l) = a(6) { (s.lebar_seni, s.lebar_dtf) = (l, l); }
+                    if let Some(j) = a(7) { (s.jarak, s.lpi) = (j, j as u32); }
+                    if jenis == "dtf" { s.mode = halftone::Mode::Dtf; }
+                    halftone::buat(&masuk, &keluar, &s, &|_| {})
+                }
                 "vector" => alat::vectorkan(&masuk, &keluar, &alat::SetelanVector::default()),
                 "upscale" | "upscale-detail" | "upscale-biasa" => {
                     let d = data::folder_data();
@@ -187,6 +202,14 @@ fn main() -> eframe::Result {
             return Ok(());
         }
         #[cfg(debug_assertions)]
+        Some("--svg") => {
+            // ivy --svg <berkas svg> <png> <lebar>
+            let t = std::fs::read_to_string(&args[2]).expect("svg");
+            let (w, img) = (args[4].parse::<u32>().unwrap(), alat::raster_svg(&t, 64, 64));
+            println!("{:?}", img.and_then(|_| alat::raster_svg(&t, w, w)).map(|i| i.save(&args[3])));
+            return Ok(());
+        }
+        #[cfg(debug_assertions)]
         Some("--uji-ekspor") => {
             // ivy --uji-ekspor <gambar> <set> <folder hasil> <ukuran>...
             let mut toko = data::Toko::bawaan();
@@ -195,7 +218,7 @@ fn main() -> eframe::Result {
             let t = std::time::Instant::now();
             // IVY_ATUR: file setelan panel; kosong = tanpa setelan
             let atur = std::env::var("IVY_ATUR").ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-            let r = app::ekspor_satu(&data::folder_data(), &toko, &args[3], &args[5..], &m, None, &atur, &|s| println!("{s}"), &|_| {});
+            let r = app::ekspor_satu(&data::folder_data(), &toko, &args[3], &args[5..], &m, None, &atur, &std::env::var("IVY_LOGO").map(|p| logo::baca(std::path::Path::new(&p))).unwrap_or_default(), &|s| println!("{s}"), &|_| {});
             println!("{r:?} {:.1} dtk", t.elapsed().as_secs_f32());
             return Ok(());
         }
@@ -283,7 +306,7 @@ fn main() -> eframe::Result {
                     let sus = layout::tata_editorial(&sus);
                     let d = t.elapsed().as_secs_f32();
                     let t = std::time::Instant::now();
-                    let buf = layout::render_utuh(&layout::Pelukis { sus: &sus, src: &src, src2: None, tinta: layout::TINTA_RGB, tepi: layout::IsiTepi::Cermin, kubik: false });
+                    let buf = layout::render_utuh(&layout::Pelukis { sus: &sus, src: &src, src2: None, tinta: layout::TINTA_RGB, tepi: layout::IsiTepi::Cermin, kubik: false, logo: &[] });
                     println!("dpi {dpi}: kecilkan {a:.2} pola {b:.3} susun {c:.3} editorial {d:.3} lukis {}x{} {:.3}", sus.cw, sus.ch, t.elapsed().as_secs_f32());
                     if let Some(o) = args.get(5) { image::save_buffer(format!("{o}_{dpi}.png"), &buf, sus.cw as u32, sus.ch as u32, image::ExtendedColorType::Rgba8)?; }
                 }
@@ -358,7 +381,8 @@ fn cek_layar(gambar: &std::path::Path, keluar: &std::path::Path) -> anyhow::Resu
     let data = data::folder_data();
     let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(data.join("layout_config.json"))?)?;
     let warna = layout::Warna::baru(&data.join("profiles").join("JapanColor2001Coated.icc"))?;
-    let cetak = layout::muat_mentahan(gambar)?.sumber_cmyk(&warna)?;
+    let mentahan = layout::muat_mentahan(gambar)?;
+    let cetak = mentahan.sumber_cmyk(&warna)?;
     let mut m = layout::muat_mentahan(gambar)?;
     m.ringkas(layout::SISI_LAYAR);
     let layar = m.sumber_rgba(1400);
@@ -398,14 +422,14 @@ fn cek_layar(gambar: &std::path::Path, keluar: &std::path::Path) -> anyhow::Resu
                 };
                 let nf = format!("{kasus}-{}-{size}", set.replace(' ', "_"));
                 let a = buat(&tampil, layar.w, layar.h)?;
-                let px = layout::render_utuh(&layout::Pelukis { sus: &a, src: &layar, src2: None, tinta: layout::TINTA_RGB, tepi: layout::IsiTepi::Cermin, kubik: false });
+                let px = layout::render_utuh(&layout::Pelukis { sus: &a, src: &layar, src2: None, tinta: layout::TINTA_RGB, tepi: layout::IsiTepi::Cermin, kubik: false, logo: &[] });
                 image::save_buffer(keluar.join(format!("layar-{nf}.png")), &px, a.cw as u32, a.ch as u32, image::ColorType::Rgba8)?;
                 let mut e = buat(set, cetak.w, cetak.h)?;
                 if let Some(t) = layout::susun_tampilan(&data, set, "default", &config, &size, &atur, cetak.w, cetak.h, DPI, "") {
                     layout::ikut_tampilan(&mut e, &t);
                 }
-                layout::warna_ke_cmyk(&mut e, &warna);
-                let p = layout::Pelukis { sus: &e, src: &cetak, src2: None, tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true };
+                layout::warna_ke_cmyk(&mut e, &warna, &[(&mentahan, &cetak)]);
+                let p = layout::Pelukis { sus: &e, src: &cetak, src2: None, tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true, logo: &[] };
                 layout::simpan_jpg_cmyk(&p, DPI as u32 as _, &warna.icc, &keluar.join(format!("cetak-{nf}.jpg")), &|_| {})?;
                 for c in e.catatan.iter().filter(|c| c.starts_with("Tidak")) {
                     println!("{nf}: {c}");
@@ -547,8 +571,8 @@ fn uji_layout(a: &[String]) -> anyhow::Result<()> {
         }
     }
     let mut sus = sus;
-    layout::warna_ke_cmyk(&mut sus, &warna);
-    let p = layout::Pelukis { sus: &sus, src: &src, src2: src2.as_ref(), tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true };
+    layout::warna_ke_cmyk(&mut sus, &warna, &[(&m, &src)]);
+    let p = layout::Pelukis { sus: &sus, src: &src, src2: src2.as_ref(), tinta: layout::TINTA_CMYK, tepi: layout::IsiTepi::Cermin, kubik: true, logo: &[] };
     layout::simpan_jpg_cmyk(&p, dpi as u16, &warna.icc, &out, &|_| {})?;
     println!("OK {} dalam {:.1} dtk", out.display(), t.elapsed().as_secs_f32());
     Ok(())

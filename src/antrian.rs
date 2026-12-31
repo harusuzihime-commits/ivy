@@ -33,6 +33,7 @@ pub struct Job {
 pub struct JobLayout {
     pub atur: std::collections::HashMap<String, crate::layout::AturPanel>,
     pub mentahan2: Option<PathBuf>,
+    pub logo: Vec<crate::logo::Logo>,
     pub ukuran: Vec<String>,
     pub set: String,
     pub toko: crate::data::Toko,

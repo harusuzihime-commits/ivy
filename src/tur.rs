@@ -30,6 +30,15 @@ fn lama(l: &Langkah) -> f32 {
 /// Terbaru di atas.
 const TUR: &[(&str, &[Langkah])] = &[
     (
+        "1.6.0",
+        &[
+            Langkah { hal: "pet", awal: "", sorot: "pet-pilih", tunjuk: "", aksi: "", judul: "Menu baru: Pet", isi: "Delapan kucing 3D yang hidup di layar komputermu: jalan-jalan di atas taskbar dan jendela lain, bisa dielus, diangkat, dan disuruh joget lewat klik kanan. Klik kartunya untuk mengeluarkannya. Namanya boleh diganti, kecuali Ivy." },
+            Langkah { hal: "halftone", awal: "", sorot: "ht-jenis", tunjuk: "", aksi: "", judul: "Halftone & DTF", isi: "Gambar jadi titik, garis, kotak, gelombang, butiran dan lainnya. Untuk sablon DTF, warna kaosnya dilubangi jadi raster transparan." },
+            Langkah { hal: "vector", awal: "", sorot: "vec-warna", tunjuk: "", aksi: "", judul: "Ganti warna hasil vector", isi: "Klik langsung warnanya di gambar atau di sini, lalu pilih warna penggantinya. Garis vectornya juga bisa ditampilkan." },
+            Langkah { hal: "layout", awal: "", sorot: "layout-logo", tunjuk: "", aksi: "", judul: "Tempel logo di Layout Pola", isi: "Pasang logo atau tulisan di panel yang kamu pilih, lalu atur letak dan ukurannya. Ikut tercetak saat diekspor." },
+        ],
+    ),
+    (
         "1.5.1",
         &[
             Langkah { hal: "kalender", awal: "januari", sorot: "kal-kisi", tunjuk: "kal-tanggal", aksi: "", judul: "Kalender lebih rapi", isi: "Tanggal yang penting untuk jualan sekarang berwarna penuh: hari besar, promo, cutoff, dan gajian. Klik tanggal mana saja untuk detailnya." },
@@ -66,6 +75,20 @@ pub fn langkah(lama: &str) -> Vec<&'static Langkah> {
 pub fn tandai(ctx: &egui::Context, nama: &str, r: Rect) {
     let n = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(("tur", nama)), (n, r)));
+}
+
+/// Bagian ini sedang disorot tur?
+pub fn dicari(ctx: &egui::Context, nama: &str) -> bool {
+    let kini = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<(u64, &'static str)>(egui::Id::new("tur-dicari"))).is_some_and(|(n, t)| t == nama && kini <= n + 2)
+}
+
+/// Seperti `tandai`, untuk bagian di kolom yang bisa digulir: digulirkan dulu supaya kelihatan saat disorot.
+pub fn tandai_gulir(ui: &egui::Ui, nama: &str, r: Rect) {
+    if dicari(ui.ctx(), nama) && !ui.clip_rect().contains_rect(r.shrink(4.0)) {
+        ui.scroll_to_rect(r, Some(egui::Align::Center));
+    }
+    tandai(ui.ctx(), nama, r.intersect(ui.clip_rect()));
 }
 
 fn letak(ctx: &egui::Context, nama: &str) -> Option<Rect> {
@@ -135,6 +158,8 @@ impl Tur {
         let t = if gerak { (now - self.mulai.unwrap()) as f32 } else { 10.0 };
         ctx.request_repaint_after(std::time::Duration::from_millis(if gerak { 16 } else { 200 }));
 
+        let kini = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("tur-dicari"), (kini, l.sorot)));
         // sorotan meluncur dari bagian sebelumnya
         let tuju = letak(ctx, l.sorot).map(|r| r.expand(6.0).intersect(layar.shrink(3.0)));
         let sorot = tuju.map(|b| {

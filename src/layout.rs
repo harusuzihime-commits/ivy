@@ -410,10 +410,10 @@ pub struct Affine {
 }
 
 impl Affine {
-    fn apply(&self, x: f64, y: f64) -> (f64, f64) {
+    pub fn apply(&self, x: f64, y: f64) -> (f64, f64) {
         (self.a * x + self.b * y + self.c, self.d * x + self.e * y + self.f)
     }
-    fn mul(&self, o: &Affine) -> Affine {
+    pub fn mul(&self, o: &Affine) -> Affine {
         Affine {
             a: self.a * o.a + self.b * o.d,
             b: self.a * o.b + self.b * o.e,
@@ -423,7 +423,7 @@ impl Affine {
             f: self.d * o.c + self.e * o.f + self.f,
         }
     }
-    fn inv(&self) -> Affine {
+    pub fn inv(&self) -> Affine {
         let det = self.a * self.e - self.b * self.d;
         let (a, b, d, e) = (self.e / det, -self.b / det, -self.d / det, self.a / det);
         Affine { a, b, c: -(a * self.c + b * self.f), d, e, f: -(d * self.c + e * self.f) }
@@ -456,6 +456,24 @@ pub struct Tempel {
     /// bagian linear peta kanvas -> sumber TANPA cermin pilihan user: dipakai tampilan editorial
     /// untuk menegakkan potongan, jadi cermin hanya membalik gambar di dalam panel, bukan polanya.
     pub arah: [f64; 4],
+    /// kanvas (px) -> panel tegak (cm dari tengah panel, +y bawah); dasar tempat logo
+    pub tegak: Affine,
+    /// lebar & tinggi panel saat tegak (cm)
+    pub luas: (f64, f64),
+    /// nama panel pemilik logonya: di ekspor ikut nama potongan yang tampil di layar
+    pub panel_logo: String,
+}
+
+/// Rotasi yang menegakkan potongan, dari peta linear kanvas -> sumber.
+fn penegak(arah: &[f64; 4]) -> [f64; 4] {
+    let [a, b, d, e] = *arah;
+    let th = d.atan2(a);
+    if a * e - b * d >= 0.0 {
+        [th.cos(), -th.sin(), th.sin(), th.cos()]
+    } else {
+        let ph = th - std::f64::consts::PI;
+        [ph.cos(), ph.sin(), -ph.sin(), ph.cos()]
+    }
 }
 
 struct Garis {
@@ -972,6 +990,10 @@ pub fn ikut_tampilan(sus: &mut Susunan, tampil: &Susunan) {
                 let m = [l[0] * rt[0] + l[1] * rt[2], l[0] * rt[1] + l[1] * rt[3], l[2] * rt[0] + l[3] * rt[2], l[2] * rt[1] + l[3] * rt[3]];
                 let o = (cc.0 - (rt[0] * ce.0 + rt[1] * ce.1), cc.1 - (rt[2] * ce.0 + rt[3] * ce.1));
                 e.inv = Affine { a: m[0], b: m[1], c: l[0] * o.0 + l[1] * o.1 + c.inv.c, d: m[2], e: m[3], f: l[2] * o.0 + l[3] * o.1 + c.inv.f };
+                // logo menempati titik yang sama di potongannya
+                e.tegak = c.tegak.mul(&Affine { a: rt[0], b: rt[1], c: o.0, d: rt[2], e: rt[3], f: o.1 });
+                e.luas = c.luas;
+                e.panel_logo = c.panel_logo.clone();
                 e.polos = c.polos;
                 e.sumber = c.sumber;
                 e.warna = c.warna;
@@ -1091,6 +1113,8 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         m: [f64; 4],
         /// m tanpa cermin dari setelan user
         m0: [f64; 4],
+        /// m0 dengan putaran user dibulatkan ke 90 derajat: miring sedikit pada motif tidak memiringkan logo
+        ml: [f64; 4],
         center: [f64; 2],
         k: f64,
         rel: f64,
@@ -1163,10 +1187,11 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             // M = R(kain) @ F @ R(user)
             let ma = [fh * ca, -fh * sa, fv * sa, fv * ca];
             let mm = putar_kain(ma);
-            let m0 = {
-                let gh = if pc.mirror_horizontal { -1.0 } else { 1.0 };
-                let gv = if pc.mirror_vertical { -1.0 } else { 1.0 };
-                putar_kain([gh * ca, -gh * sa, gv * sa, gv * ca])
+            let (gh, gv) = (if pc.mirror_horizontal { -1.0 } else { 1.0 }, if pc.mirror_vertical { -1.0 } else { 1.0 });
+            let m0 = putar_kain([gh * ca, -gh * sa, gv * sa, gv * ca]);
+            let ml = {
+                let (sl, cl) = (pc.rotation.unwrap_or(sc.rotation_default) + (at.putar / 90.0).round() * 90.0).to_radians().sin_cos();
+                putar_kain([gh * cl, -gh * sl, gv * sl, gv * cl])
             };
             let yoke = name == "<BELAKANG_ATAS>" && belakang.is_some();
             let mut align = [cont.cx, if yoke { belakang.as_ref().unwrap().cy } else { cont.cy }];
@@ -1199,7 +1224,7 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             center[0] += rc * at.dx - rs * at.dy;
             center[1] += rs * at.dx + rc * at.dy;
             for leaf in &cont.leaves {
-                jobs.push(Job { leaf, nama: name.clone(), m: mm, m0, center, k: at.skala.max(0.05), rel, polos: at.polos, warna: at.warna, sumber: at.sumber });
+                jobs.push(Job { leaf, nama: name.clone(), m: mm, m0, ml, center, k: at.skala.max(0.05), rel, polos: at.polos, warna: at.warna, sumber: at.sumber });
             }
             if pc.is_front_group {
                 let kan = cont.leaves.iter().find(|l| clean(&l.name) == "<depankanan>");
@@ -1375,11 +1400,12 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         let s2l = Affine { a: aw / w, b: 0.0, c: -aw / 2.0, d: 0.0, e: -ah / h, f: ah / 2.0 };
         let l2p = Affine { a: j.m[0], b: j.m[1], c: j.center[0] + dx, d: j.m[2], e: j.m[3], f: j.center[1] + dy };
         let fwd = p2d.mul(&l2p).mul(&s2l);
-        let arah = {
-            let l0 = Affine { a: j.m0[0], b: j.m0[1], c: l2p.c, d: j.m0[2], e: j.m0[3], f: l2p.f };
+        let arah_dari = |m: &[f64; 4]| {
+            let l0 = Affine { a: m[0], b: m[1], c: l2p.c, d: m[2], e: m[3], f: l2p.f };
             let i0 = p2d.mul(&l0).mul(&s2l).inv();
             [i0.a, i0.b, i0.d, i0.e]
         };
+        let arah = arah_dari(&j.m0);
         let poly: Vec<Vec<(f64, f64)>> = flatten(&j.leaf.segs, 24)
             .into_iter()
             .map(|sub| sub.iter().map(|p| to_px(p[0], p[1], dx, dy)).collect())
@@ -1388,6 +1414,16 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
         let y0 = ys.clone().fold(f64::MAX, f64::min).floor() as i64 - 1;
         let y1 = ys.fold(f64::MIN, f64::max).ceil() as i64 + 1;
         let pc = to_px(j.leaf.cx, j.leaf.cy, dx, dy);
+        let (tegak, luas) = {
+            let q = penegak(&arah_dari(&j.ml)).map(|v| v / ppc);
+            let l = Affine { a: q[0], b: q[1], c: 0.0, d: q[2], e: q[3], f: 0.0 };
+            let mut k = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in poly.iter().flatten() {
+                let (x, y) = l.apply(p.0, p.1);
+                k = (k.0.min(x), k.1.min(y), k.2.max(x), k.3.max(y));
+            }
+            (Affine { c: -(k.0 + k.2) / 2.0, f: -(k.1 + k.3) / 2.0, ..l }, (k.2 - k.0, k.3 - k.1))
+        };
         // peringatan celah putih: sudut pola yang jatuh di luar gambar
         if m.atur.get(&j.nama).is_none() {
             let inv = fwd.inv();
@@ -1415,6 +1451,9 @@ pub fn susun(m: &Masukan) -> Result<Susunan> {
             isi: j.warna.map(|w| [w[0], w[1], w[2], 255]),
             tampil: [1.0, 0.0, 0.0, 1.0],
             arah,
+            tegak,
+            luas,
+            panel_logo: j.nama.clone(),
         });
     }
 
@@ -1659,11 +1698,13 @@ pub struct Sumber {
     pub px: Vec<u8>,
     /// warna latar (warna terbanyak), dihitung sekali saat pertama dipakai panel polos
     pub latar: std::sync::OnceLock<[u8; 4]>,
+    /// tinta apa adanya dari mentahan CMYK (bukan hasil konversi dari RGB)
+    pub asli: bool,
 }
 
 impl Sumber {
     pub fn baru(w: usize, h: usize, px: Vec<u8>) -> Sumber {
-        Sumber { w, h, px, latar: std::sync::OnceLock::new() }
+        Sumber { w, h, px, latar: std::sync::OnceLock::new(), asli: false }
     }
 
     /// Warna latar mentahan = warna yang paling banyak dipakai (dikelompokkan kasar), bukan piksel pojok:
@@ -1807,6 +1848,8 @@ pub struct Pelukis<'a> {
     pub tinta: Tinta,
     pub tepi: IsiTepi,
     pub kubik: bool,
+    /// logo yang ditempel di atas motif, warnanya sudah sama dengan `tinta`
+    pub logo: &'a [(crate::logo::Logo, std::sync::Arc<crate::logo::Gambar>)],
 }
 
 impl Pelukis<'_> {
@@ -1820,6 +1863,8 @@ impl Pelukis<'_> {
         // 1) gambar per panel (dibagi ke beberapa thread per baris)
         let n_thr = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
         let rows = y1 - y0;
+        let logo: Vec<_> = s.tempel.iter().map(|t| crate::logo::Lukisan::untuk(t, s.ppc, self.logo)).collect();
+        let logo = &logo;
         let per = rows.div_ceil(n_thr).max(1);
         std::thread::scope(|sc| {
             for (ti, chunk) in buf.chunks_mut(per * cw * 4).enumerate() {
@@ -1831,7 +1876,7 @@ impl Pelukis<'_> {
                         let y = ry0 + r;
                         let yc = y as f64 + 0.5;
                         let row = &mut chunk[r * cw * 4..(r + 1) * cw * 4];
-                        for t in &s.tempel {
+                        for (t, logo) in s.tempel.iter().zip(logo) {
                             if (y as i64) < t.y0 || (y as i64) > t.y1 {
                                 continue;
                             }
@@ -1849,12 +1894,15 @@ impl Pelukis<'_> {
                                     for x in xa..xb {
                                         row[x * 4..x * 4 + 4].copy_from_slice(&p);
                                     }
-                                    continue;
+                                } else {
+                                    for x in xa..xb {
+                                        let (u, v) = t.inv.apply(x as f64 + 0.5, yc);
+                                        let p = sample(sr, u * kx, v * ky, self.tepi, self.tinta.kertas, self.kubik);
+                                        row[x * 4..x * 4 + 4].copy_from_slice(&p);
+                                    }
                                 }
-                                for x in xa..xb {
-                                    let (u, v) = t.inv.apply(x as f64 + 0.5, yc);
-                                    let p = sample(sr, u * kx, v * ky, self.tepi, self.tinta.kertas, self.kubik);
-                                    row[x * 4..x * 4 + 4].copy_from_slice(&p);
+                                for l in logo {
+                                    l.baris(row, xa, xb, yc);
                                 }
                             }
                         }
@@ -2049,7 +2097,7 @@ pub const SISI_LAYAR: usize = 3200;
 const SISI_LATAR: usize = 1400;
 
 /// Baca JPG CMYK sebagai tinta (0 = kosong, 255 = penuh). None kalau bukan JPG CMYK.
-fn baca_jpg_cmyk(jalur: &Path, w: usize, h: usize) -> Option<Vec<u8>> {
+pub fn baca_jpg_cmyk(jalur: &Path, w: usize, h: usize) -> Option<Vec<u8>> {
     use zune_core::colorspace::ColorSpace;
     let data = std::fs::read(jalur).ok()?;
     if data.len() < 4 || data[0] != 0xFF || data[1] != 0xD8 {
@@ -2186,6 +2234,24 @@ impl Mentahan {
         warna_terbanyak(sama.map(|(_, c)| c))
     }
 
+    /// Tinta asli mentahan CMYK di tempat yang warna layarnya = `w` (warna pilihan panel polos).
+    /// None kalau warna itu tidak ada di gambar.
+    fn tinta_dekat(&self, w: [u8; 3], cmyk: &[u8]) -> Option<[u8; 4]> {
+        let langkah = (self.w * self.h / 400_000).max(1);
+        let mut kena: std::collections::HashMap<[u8; 4], u32> = Default::default();
+        self.rgb
+            .chunks_exact(3)
+            .zip(cmyk.chunks_exact(4))
+            .step_by(langkah)
+            .filter(|(r, _)| (0..3).all(|k| r[k].abs_diff(w[k]) <= 8))
+            .for_each(|(_, c)| *kena.entry([c[0], c[1], c[2], c[3]]).or_default() += 1);
+        // segelintir piksel = tepi halus, bukan warna motif
+        if kena.values().sum::<u32>() < 40 {
+            return None;
+        }
+        kena.into_iter().max_by_key(|(c, n)| (*n, *c)).map(|v| v.0)
+    }
+
     pub fn sumber_rgba(&self, maks: usize) -> Sumber {
         // perkecil dulu untuk pratinjau supaya cepat
         let f = (maks as f64 / self.rw.max(self.rh) as f64).min(1.0);
@@ -2223,7 +2289,7 @@ impl Mentahan {
                 Some(c) => c,
                 None => tinta_satu(warna, self.latar())?,
             };
-            return Ok(Sumber { latar: l.into(), ..Sumber::baru(self.w, self.h, px) });
+            return Ok(Sumber { latar: l.into(), asli: true, ..Sumber::baru(self.w, self.h, px) });
         }
         // mentahan RGB: konversi biasa lewat profil warna, tanpa aturan khusus
         let px = warna.rgb_ke_cmyk(&self.rgb, self.w, self.h)?;
@@ -2289,16 +2355,8 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            let [a, b, d, e] = t.arah;
-            let det = a * e - b * d;
             // q = rotasi yang membuat peta kanvas->sumber jadi skala lurus (cermin kiri-kanan dibiarkan)
-            let th = d.atan2(a);
-            let q = if det >= 0.0 {
-                [th.cos(), -th.sin(), th.sin(), th.cos()]
-            } else {
-                let ph = th - std::f64::consts::PI;
-                [ph.cos(), ph.sin(), -ph.sin(), ph.cos()]
-            };
+            let q = penegak(&t.arah);
             let mut bb = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
             for p in t.poly.iter().flatten() {
                 let (x, y) = terap(&q, *p);
@@ -2394,22 +2452,24 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
         bawah_atas = gap + (r.3 - r.1) + gap * 2.0;
         lebar_atas = r.2 - r.0;
     }
-    // panel lain: rak di bawah, lebar maksimum = lebar baris atas
+    // panel lain di bawahnya, selebar baris atas: tiap panel ditaruh di celah paling atas yang muat,
+    // jadi lengan dan kerah mengisi ruang di samping pelapis dan pratinjaunya tidak jadi kecil memanjang
     let mut lain: Vec<usize> = (0..bag.len()).filter(|k| !badan.contains(k)).collect();
     lain.sort_by(|a, b| (bag[*b].bb.3 - bag[*b].bb.1).total_cmp(&(bag[*a].bb.3 - bag[*a].bb.1)));
     let batas = lebar_atas.max(lain.iter().map(|&k| bag[k].bb.2 - bag[k].bb.0).fold(0.0, f64::max));
-    let (mut cx, mut cy, mut tinggi_rak) = (gap, bawah_atas, 0.0f64);
+    let mut terisi: Vec<(f64, f64, f64)> = Vec::new(); // kiri, kanan, bawah
     for &k in &lain {
         let bb = bag[k].bb;
         let (w, h) = (bb.2 - bb.0, bb.3 - bb.1);
-        if cx > gap && cx + w > gap + batas {
-            cx = gap;
-            cy += tinggi_rak + gap;
-            tinggi_rak = 0.0;
-        }
-        geser[k] = (cx - bb.0, cy - bb.1);
-        cx += w + gap;
-        tinggi_rak = tinggi_rak.max(h);
+        let atas = |x: f64| terisi.iter().filter(|t| t.0 < x + w + gap && x < t.1 + gap).map(|t| t.2 + gap).fold(bawah_atas, f64::max);
+        let (x, y) = std::iter::once(gap)
+            .chain(terisi.iter().map(|t| t.1 + gap))
+            .filter(|x| *x <= gap || x + w <= gap + batas + 1.0)
+            .map(|x| (x, atas(x)))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)))
+            .unwrap_or((gap, bawah_atas));
+        geser[k] = (x - bb.0, y - bb.1);
+        terisi.push((x, x + w, y + h));
     }
     // 3) bangun susunan baru
     let mut tempel = Vec::new();
@@ -2473,6 +2533,9 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
                 t.arah[2] * q[0] + t.arah[3] * q[1],
                 t.arah[2] * q[2] + t.arah[3] * q[3],
             ],
+            tegak: t.tegak.mul(&qi),
+            luas: t.luas,
+            panel_logo: t.panel_logo.clone(),
         });
     }
     Susunan {
@@ -2492,12 +2555,15 @@ pub fn tata_editorial(s: &Susunan) -> Susunan {
     }
 }
 
-/// Ekspor cetak: ubah warna panel polos pilihan ke CMYK lewat profil yang sama dengan gambar.
-pub fn warna_ke_cmyk(sus: &mut Susunan, warna: &Warna) {
+/// Ekspor cetak: warna panel polos pilihan jadi tinta. Mentahan CMYK: tinta yang sama persis dengan motifnya,
+/// supaya hitam motif dan hitam panel polos tidak beda. Selain itu lewat profil yang sama dengan gambar.
+/// `gambar`: mentahan utama lalu mentahan 2.
+pub fn warna_ke_cmyk(sus: &mut Susunan, warna: &Warna, gambar: &[(&Mentahan, &Sumber)]) {
     for t in &mut sus.tempel {
         if let Some(w) = t.warna {
-            if let Ok(c) = warna.rgb_ke_cmyk(&w, 1, 1) {
-                t.isi = Some([c[0], c[1], c[2], c[3]]);
+            let asal = gambar.get(t.sumber as usize).or(gambar.first()).filter(|(_, s)| s.asli);
+            if let Some(c) = asal.and_then(|(m, s)| m.tinta_dekat(w, &s.px)).or_else(|| tinta_satu(warna, w).ok()) {
+                t.isi = Some(c);
             }
         }
     }

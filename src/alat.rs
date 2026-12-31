@@ -1,6 +1,8 @@
 //! Alat gambar: vector (raster -> SVG), upscale, konversi format & ganti nama massal.
 
+use crate::bersih;
 use anyhow::{Context, Result, anyhow};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub const EKSTENSI_GAMBAR: [&str; 8] = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"];
@@ -58,16 +60,35 @@ pub struct SetelanVector {
     pub maks_warna: usize,
     /// ganti warna hasil: (warna asal, warna baru); dicocokkan ke warna terdekat
     pub ganti_warna: Vec<([u8; 3], [u8; 3])>,
+    /// ganti warna satu bentuk saja
+    pub ganti_titik: Vec<TitikWarna>,
+}
+
+/// Warna baru untuk satu bentuk. Bentuknya dikenali dari titik di dalamnya: hasil simpan dijiplak dari gambar
+/// ukuran penuh, jadi nomor bentuknya tidak sama dengan di pratinjau.
+#[derive(Clone, Debug)]
+pub struct TitikWarna {
+    pub berkas: PathBuf,
+    /// 0..1 dari lebar & tinggi gambar
+    pub pos: [f32; 2],
+    pub asal: [u8; 3],
+    pub baru: [u8; 3],
 }
 
 impl Default for SetelanVector {
     fn default() -> Self {
-        SetelanVector { gaya: GayaVector::Warna, buang_bintik: 4, presisi_warna: 6, halus: true, maks_warna: 8, ganti_warna: Vec::new() }
+        SetelanVector { gaya: GayaVector::Warna, buang_bintik: 4, presisi_warna: 6, halus: true, maks_warna: bersih::OTOMATIS, ganti_warna: Vec::new(), ganti_titik: Vec::new() }
     }
 }
 
 pub fn vectorkan(masuk: &Path, keluar_dir: &Path, s: &SetelanVector) -> Result<PathBuf> {
-    let svg = ganti_warna(&svg_dari(buka(masuk)?.to_rgba8(), s)?, &s.ganti_warna);
+    let svg = svg_dari(buka(masuk)?.to_rgba8(), s)?;
+    let titik: Vec<_> = s.ganti_titik.iter().filter(|t| t.berkas == masuk).cloned().collect();
+    let khusus = if titik.is_empty() { Default::default() } else { cari_titik(&bentuk(&svg)?, &titik) };
+    if khusus.len() < titik.len() {
+        crate::lapor::catat(&format!("{}: {} bentuk yang diganti warnanya tidak ketemu", stem(masuk), titik.len() - khusus.len()));
+    }
+    let svg = warnai(&svg, &s.ganti_warna, &khusus);
     std::fs::create_dir_all(keluar_dir)?;
     let out = keluar_dir.join(format!("{}.svg", stem(masuk)));
     std::fs::write(&out, svg)?;
@@ -75,142 +96,65 @@ pub fn vectorkan(masuk: &Path, keluar_dir: &Path, s: &SetelanVector) -> Result<P
 }
 
 /// Gambar -> teks SVG.
-pub fn svg_dari(mut img: image::RgbaImage, s: &SetelanVector) -> Result<String> {
-    // kurangi warna dulu: noise JPG & gradasi halus tidak jadi warna sendiri, hasil persis N warna
-    let palet = if s.gaya != GayaVector::HitamPutih && s.maks_warna > 0 {
-        let p = palet_kmeans(&img, s.maks_warna);
-        petakan_warna(&mut img, &p);
-        p
+pub fn svg_dari(img: image::RgbaImage, s: &SetelanVector) -> Result<String> {
+    let (lebar, tinggi) = img.dimensions();
+    // warna dibatasi dulu: noise JPG dan tepi halus tidak jadi warna sendiri
+    let siap = if s.gaya != GayaVector::HitamPutih && s.maks_warna > 0 {
+        bersih::siapkan(img, s.maks_warna)
     } else {
-        Vec::new()
+        let (img, kali) = if s.gaya == GayaVector::Foto { bersih::ubah_besar(img, 1.0) } else { bersih::besarkan(img) };
+        bersih::Siap { img, kali, palet: Vec::new() }
     };
-    let (w, h) = (img.width() as usize, img.height() as usize);
-    let ci = vtracer::ColorImage { pixels: img.into_raw(), width: w, height: h };
+    let (w, h) = (siap.img.width() as usize, siap.img.height() as usize);
     let mut cfg = match s.gaya {
         GayaVector::Warna => vtracer::Config::from_preset(vtracer::Preset::Poster),
         GayaVector::HitamPutih => vtracer::Config::from_preset(vtracer::Preset::Bw),
         GayaVector::Foto => vtracer::Config::from_preset(vtracer::Preset::Photo),
     };
-    cfg.filter_speckle = s.buang_bintik;
-    if s.gaya != GayaVector::HitamPutih {
+    cfg.filter_speckle = (s.buang_bintik as f32 * siap.kali).round() as usize;
+    cfg.length_threshold = (4.0 * siap.kali as f64).clamp(3.5, 10.0);
+    if s.gaya == GayaVector::HitamPutih {
+        cfg.binary_threshold = bersih::ambang(&siap.img);
+    } else {
         cfg.color_precision = s.presisi_warna.clamp(1, 8);
     }
     cfg.mode = if s.halus { vtracer::FitMode::Spline } else { vtracer::FitMode::Polygon };
-    if palet.is_empty() {
-        cfg.max_colors = None;
-    } else {
-        cfg.color_precision = 8;
-        cfg.palette = palet.iter().map(|c| vtracer::Color::new(c[0], c[1], c[2])).collect();
-        cfg.max_colors = None;
+    cfg.max_colors = None;
+    if s.halus {
+        // titik kurva yang tidak perlu dibuang, jadi mudah diedit di Corel
+        cfg.simplify = Some((0.25 * siap.kali as f64).max(0.25));
     }
+    if !siap.palet.is_empty() {
+        // garis tipis tetap jadi bentuk sendiri
+        cfg.layer_difference = 1;
+        cfg.color_precision = 8;
+        cfg.palette = siap.palet.iter().map(|c| vtracer::Color::new(c[0], c[1], c[2])).collect();
+    }
+    #[cfg(debug_assertions)]
+    if let Ok(v) = std::env::var("IVY_VEK") {
+        for (k, v) in v.split(',').filter_map(|p| p.split_once('=')) {
+            let f: f64 = v.parse().unwrap_or(0.0);
+            match k {
+                "sudut" => cfg.corner_threshold = f as i32,
+                "panjang" => cfg.length_threshold = f,
+                "lapis" => cfg.layer_difference = f as i32,
+                "bintik" => cfg.filter_speckle = f as usize,
+                "sederhana" => cfg.simplify = Some(f).filter(|f| *f > 0.0),
+                "sambung" => cfg.splice_threshold = f as i32,
+                "potong" => cfg.hierarchical = vtracer::Hierarchical::Cutout,
+                _ => {}
+            }
+        }
+    }
+    let ci = vtracer::ColorImage { pixels: siap.img.into_raw(), width: w, height: h };
     let svg = cfg
         .build()
         .map_err(|e| anyhow!("Setelan vector salah: {e}"))?
         .to_svg(&ci)
-        .map_err(|e| anyhow!("Vector gagal: {e}"))?;
-    Ok(svg.to_string())
-}
-
-/// Palet n warna dengan k-means (k-means++ awal, sampel maks 40 rb piksel tidak transparan).
-pub fn palet_kmeans(img: &image::RgbaImage, n: usize) -> Vec<[u8; 3]> {
-    let total = (img.width() * img.height()) as usize;
-    let langkah = (total / 40_000).max(1);
-    let raw = img.as_raw();
-    let sampel: Vec<[f32; 3]> = (0..total)
-        .step_by(langkah)
-        .filter(|&i| raw[i * 4 + 3] > 127)
-        .map(|i| [raw[i * 4] as f32, raw[i * 4 + 1] as f32, raw[i * 4 + 2] as f32])
-        .collect();
-    if sampel.is_empty() {
-        return Vec::new();
-    }
-    let jarak = |a: &[f32; 3], b: &[f32; 3]| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2);
-    // k-means++ deterministik: pusat berikutnya = sampel terjauh dari pusat yang sudah ada (dibobot acak tetap)
-    let mut acak: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut berikut = || {
-        acak ^= acak << 13;
-        acak ^= acak >> 7;
-        acak ^= acak << 17;
-        (acak >> 11) as f64 / (1u64 << 53) as f64
-    };
-    let mut pusat: Vec<[f32; 3]> = vec![sampel[sampel.len() / 2]];
-    let mut dmin: Vec<f32> = sampel.iter().map(|p| jarak(p, &pusat[0])).collect();
-    while pusat.len() < n.min(sampel.len()) {
-        let jumlah: f64 = dmin.iter().map(|&d| d as f64).sum();
-        if jumlah <= 0.0 {
-            break;
-        }
-        let mut t = berikut() * jumlah;
-        let mut pilih = sampel.len() - 1;
-        for (i, &d) in dmin.iter().enumerate() {
-            t -= d as f64;
-            if t <= 0.0 {
-                pilih = i;
-                break;
-            }
-        }
-        let c = sampel[pilih];
-        for (d, p) in dmin.iter_mut().zip(&sampel) {
-            *d = d.min(jarak(p, &c));
-        }
-        pusat.push(c);
-    }
-    for _ in 0..12 {
-        let mut jum = vec![[0f64; 4]; pusat.len()];
-        for p in &sampel {
-            let k = (0..pusat.len()).min_by(|&a, &b| jarak(p, &pusat[a]).total_cmp(&jarak(p, &pusat[b]))).unwrap();
-            jum[k][0] += p[0] as f64;
-            jum[k][1] += p[1] as f64;
-            jum[k][2] += p[2] as f64;
-            jum[k][3] += 1.0;
-        }
-        let mut geser = 0f32;
-        for (c, j) in pusat.iter_mut().zip(&jum) {
-            if j[3] > 0.0 {
-                let b = [(j[0] / j[3]) as f32, (j[1] / j[3]) as f32, (j[2] / j[3]) as f32];
-                geser = geser.max(jarak(c, &b));
-                *c = b;
-            }
-        }
-        if geser < 1.0 {
-            break;
-        }
-    }
-    let mut v: Vec<[u8; 3]> = pusat.iter().map(|c| [c[0].round() as u8, c[1].round() as u8, c[2].round() as u8]).collect();
-    v.sort();
-    v.dedup();
-    v
-}
-
-/// Ganti tiap piksel dengan warna palet terdekat (dibagi ke beberapa thread).
-pub fn petakan_warna(img: &mut image::RgbaImage, palet: &[[u8; 3]]) {
-    if palet.is_empty() {
-        return;
-    }
-    let lebar = img.width() as usize * 4;
-    let n_thr = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
-    let baris_per = (img.height() as usize).div_ceil(n_thr).max(1);
-    let buf: &mut [u8] = img;
-    std::thread::scope(|sc| {
-        for potong in buf.chunks_mut(baris_per * lebar) {
-            sc.spawn(move || {
-                let mut ingat: std::collections::HashMap<[u8; 3], [u8; 3]> = std::collections::HashMap::new();
-                for px in potong.chunks_exact_mut(4) {
-                    let c = [px[0], px[1], px[2]];
-                    let t = *ingat.entry(c).or_insert_with(|| {
-                        *palet
-                            .iter()
-                            .min_by_key(|p| (0..3).map(|k| (p[k] as i32 - c[k] as i32).pow(2)).sum::<i32>())
-                            .unwrap()
-                    });
-                    px[0] = t[0];
-                    px[1] = t[1];
-                    px[2] = t[2];
-                    px[3] = if px[3] > 127 { 255 } else { 0 };
-                }
-            });
-        }
-    });
+        .map_err(|e| anyhow!("Vector gagal: {e}"))?
+        .to_string();
+    // ukuran halaman tetap ukuran gambar aslinya walau dijiplak dari versi besar
+    Ok(svg.replacen(&format!("width=\"{w}\" height=\"{h}\""), &format!("width=\"{lebar}\" height=\"{tinggi}\" viewBox=\"0 0 {w} {h}\""), 1))
 }
 
 fn hex(s: &str) -> Option<[u8; 3]> {
@@ -234,22 +178,24 @@ pub fn palet(svg: &str) -> Vec<([u8; 3], usize)> {
     v
 }
 
-/// Ganti warna isi SVG: tiap warna memakai pasangan dengan warna asal terdekat (jarak <= 40).
-pub fn ganti_warna(svg: &str, peta: &[([u8; 3], [u8; 3])]) -> String {
-    if peta.is_empty() {
-        return svg.to_string();
-    }
+pub fn jarak_warna(a: &[u8; 3], b: &[u8; 3]) -> i32 {
+    (0..3).map(|k| (a[k] as i32 - b[k] as i32).pow(2)).sum()
+}
+
+/// Ganti warna isi SVG. `khusus` (nomor bentuk -> warna) menang; sisanya memakai pasangan dengan warna asal
+/// terdekat (jarak <= 40). Pasangan yang asal = barunya menjaga warna mirip di sebelahnya supaya tidak ikut berubah.
+pub fn warnai(svg: &str, peta: &[([u8; 3], [u8; 3])], khusus: &HashMap<usize, [u8; 3]>) -> String {
     let mut out = String::with_capacity(svg.len());
     let mut sisa = svg;
+    let mut n = 0;
     while let Some(i) = sisa.find("fill=\"#") {
+        n += sisa[..i].matches("<path").count();
         out.push_str(&sisa[..i + 7]);
         let kode = sisa.get(i + 7..i + 13).unwrap_or("");
-        let baru = hex(kode).and_then(|c| {
-            peta.iter()
-                .map(|(a, b)| ((0..3).map(|k| (a[k] as i32 - c[k] as i32).pow(2)).sum::<i32>(), b))
-                .filter(|(d, _)| *d <= 40 * 40)
-                .min_by_key(|(d, _)| *d)
-                .map(|(_, b)| *b)
+        let baru = khusus.get(&n.wrapping_sub(1)).copied().or_else(|| {
+            let c = hex(kode)?;
+            let (a, b) = peta.iter().min_by_key(|(a, _)| jarak_warna(a, &c))?;
+            (a != b && jarak_warna(a, &c) <= 40 * 40).then_some(*b)
         });
         match baru {
             Some(b) => out.push_str(&format!("{:02X}{:02X}{:02X}", b[0], b[1], b[2])),
@@ -258,6 +204,171 @@ pub fn ganti_warna(svg: &str, peta: &[([u8; 3], [u8; 3])]) -> String {
         sisa = sisa.get(i + 13..).unwrap_or("");
     }
     out.push_str(sisa);
+    out
+}
+
+/// Satu bentuk vector: garis tepinya (0..1 dari lebar & tinggi gambar) dan warna isinya.
+pub struct Bentuk {
+    pub warna: [u8; 3],
+    kotak: [f32; 4],
+    pub garis: Vec<Vec<[f32; 2]>>,
+    ganjil: bool,
+}
+
+impl Bentuk {
+    fn memuat(&self, x: f32, y: f32) -> bool {
+        let k = &self.kotak;
+        if x < k[0] || y < k[1] || x > k[2] || y > k[3] {
+            return false;
+        }
+        let mut putar = 0;
+        for g in &self.garis {
+            for i in 0..g.len() {
+                let (a, b) = (g[i], g[(i + 1) % g.len()]);
+                if (a[1] <= y) != (b[1] <= y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                    putar += if b[1] > a[1] { 1 } else { -1 };
+                }
+            }
+        }
+        if self.ganjil { putar % 2 != 0 } else { putar != 0 }
+    }
+}
+
+/// Semua bentuk di SVG, urut seperti di file (yang belakangan menutupi yang duluan).
+pub fn bentuk(svg: &str) -> Result<Vec<Bentuk>> {
+    use resvg::{tiny_skia::PathSegment, usvg};
+    let n = svg.matches("<path").count();
+    let mut hasil: Vec<Bentuk> = (0..n).map(|_| Bentuk { warna: [0; 3], kotak: [2.0, 2.0, -1.0, -1.0], garis: Vec::new(), ganjil: false }).collect();
+    // usvg boleh membuang bentuk kosong, jadi nomornya dititipkan di id
+    let mut teks = String::with_capacity(svg.len() + n * 12);
+    for (i, b) in svg.split("<path").enumerate() {
+        if i > 0 {
+            teks.push_str(&format!("<path id=\"n{}\"", i - 1));
+        }
+        teks.push_str(b);
+    }
+    let tree = usvg::Tree::from_str(&teks, &usvg::Options::default(), &usvg::Resolvers::default()).map_err(|e| anyhow!("SVG tidak terbaca: {e}"))?;
+    let (w, h) = (tree.size().width(), tree.size().height());
+    fn telusuri(g: &usvg::Group, f: &mut dyn FnMut(&usvg::Path)) {
+        for c in g.children() {
+            match c {
+                usvg::Node::Group(g) => telusuri(g, f),
+                usvg::Node::Path(p) => f(p),
+                _ => {}
+            }
+        }
+    }
+    telusuri(tree.root(), &mut |p| {
+        let Some(b) = p.id().strip_prefix('n').and_then(|i| i.parse::<usize>().ok()).and_then(|i| hasil.get_mut(i)) else { return };
+        let Some(isi) = p.fill() else { return };
+        if let usvg::Paint::Color(c) = isi.paint() {
+            b.warna = [c.red, c.green, c.blue];
+        }
+        b.ganjil = isi.rule() == usvg::FillRule::EvenOdd;
+        let Some(jalur) = p.data().clone().transform(p.abs_transform()) else { return };
+        let mut g: Vec<[f32; 2]> = Vec::new();
+        for s in jalur.segments() {
+            let a = g.last().map(|a| [a[0] * w, a[1] * h]).unwrap_or_default();
+            match s {
+                PathSegment::MoveTo(p) => {
+                    if g.len() > 2 {
+                        b.garis.push(std::mem::take(&mut g));
+                    }
+                    g.clear();
+                    g.push([p.x / w, p.y / h]);
+                }
+                PathSegment::LineTo(p) => g.push([p.x / w, p.y / h]),
+                PathSegment::QuadTo(c, p) => {
+                    for t in [0.25, 0.5, 0.75, 1.0f32] {
+                        let q = 1.0 - t;
+                        let f = |a: f32, c: f32, p: f32| q * q * a + 2.0 * q * t * c + t * t * p;
+                        g.push([f(a[0], c.x, p.x) / w, f(a[1], c.y, p.y) / h]);
+                    }
+                }
+                PathSegment::CubicTo(c, d, p) => {
+                    let n = (((c.x - a[0]).hypot(c.y - a[1]) + (d.x - c.x).hypot(d.y - c.y) + (p.x - d.x).hypot(p.y - d.y)) / w.max(h) * 300.0).sqrt().ceil().clamp(2.0, 24.0) as usize;
+                    for i in 1..=n {
+                        let t = i as f32 / n as f32;
+                        let q = 1.0 - t;
+                        let f = |a: f32, c: f32, d: f32, p: f32| q * q * q * a + 3.0 * q * q * t * c + 3.0 * q * t * t * d + t * t * t * p;
+                        g.push([f(a[0], c.x, d.x, p.x) / w, f(a[1], c.y, d.y, p.y) / h]);
+                    }
+                }
+                PathSegment::Close => {}
+            }
+        }
+        if g.len() > 2 {
+            b.garis.push(g);
+        }
+        for q in b.garis.iter().flatten() {
+            b.kotak = [b.kotak[0].min(q[0]), b.kotak[1].min(q[1]), b.kotak[2].max(q[0]), b.kotak[3].max(q[1])];
+        }
+    });
+    Ok(hasil)
+}
+
+/// Bentuk paling atas (yang terlihat) di titik ini.
+pub fn kena(b: &[Bentuk], x: f32, y: f32) -> Option<usize> {
+    b.iter().rposition(|b| b.memuat(x, y))
+}
+
+/// Titik yang terlihat dan paling jauh dari tepi, supaya tetap kena walau tepi hasil simpan sedikit bergeser.
+pub fn titik_dalam(b: &[Bentuk], i: usize, klik: [f32; 2]) -> [f32; 2] {
+    let k = b[i].kotak;
+    let jauh = |p: [f32; 2]| b.iter().skip(i).flat_map(|b| b.garis.iter().flatten()).map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f32::MAX, f32::min);
+    const N: usize = 14;
+    (0..N * N)
+        .map(|n| [k[0] + (k[2] - k[0]) * ((n % N) as f32 + 0.5) / N as f32, k[1] + (k[3] - k[1]) * ((n / N) as f32 + 0.5) / N as f32])
+        .filter(|p| kena(b, p[0], p[1]) == Some(i))
+        .chain([klik])
+        .map(|p| (jauh(p), p))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(klik, |v| v.1)
+}
+
+/// Titik ganti warna -> nomor bentuk. Warna asalnya harus cocok; kalau meleset sedikit, dicari di sekitarnya.
+pub fn cari_titik(b: &[Bentuk], titik: &[TitikWarna]) -> HashMap<usize, [u8; 3]> {
+    titik
+        .iter()
+        .filter_map(|t| {
+            let cocok = |x: f32, y: f32| kena(b, x, y).filter(|i| jarak_warna(&b[*i].warna, &t.asal) <= 40 * 40);
+            let sekitar = (1..=3).flat_map(|r| (0..8).map(move |a| (r as f32 * 0.0015, a as f32 * std::f32::consts::FRAC_PI_4)));
+            let i = cocok(t.pos[0], t.pos[1]).or_else(|| sekitar.into_iter().find_map(|(r, a)| cocok(t.pos[0] + r * a.cos(), t.pos[1] + r * a.sin())))?;
+            Some((i, t.baru))
+        })
+        .collect()
+}
+
+/// Cara pratinjau menampilkan vector.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum TampilVector {
+    #[default]
+    Warna,
+    WarnaGaris,
+    Garis,
+}
+
+/// SVG untuk layar dengan garis tepi tiap bentuk. `tebal` dalam bagian dari lebar gambar.
+pub fn bergaris(svg: &str, cara: TampilVector, tebal: f32) -> String {
+    if cara == TampilVector::Warna {
+        return svg.to_string();
+    }
+    let lebar = svg.split("viewBox=\"0 0 ").nth(1).and_then(|s| s.split(' ').next()).and_then(|s| s.parse::<f32>().ok()).unwrap_or(1000.0);
+    let warna = if cara == TampilVector::Garis { "#101010" } else { "#FF1FC7" };
+    let svg = svg.replacen("<svg ", &format!("<svg stroke=\"{warna}\" stroke-width=\"{}\" stroke-linejoin=\"round\" ", tebal * lebar), 1);
+    if cara == TampilVector::WarnaGaris {
+        return svg;
+    }
+    // isi putih, bukan kosong: tepi bentuk yang tertutup tidak ikut kelihatan
+    let mut out = String::with_capacity(svg.len());
+    for (i, b) in svg.split("fill=\"#").enumerate() {
+        if i == 0 {
+            out.push_str(b);
+        } else {
+            out.push_str("fill=\"#FFFFFF");
+            out.push_str(b.get(6..).unwrap_or(""));
+        }
+    }
     out
 }
 
@@ -622,4 +733,35 @@ pub fn konversi(masuk: &Path, keluar_dir: &Path, s: &SetelanKonversi, no: usize,
     let img = if ext == "jpg" || ext == "jpeg" { image::DynamicImage::ImageRgb8(img.to_rgb8()) } else { img };
     simpan(&img, &out, s.kualitas_jpg)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod rencana_klik {
+    use super::*;
+
+    const SVG: &str = "<svg width=\"100\" height=\"100\" viewBox=\"0 0 200 200\">\n<path d=\"M0,0L200,0L200,200L0,200Z\" fill=\"#FBFEFD\"/>\n<path d=\"M0,0L80,0L80,80L0,80Z\" fill=\"#F6F2DF\" transform=\"translate(20,20)\"/>\n<path d=\"M0,0L40,0L40,40L0,40Z\" fill=\"#F6F2DF\" transform=\"translate(140,140)\"/></svg>";
+
+    #[test]
+    fn klik_kena_bentuk_teratas() {
+        let b = bentuk(SVG).unwrap();
+        assert_eq!(b.len(), 3);
+        assert_eq!(kena(&b, 0.3, 0.3), Some(1));
+        assert_eq!(kena(&b, 0.8, 0.8), Some(2));
+        assert_eq!(kena(&b, 0.6, 0.6), Some(0));
+        let t = titik_dalam(&b, 1, [0.11, 0.11]);
+        assert!((t[0] - 0.3).abs() < 0.05 && (t[1] - 0.3).abs() < 0.05, "{t:?}");
+    }
+
+    #[test]
+    fn warna_mirip_tidak_ikut_berubah() {
+        let (putih, krem, merah) = ([0xFB, 0xFE, 0xFD], [0xF6, 0xF2, 0xDF], [255, 0, 0]);
+        let s = warnai(SVG, &[(putih, merah), (krem, krem)], &HashMap::new());
+        assert_eq!((s.matches("#FF0000").count(), s.matches("#F6F2DF").count()), (1, 2));
+        // satu bentuk saja
+        let t = TitikWarna { berkas: PathBuf::new(), pos: [0.8, 0.8], asal: krem, baru: merah };
+        let k = cari_titik(&bentuk(SVG).unwrap(), &[t]);
+        let s = warnai(SVG, &[], &k);
+        assert!(s.contains("#F6F2DF\" transform=\"translate(20,20)") && s.contains("#FF0000\" transform=\"translate(140,140)"));
+        assert_eq!(bergaris(SVG, TampilVector::Garis, 0.01).matches("#FFFFFF").count(), 3);
+    }
 }

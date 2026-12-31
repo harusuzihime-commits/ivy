@@ -592,6 +592,8 @@ pub enum Ikon {
     Pesan,
     Kuas,
     Agenda,
+    Titik,
+    Tapak,
 }
 
 pub fn ikon(p: &egui::Painter, r: egui::Rect, ik: Ikon, warna: Color32, tebal: f32) {
@@ -676,6 +678,24 @@ pub fn ikon(p: &egui::Painter, r: egui::Rect, ik: Ikon, warna: Color32, tebal: f
             kotak(3.0, 3.0, 21.0, 21.0);
             p.rect_filled(egui::Rect::from_center_size(t(12.0, 7.5), Vec2::splat(3.0 * s)), 0.0, warna);
             garis(vec![t(12.0, 11.0), t(12.0, 17.5)]);
+        }
+        // titik yang mengecil ke kanan
+        Ikon::Titik => {
+            for (i, r) in [3.4f32, 2.6, 1.7, 0.9].into_iter().enumerate() {
+                for j in 0..4 {
+                    let geser = if j % 2 == 0 { 0.0 } else { -0.35 };
+                    p.circle_filled(t(4.6 + i as f32 * 5.1, 4.4 + j as f32 * 5.1), (r + geser) * 0.72 * s, warna);
+                }
+            }
+        }
+        // tapak kaki kucing
+        Ikon::Tapak => {
+            for (x, y, r) in [(5.0, 11.0, 2.3f32), (9.3, 5.6, 2.6), (14.7, 5.6, 2.6), (19.0, 11.0, 2.3)] {
+                p.circle_filled(t(x, y), r * s, warna);
+            }
+            for (x, y, r) in [(12.0, 15.0, 4.2f32), (9.2, 17.6, 3.2), (14.8, 17.6, 3.2)] {
+                p.circle_filled(t(x, y), r * s, warna);
+            }
         }
         // buku agenda: pembatas, tanda centang dan baris
         Ikon::Agenda => {

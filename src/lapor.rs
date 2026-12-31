@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.6.0", "31 Des 2026"),
     ("1.5.1", "28 Des 2026"),
     ("1.5.0", "28 Des 2026"),
     ("1.4.5", "26 Des 2026"),
@@ -43,6 +44,18 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.6.0",
+        &[
+            "Menu baru: Pet. Delapan kucing 3D (Ivy, Oyen, Boba, Bimbim, Momo, Cimoy, Keju, Moka) yang hidup di atas taskbar dan jendela lain, dengan 32 gerakan. Bisa dielus, diklik, diangkat, dan disuruh lewat klik kanan. Nyalakan di menu Pet.",
+            "Pet muncul besar dan melambai kalau komputer didiamkan. Waktunya bisa diatur atau dimatikan. Antrian selesai: mereka ikut senang.",
+            "Menu baru: Halftone & DTF. Sembilan bentuk raster, dan mode DTF yang melubangi warna kaos jadi transparan.",
+            "Vector: hasilnya lebih bersih, garisnya bisa ditampilkan, dan warnanya bisa diganti dengan klik langsung di gambar.",
+            "Layout Pola: logo bisa ditempel di tiap panel.",
+            "Warna yang dipilih di Layout Pola sekarang sama dengan hasil ekspornya.",
+            "Tampilan lebih rapi saat jendela Ivy dikecilkan: pratinjau selalu di tengah dan menunya melipat sendiri.",
+        ],
+    ),
     (
         "1.5.1",
         &[

@@ -109,6 +109,34 @@ pub struct Setelan {
     pub kirim_otomatis: Option<bool>,
     #[serde(default)]
     pub tampilan: Tampilan,
+    #[serde(default)]
+    pub pet: Pet,
+}
+
+/// Kucing 3D di desktop: bawaannya mati.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Pet {
+    pub aktif: bool,
+    /// id kucing yang keluar (lihat pet::JENIS)
+    pub hewan: Vec<String>,
+    /// 0 kecil, 1 sedang, 2 besar
+    pub ukuran: usize,
+    /// muncul besar saat layar didiamkan: 0 mati, 1 semenit, 2 tiga menit, 3 lima menit
+    pub sapa: usize,
+    /// nama pemberian sendiri: id kucing -> nama (Ivy tidak bisa diganti)
+    pub nama: std::collections::BTreeMap<String, String>,
+}
+impl Pet {
+    pub fn nama<'a>(&'a self, id: &str, bawaan: &'a str) -> &'a str {
+        self.nama.get(id).map(|n| n.trim()).filter(|n| !n.is_empty() && id != "ivy").unwrap_or(bawaan)
+    }
+}
+
+impl Default for Pet {
+    fn default() -> Self {
+        Pet { aktif: false, hewan: vec!["ivy".into()], ukuran: 1, sapa: 1, nama: Default::default() }
+    }
 }
 
 /// Rupa Ivy di PC ini.
@@ -154,7 +182,7 @@ impl Default for Tampilan {
 
 impl Default for Setelan {
     fn default() -> Self {
-        Setelan { toko: vec![Toko::bawaan()], toko_aktif: 0, pemakai: String::new(), folder_po_terakhir: String::new(), versi_terakhir: String::new(), kirim_otomatis: None, tampilan: Tampilan::default() }
+        Setelan { toko: vec![Toko::bawaan()], toko_aktif: 0, pemakai: String::new(), folder_po_terakhir: String::new(), versi_terakhir: String::new(), kirim_otomatis: None, tampilan: Tampilan::default(), pet: Pet::default() }
     }
 }
 
