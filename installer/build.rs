@@ -5,6 +5,10 @@ fn main() {
     println!("cargo:rerun-if-env-changed=IVY_PAYLOAD");
     println!("cargo:rerun-if-changed={payload}");
     println!("cargo:rustc-env=IVY_PAYLOAD_PATH={}", payload.replace('\\', "/"));
+    // IVY_PRODUK=pet: pemasang Ivy Pet, selain itu pemasang Ivy
+    println!("cargo:rerun-if-env-changed=IVY_PRODUK");
+    println!("cargo:rustc-check-cfg=cfg(pet)");
+    if std::env::var("IVY_PRODUK").is_ok_and(|p| p == "pet") { println!("cargo:rustc-cfg=pet") }
     // versi installer = versi Ivy (Cargo.toml induk)
     let induk = std::fs::read_to_string(akar.join("..").join("Cargo.toml")).unwrap_or_default();
     let versi = induk

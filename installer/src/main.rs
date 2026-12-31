@@ -13,13 +13,20 @@ use std::process::Command;
 
 const PAYLOAD: &[u8] = include_bytes!(env!("IVY_PAYLOAD_PATH"));
 const VERSI: &str = env!("IVY_VERSI");
-const KUNCI_UNINSTALL: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ivy";
+/// Pemasang yang sama dipakai dua aplikasi: Ivy, dan Ivy Pet (hanya pet dan kursor).
+const PET: bool = cfg!(pet);
+const NAMA: &str = if PET { "Ivy Pet" } else { "Ivy" };
+const EXE: &str = if PET { "IvyPet.exe" } else { "ivy.exe" };
+const SETUP: &str = if PET { "Ivy-Pet-Setup.exe" } else { "Ivy-Setup.exe" };
+const LNK: &str = if PET { "Ivy Pet.lnk" } else { "Ivy.lnk" };
+const KUNCI_UNINSTALL: &str = if PET { r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\IvyPet" } else { r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ivy" };
+const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 /// File milik pengguna yang tidak boleh ditimpa saat update.
 const JANGAN_TIMPA: &[&str] = &["data/setelan.json", "data/rencana.json"];
 
 /// Versi tes memasang ke folder lain, tanpa mendaftar ke Windows dan tanpa membuka Ivy.
 fn uji() -> Option<PathBuf> {
-    if cfg!(debug_assertions) { Some(std::env::var("IVY_UJI_FOLDER").map_or_else(|_| std::env::temp_dir().join("ivy-uji-pasang"), PathBuf::from)) } else { None }
+    if cfg!(debug_assertions) { Some(std::env::var("IVY_UJI_FOLDER").map_or_else(|_| std::env::temp_dir().join(if PET { "ivypet-uji-pasang" } else { "ivy-uji-pasang" }), PathBuf::from)) } else { None }
 }
 
 fn folder_pasang() -> PathBuf {
@@ -27,7 +34,7 @@ fn folder_pasang() -> PathBuf {
         return f;
     }
     let lokal = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into());
-    Path::new(&lokal).join("Programs").join("Ivy")
+    Path::new(&lokal).join("Programs").join(NAMA)
 }
 
 fn pesan(judul: &str, isi: &str, level: MessageLevel) {
@@ -79,7 +86,7 @@ fn bongkar(tujuan: &Path) -> Result<usize, String> {
         let mut coba = 0;
         loop {
             let hasil = std::fs::File::create(&p).and_then(|mut k| {
-                jendela::ket("Menyalin file Ivy...");
+                jendela::ket("Menyalin file...");
                 let mut s = selesai;
                 for x in isi.chunks(POTONG) {
                     k.write_all(x)?;
@@ -93,7 +100,7 @@ fn bongkar(tujuan: &Path) -> Result<usize, String> {
                 Err(e) if coba < 120 => {
                     let _ = e;
                     coba += 1;
-                    jendela::ket("Menunggu Ivy tertutup...");
+                    jendela::ket(&format!("Menunggu {NAMA} tertutup..."));
                     std::thread::sleep(std::time::Duration::from_millis(500));
                 }
                 Err(e) => return Err(format!("{}: {e}", p.display())),
@@ -105,13 +112,19 @@ fn bongkar(tujuan: &Path) -> Result<usize, String> {
     Ok(n)
 }
 
+/// Ikon Ivy Pet ada di berkasnya sendiri; ikon Ivy sudah menempel di programnya.
+fn ikon(dir: &Path) -> PathBuf {
+    if PET { dir.join("data").join("ivypet.ico") } else { dir.join(EXE) }
+}
+
 fn shortcut(lnk: &Path, target: &Path, dir: &Path) {
     let ps = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='Ivy - asisten tim marketing';$s.Save()",
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='{}';$s.Save()",
         lnk.display(),
         target.display(),
         dir.display(),
-        target.display()
+        ikon(dir).display(),
+        if PET { "Ivy Pet - kucing di layar" } else { "Ivy - asisten tim marketing" }
     );
     let _ = diam(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &ps])).status();
 }
@@ -135,12 +148,11 @@ fn reg(nama: &str, tipe: &str, nilai: &str) {
 }
 
 fn daftar(dir: &Path) {
-    let exe = dir.join("ivy.exe");
-    let setup = dir.join("Ivy-Setup.exe");
-    reg("DisplayName", "REG_SZ", "Ivy");
+    let setup = dir.join(SETUP);
+    reg("DisplayName", "REG_SZ", NAMA);
     reg("DisplayVersion", "REG_SZ", VERSI);
     reg("Publisher", "REG_SZ", "Tim Marketing");
-    reg("DisplayIcon", "REG_SZ", &exe.display().to_string());
+    reg("DisplayIcon", "REG_SZ", &ikon(dir).display().to_string());
     reg("InstallLocation", "REG_SZ", &dir.display().to_string());
     reg("UninstallString", "REG_SZ", &format!("\"{}\" /hapus", setup.display()));
     reg("NoModify", "REG_DWORD", "1");
@@ -156,7 +168,7 @@ fn pasang(diam_diam: bool) -> Result<(), String> {
     jendela::ket("Merapikan...");
     // salin installer ini ke folder pasang (dipakai untuk hapus)
     if let Ok(saya) = std::env::current_exe() {
-        let tujuan = dir.join("Ivy-Setup.exe");
+        let tujuan = dir.join(SETUP);
         if saya != tujuan {
             let _ = std::fs::copy(&saya, &tujuan);
         }
@@ -168,19 +180,20 @@ fn pasang(diam_diam: bool) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(1500));
         return Ok(());
     }
-    let exe = dir.join("ivy.exe");
+    let exe = dir.join(EXE);
     if !diam_diam {
         if let Some(start) = folder_khusus("Programs") {
-            shortcut(&start.join("Ivy.lnk"), &exe, &dir);
+            shortcut(&start.join(LNK), &exe, &dir);
         }
         if let Some(desk) = folder_khusus("Desktop") {
-            shortcut(&desk.join("Ivy.lnk"), &exe, &dir);
+            shortcut(&desk.join(LNK), &exe, &dir);
         }
     }
     daftar(&dir);
     jendela::maju(1.0);
-    jendela::ket("Selesai, membuka Ivy...");
-    let _ = Command::new(&exe).current_dir(&dir).spawn();
+    jendela::ket(&format!("Selesai, membuka {NAMA}..."));
+    // sesudah update diam-diam Ivy Pet kembali ke dekat jam tanpa membuka jendelanya
+    let _ = Command::new(&exe).args((PET && diam_diam).then_some("/latar")).current_dir(&dir).spawn();
     // jendela Ivy butuh sebentar untuk muncul; jangan tinggalkan layar kosong
     std::thread::sleep(std::time::Duration::from_millis(1200));
     Ok(())
@@ -188,28 +201,29 @@ fn pasang(diam_diam: bool) -> Result<(), String> {
 
 /// Pasang sambil menampilkan bilah progres.
 fn pasang_tampak(diam_diam: bool) -> Result<(), String> {
-    let judul = if diam_diam { format!("Memperbarui Ivy ke {VERSI}") } else { format!("Memasang Ivy {VERSI}") };
+    let judul = if diam_diam { format!("Memperbarui {NAMA} ke {VERSI}") } else { format!("Memasang {NAMA} {VERSI}") };
     jendela::ket("Menyiapkan...");
     jendela::sambil(&judul, move || pasang(diam_diam)).unwrap_or_else(|_| Err("pemasang berhenti tiba-tiba, coba lagi".into()))
 }
 
 fn hapus() {
-    if !tanya("Hapus Ivy", "Hapus Ivy dari komputer ini?\n\nHasil layout di folder Dokumen\\Ivy tidak ikut dihapus.") {
+    if !tanya(&format!("Hapus {NAMA}"), if PET { "Hapus Ivy Pet dari komputer ini?\n\nNama kucing dan suara buatan sendiri ikut terhapus." } else { "Hapus Ivy dari komputer ini?\n\nHasil layout di folder Dokumen\\Ivy tidak ikut dihapus." }) {
         return;
     }
-    let _ = diam(Command::new("taskkill").args(["/IM", "ivy.exe", "/F"])).status();
+    let _ = diam(Command::new("taskkill").args(["/IM", EXE, "/F"])).status();
     std::thread::sleep(std::time::Duration::from_millis(800));
-    for (k, n) in [("Programs", "Ivy.lnk"), ("Desktop", "Ivy.lnk")] {
+    for (k, n) in [("Programs", LNK), ("Desktop", LNK)] {
         if let Some(d) = folder_khusus(k) {
             let _ = std::fs::remove_file(d.join(n));
         }
     }
     let _ = diam(Command::new("reg").args(["delete", KUNCI_UNINSTALL, "/f"])).status();
+    if PET { let _ = diam(Command::new("reg").args(["delete", RUN, "/v", "IvyPet", "/f"])).status(); }
     let dir = folder_pasang();
     // installer ini sedang jalan dari folder itu: hapus lewat cmd setelah kita keluar
     let perintah = format!("ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"{}\"", dir.display());
     let _ = diam(Command::new("cmd").args(["/C", &perintah])).spawn();
-    pesan("Ivy", "Ivy sudah dihapus.", MessageLevel::Info);
+    pesan(NAMA, &format!("{NAMA} sudah dihapus."), MessageLevel::Info);
 }
 
 fn main() {
@@ -220,20 +234,21 @@ fn main() {
     }
     if arg.iter().any(|a| a == "/diam") {
         if let Err(e) = pasang_tampak(true) {
-            pesan("Update Ivy gagal", &e, MessageLevel::Error);
+            pesan(&format!("Update {NAMA} gagal"), &e, MessageLevel::Error);
         }
         return;
     }
-    let sudah = folder_pasang().join("ivy.exe").exists();
+    let sudah = folder_pasang().join(EXE).exists();
     let teks = if sudah {
-        format!("Perbarui Ivy ke versi {VERSI}?\n\nSetelan toko kamu tetap aman.")
+        format!("Perbarui {NAMA} ke versi {VERSI}?\n\nSetelan kamu tetap aman.")
     } else {
-        format!("Pasang Ivy {VERSI} ke komputer ini?\n\nLokasi: {}\nTidak perlu admin. Shortcut dibuat di Desktop dan Start Menu.", folder_pasang().display())
+        format!("Pasang {NAMA} {VERSI} ke komputer ini?\n\nLokasi: {}\nTidak perlu admin. Shortcut dibuat di Desktop dan Start Menu.", folder_pasang().display())
     };
-    if !tanya("Pasang Ivy", &teks) {
+    if !tanya(&format!("Pasang {NAMA}"), &teks) {
         return;
     }
-    let _ = diam(Command::new("taskkill").args(["/IM", "ivy.exe"])).status();
+    // Ivy Pet hidup di dekat jam tanpa jendela, dan setelannya selalu sudah tersimpan
+    let _ = diam(Command::new("taskkill").args(["/IM", EXE]).args(PET.then_some("/F"))).status();
     match pasang_tampak(false) {
         Ok(_) => {}
         Err(e) => pesan("Pemasangan gagal", &e, MessageLevel::Error),

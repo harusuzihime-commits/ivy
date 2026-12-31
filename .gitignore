@@ -29,3 +29,7 @@ _kulit*.html
 
 # suara pet rekaman pemakai
 data/suara/
+
+
+# setelan Ivy Pet di komputer pengembang
+data/ivypet.json*

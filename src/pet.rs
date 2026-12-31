@@ -10,6 +10,7 @@ use std::time::Instant;
 use crate::suara::bunyi;
 
 mod adegan;
+pub mod kursor;
 use adegan::{Adegan, Jenis as Lakon};
 
 pub struct Jenis {
@@ -229,7 +230,7 @@ impl Kandang {
     /// Tepi panel yang sedang tampil di Ivy, dalam titik layar.
     pub fn alas(&self, panel: &[eframe::egui::Rect], ppp: f32) {
         let mut p = self.pesan.lock().unwrap();
-        if p.ivy == 0 { p.ivy = jendela_ivy() }
+        if p.ivy == 0 || unsafe { IsWindow(p.ivy) } == 0 { p.ivy = jendela_ivy() }
         p.alas = panel.iter().map(|r| *r * ppp).filter(|r| r.width() > 120.0).map(|r| Kotak { l: r.left() as i32, t: r.top() as i32, r: r.right() as i32, b: r.bottom() as i32 }).collect();
     }
     pub fn mainan(&self, jenis: usize) {
@@ -328,6 +329,17 @@ unsafe extern "system" fn terima(h: H, m: u32, w: usize, l: isize) -> isize {
     }
 }
 
+/// Jendela berbilah judul dengan nama ini (jendela kucingnya sendiri tidak berbilah).
+pub fn jendela_berjudul(judul: &str) -> isize {
+    #[link(name = "user32")]
+    unsafe extern "system" { fn FindWindowExW(induk: H, setelah: H, kelas: *const u16, nama: *const u16) -> H; }
+    let (n, mut h) = (lebar(judul), 0);
+    loop {
+        h = unsafe { FindWindowExW(0, h, std::ptr::null(), n.as_ptr()) };
+        if h == 0 || unsafe { GetWindowLongW(h, -16) } as u32 & 0x00C0_0000 == 0x00C0_0000 { return h }
+    }
+}
+
 /// Jendela utama Ivy (dipanggil dari utas utamanya).
 fn jendela_ivy() -> H {
     unsafe extern "system" fn f(h: H, l: isize) -> i32 {
@@ -421,7 +433,7 @@ fn layar(x: f32, y: f32) -> (Kotak, Kotak) {
     (i.layar, i.kerja)
 }
 /// Detik sejak mouse atau keyboard terakhir disentuh.
-fn lama_diam() -> f64 {
+pub fn lama_diam() -> f64 {
     let mut p = [8u32, 0];
     unsafe { if GetLastInputInfo(&mut p) == 0 { 0.0 } else { GetTickCount().wrapping_sub(p[1]) as f64 / 1000.0 } }
 }
@@ -1108,12 +1120,16 @@ impl Mainan {
 /// Kucing besar yang muncul dari balik taskbar saat layar didiamkan.
 struct Sapaan { k: Kucing, dasar: f32, naik: f32, sampai: f64, pergi: bool, tampil: bool }
 
-fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &eframe::egui::Context) {
+fn daftar_kelas() {
     let nama = lebar(KELAS);
     unsafe {
         let k = Kelas { style: 0, proc: terima, ce: 0, we: 0, inst: GetModuleHandleW(std::ptr::null()), ikon: 0, kursor: LoadCursorW(0, 32649), latar: 0, menu: std::ptr::null(), nama: nama.as_ptr() };
         RegisterClassW(&k); // sudah terdaftar dari sebelumnya = tidak apa-apa
     }
+}
+
+fn utas(pesan: &Mutex<Pesan>, data: &Path, kabar: &dyn Fn() -> Kabar, ctx: &eframe::egui::Context) {
+    daftar_kelas();
     let awal = Instant::now();
     let mut r = Acak(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) | 1);
     let mut semua: Vec<Kucing> = Vec::new();

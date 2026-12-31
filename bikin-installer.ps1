@@ -24,6 +24,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\setelan.j
 Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\rencana*.json*')  # catatan pribadi pembuat
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\log')
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\suara')
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $isi 'data\ivypet.json*')
 # lisensi huruf Nunito wajib ikut dibagikan
 Copy-Item desain-tema\font\nunito\OFL.txt (Join-Path $isi 'data\Nunito-OFL.txt')
 if (Test-Path ai) { Copy-Item -Recurse ai (Join-Path $isi 'ai') } else { Write-Warning 'folder ai tidak ada: installer tanpa upscale AI' }
@@ -41,3 +42,25 @@ New-Item -ItemType Directory -Force dist | Out-Null
 Copy-Item -Force (Join-Path $target 'release\ivy-setup.exe') dist\Ivy-Setup.exe
 $mb = [math]::Round((Get-Item dist\Ivy-Setup.exe).Length / 1MB, 1)
 Write-Host "Selesai: dist\Ivy-Setup.exe ($mb MB)"
+
+Write-Host 'Ivy Pet: kemas dan build installer...'
+# program yang sama dengan nama IvyPet.exe, isinya hanya gambar kucing (tanpa pola, toko, dan mesin AI)
+$pet = Join-Path $target 'payload-pet'
+if (Test-Path $pet) { Remove-Item -Recurse -Force $pet }
+New-Item -ItemType Directory -Force (Join-Path $pet 'data') | Out-Null
+Copy-Item (Join-Path $target 'release\ivy.exe') (Join-Path $pet 'IvyPet.exe')
+Copy-Item -Recurse data\pet (Join-Path $pet 'data\pet')
+Copy-Item assets\ivypet.ico (Join-Path $pet 'data')
+Copy-Item desain-tema\font\nunito\OFL.txt (Join-Path $pet 'data\Nunito-OFL.txt')
+$zip = Join-Path $target 'payload-pet.zip'
+if (Test-Path $zip) { Remove-Item -Force $zip }
+Compress-Archive -Path (Join-Path $pet '*') -DestinationPath $zip -CompressionLevel Optimal
+$env:IVY_PAYLOAD = $zip
+$env:IVY_PRODUK = 'pet'
+cargo build --release -j 4 --manifest-path installer\Cargo.toml 2>&1 | Out-Host
+$gagal = $LASTEXITCODE -ne 0
+Remove-Item Env:IVY_PRODUK
+if ($gagal) { throw 'build installer Ivy Pet gagal' }
+Copy-Item -Force (Join-Path $target 'release\ivy-setup.exe') dist\Ivy-Pet-Setup.exe
+$mb = [math]::Round((Get-Item dist\Ivy-Pet-Setup.exe).Length / 1MB, 1)
+Write-Host "Selesai: dist\Ivy-Pet-Setup.exe ($mb MB)"

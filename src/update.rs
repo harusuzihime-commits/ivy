@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 
 pub const REPO: &str = "harusuzihime-commits/ivy";
 pub const VERSI: &str = env!("CARGO_PKG_VERSION");
-const NAMA_ASET: &str = "Ivy-Setup.exe";
+/// Nama pemasangnya di rilis GitHub; Ivy Pet punya sendiri.
+fn nama_aset() -> &'static str {
+    if crate::ivypet::mode() { "Ivy-Pet-Setup.exe" } else { "Ivy-Setup.exe" }
+}
 
 #[derive(Clone, Debug)]
 pub struct Rilis {
@@ -135,7 +138,7 @@ pub fn cek() -> Result<Option<Rilis>> {
     let catatan = catatan_sejak(&versi_ini()).or_else(|| api.and_then(|v| v["body"].as_str().map(polos)));
     Ok(Some(Rilis {
         versi: tag.trim_start_matches(['v', 'V']).to_string(),
-        url: format!("https://github.com/{REPO}/releases/download/{tag}/{NAMA_ASET}"),
+        url: format!("https://github.com/{REPO}/releases/download/{tag}/{}", nama_aset()),
         catatan: catatan.unwrap_or_default(),
     }))
 }
@@ -183,7 +186,7 @@ fn ukuran_dari_header(teks: &str) -> Option<u64> {
 /// Unduh installer lalu jalankan /diam. `kabar(turun, total)` dipanggil selama mengunduh.
 /// Kalau berhasil, Ivy harus segera menutup diri.
 pub fn unduh_dan_pasang(r: &Rilis, kabar: impl Fn(u64, u64), memasang: impl Fn()) -> Result<()> {
-    let tujuan = std::env::temp_dir().join(format!("Ivy-Setup-{}.exe", r.versi));
+    let tujuan = std::env::temp_dir().join(format!("{}-{}.exe", nama_aset().trim_end_matches(".exe"), r.versi));
     let header = tujuan.with_extension("txt");
     let _ = std::fs::remove_file(&tujuan);
     let _ = std::fs::remove_file(&header);

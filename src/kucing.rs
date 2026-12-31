@@ -146,6 +146,8 @@ pub struct Kucing {
     galeri: Vec<Badan>,
     pub galeri_buka: bool,
     pub galeri_sorot: bool,
+    /// di aplikasi Ivy Pet: hanya hewan dan ukurannya
+    pub desktop: bool,
     ketik_akhir: f64,
     klik: Vec<(Pos2, f64)>,
     jejak: Vec<(Pos2, f64)>,
@@ -161,7 +163,7 @@ pub struct Kucing {
 
 impl Default for Kucing {
     fn default() -> Kucing {
-        Kucing { badan: Badan::baru(), contoh: Badan::baru(), contoh_ke: 0, pos: Pos2::ZERO, laju: 0.0, hadap: 1.0, mengejar: false, muncul: false, sibuk: 0.0, gulir_akhir: -9.0, sisa_gulir: 0.0, pilihan: vec![], galeri: vec![], galeri_buka: false, galeri_sorot: false, ketik_akhir: -9.0, klik: vec![], jejak: vec![], mouse: None, pegang: None, ayun: 0.0, ayun_laju: 0.0, kiri: true, ulah: 0, alfa: 1.0 }
+        Kucing { badan: Badan::baru(), contoh: Badan::baru(), contoh_ke: 0, pos: Pos2::ZERO, laju: 0.0, hadap: 1.0, mengejar: false, muncul: false, sibuk: 0.0, gulir_akhir: -9.0, sisa_gulir: 0.0, pilihan: vec![], galeri: vec![], galeri_buka: false, galeri_sorot: false, desktop: false, ketik_akhir: -9.0, klik: vec![], jejak: vec![], mouse: None, pegang: None, ayun: 0.0, ayun_laju: 0.0, kiri: true, ulah: 0, alfa: 1.0 }
     }
 }
 
@@ -170,6 +172,7 @@ impl Default for Kucing {
 pub enum Kabar { Tidak, Bekerja, Beres, Masalah }
 
 impl Kucing {
+    pub fn desktop() -> Kucing { Kucing { desktop: true, ..Default::default() } }
     /// Dipanggil paling akhir tiap gambar.
     pub fn tampil(&mut self, ctx: &egui::Context, s: &Kursor, kabar: Kabar) {
         let now = ctx.input(|i| i.time);
@@ -491,12 +494,13 @@ impl Kucing {
                 self.contoh.diamkan(ui.painter(), a, 160.0);
             }
             self.contoh.pasang(&ui.painter().with_clip_rect(r.intersect(ui.clip_rect())), Pos2::new(r.center().x, r.bottom() - 66.0), 160.0, 1.0);
-            keterangan(ui, r, nama, cara);
+            keterangan(ui, r, nama, if self.desktop { "" } else { cara });
             ui.add_space(10.0);
             ui.vertical(|ui| {
                 ubah |= tema::centang(ui, &mut s.kucing, "Hewan yang mengejar mouse").changed();
                 ui.add_space(4.0);
                 ubah |= tema::pilihan(ui, &mut s.ukuran, &[(0, "Kecil"), (1, "Sedang"), (2, "Besar")]);
+                if self.desktop { return }
                 ui.add_space(8.0);
                 ui.label("Penunjuk mouse");
                 ubah |= tema::pilihan(ui, &mut s.penunjuk, &[(0, "Panah biasa"), (1, "Laser"), (2, "Titik hitam")]);
@@ -511,6 +515,7 @@ impl Kucing {
         if !tema::animasi() {
             ui.label(egui::RichText::new("Hewan, galeri, dan efek klik butuh \"Hiasan bergerak\" menyala.").color(tema::redup()));
         }
+        if self.desktop { return ubah }
         ui.add_space(8.0);
         if tema::tombol(ui, if self.galeri_buka { "Tutup daftar gerakan" } else { "Lihat semua gerakan dan caranya" }) {
             self.galeri_buka = !self.galeri_buka;

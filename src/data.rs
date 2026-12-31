@@ -11,7 +11,7 @@ pub fn folder_data() -> PathBuf {
         let mut d = exe.parent().map(Path::to_path_buf);
         while let Some(dir) = d {
             let c = dir.join("data");
-            if c.join("pola").is_dir() {
+            if c.join("pola").is_dir() || crate::ivypet::mode() && c.join("pet").is_dir() {
                 return c;
             }
             d = dir.parent().map(Path::to_path_buf);

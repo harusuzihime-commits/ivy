@@ -16,6 +16,8 @@ mod kucing_gambar;
 mod layout;
 mod mockup;
 mod pet;
+mod pet_ui;
+mod ivypet;
 mod psd;
 mod rencana;
 mod po;
@@ -332,6 +334,7 @@ fn main() -> eframe::Result {
         _ => {}
     }
     lapor::pasang_penangkap();
+    if ivypet::mode() { return ivypet::jalan(&args) }
     let kecil = cfg!(debug_assertions) && std::env::var("IVY_KECIL").is_ok();
     let opsi = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
