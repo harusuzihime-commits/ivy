@@ -448,9 +448,24 @@ pub fn ai_gagal() -> bool {
     AI_GAGAL.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// PC ini tidak punya kartu grafis yang bisa menjalankan AI: tidak perlu dicoba lagi sampai Ivy dibuka ulang.
+static TANPA_GPU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Coba AI; kalau gagal, sekali lagi dengan petak kecil (GPU bermemori sedikit).
 fn upscale_ai(masuk: &Path, out: &Path, s: &SetelanUpscale, progres: &dyn Fn(f32)) -> Result<()> {
-    let r = upscale_ai_petak(masuk, out, s, None, progres).or_else(|_| upscale_ai_petak(masuk, out, s, Some(100), progres));
+    use std::sync::atomic::Ordering::Relaxed;
+    anyhow::ensure!(!TANPA_GPU.load(Relaxed), "tidak ada kartu grafis untuk AI");
+    let mut r = upscale_ai_petak(masuk, out, s, None, progres);
+    if r.as_ref().is_err_and(|e| e.to_string().contains("invalid gpu device")) {
+        // keadaan PC-nya, bukan kerusakan: cukup dicatat, tidak dikirim sebagai laporan error
+        TANPA_GPU.store(true, Relaxed);
+        AI_GAGAL.store(true, Relaxed);
+        crate::lapor::catat("Upscale AI: tidak ada kartu grafis yang cocok, memakai cara biasa");
+        return r;
+    }
+    if r.is_err() {
+        r = upscale_ai_petak(masuk, out, s, Some(100), progres);
+    }
     AI_GAGAL.store(r.is_err(), std::sync::atomic::Ordering::Relaxed);
     if let Err(e) = &r {
         crate::lapor::error(format!("{e:#}"));
@@ -560,7 +575,7 @@ pub fn pratinjau_upscale(masuk: &Path, s: &SetelanUpscale, kerja: &Path) -> Resu
 /// (model dimuat sekali), lalu diukur ulang ke target. `lapor(i, progres_file)` dipanggil per file.
 /// Hasil per file, urut sama dengan `files`.
 pub fn upscale_banyak(files: &[PathBuf], keluar_dir: &Path, s: &SetelanUpscale, lapor: &(dyn Fn(usize, f32) + Sync)) -> Vec<Result<PathBuf>> {
-    let pakai_ai = s.mesin.starts_with("ai") && ai_tersedia(&s.folder_ai) && files.len() > 1;
+    let pakai_ai = s.mesin.starts_with("ai") && ai_tersedia(&s.folder_ai) && files.len() > 1 && !TANPA_GPU.load(std::sync::atomic::Ordering::Relaxed);
     if pakai_ai {
         if let Ok(v) = upscale_ai_folder(files, keluar_dir, s, lapor) {
             if v.iter().any(|r| r.is_ok()) {

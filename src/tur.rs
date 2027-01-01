@@ -30,6 +30,12 @@ fn lama(l: &Langkah) -> f32 {
 /// Terbaru di atas.
 const TUR: &[(&str, &[Langkah])] = &[
     (
+        "1.8.1",
+        &[
+            Langkah { hal: "vector", awal: "", sorot: "vec-simpan", tunjuk: "", aksi: "", judul: "Hasilnya gampang dicari", isi: "Sesudah selesai, lokasi hasilnya muncul di sini bersama tombol Buka folder hasil dan Buka hasilnya. Sama juga di Halftone, Upscale, dan Konversi." },
+        ],
+    ),
+    (
         "1.8.0",
         &[
             Langkah { hal: "pet", awal: "", sorot: "pet-cara", tunjuk: "", aksi: "", judul: "Kucing lebih ekspresif, bisa tarung dan romantis", isi: "Mukanya sekarang ikut kegiatannya. Keluarkan dua kucing atau lebih. Sesekali mereka berantem atau mesra sendiri. Mau langsung lihat? Klik kanan salah satu kucing, lalu pilih Ajak tarung atau Ajak romantis." },

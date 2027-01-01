@@ -4685,6 +4685,10 @@ fn tampil_tugas_ringkas(ui: &mut egui::Ui, t: &Tugas) {
         ui.add_space(6.0);
         tema::progres(ui, k.progres, &k.sedang);
     }
+    // semuanya sukses: kotak "Tersimpan di" sudah cukup, ruangnya untuk setelan
+    if !k.jalan && !k.log.iter().any(|l| l.starts_with("GAGAL")) {
+        return;
+    }
     for l in k.log.iter().rev().take(3).collect::<Vec<_>>().into_iter().rev() {
         let warna = if l.starts_with("GAGAL") { tema::merah() } else { tema::redup() };
         ui.label(RichText::new(l).small().color(warna));
@@ -5128,21 +5132,28 @@ impl HalAlat {
                 }
             });
             self.daftar(ui);
-            let bawaan = self.file.first().and_then(|p| p.parent()).map(|d| d.join(nama_folder));
-            if let Some(k) = self.keluar.clone().or(bawaan) {
-                ui.add_space(6.0);
-                tema::label(ui, "Simpan ke");
-                tema::jalur(ui, &k.display().to_string());
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if tema::tombol(ui, "Ganti") {
-                        self.keluar = rfd::FileDialog::new().pick_folder();
-                    }
-                    if tema::tombol(ui, "Buka") {
-                        data::buka_folder(&k);
-                    }
-                });
+            let k = self.folder_keluar(nama_folder);
+            ui.add_space(8.0);
+            tema::label(ui, "Hasil disimpan ke");
+            match &k {
+                Some(k) => tema::jalur(ui, &k.display().to_string()),
+                None => {
+                    ui.label(RichText::new(format!("Folder {nama_folder}, dibuat otomatis di sebelah gambar aslinya.")).small().color(tema::redup()));
+                }
             }
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if tema::tombol(ui, "Ganti folder") {
+                    if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                        self.keluar = Some(d);
+                    }
+                }
+                if let Some(k) = &k {
+                    if tema::tombol(ui, "Buka folder") {
+                        data::buka_folder(k);
+                    }
+                }
+            });
         });
         ui.add_space(12.0);
     }
@@ -5290,8 +5301,46 @@ impl HalAlat {
         });
     }
 
+    /// Sesudah selesai: di mana hasilnya, dan tombol untuk membukanya.
+    fn hasil_jadi(&self, ui: &mut egui::Ui) {
+        if self.tugas.lock().unwrap().jalan {
+            return;
+        }
+        let st = self.status.lock().unwrap();
+        let jadi = |s: &StatusFile| if let StatusFile::Selesai(o) = s { Some(o.clone()) } else { None };
+        // file yang sedang dilihat didahulukan
+        let Some(o) = st.get(self.pilih).and_then(jadi).or_else(|| st.iter().find_map(jadi)) else { return };
+        drop(st);
+        #[cfg(debug_assertions)]
+        {
+            static SEKALI: std::sync::Once = std::sync::Once::new();
+            if std::env::var_os("IVY_UJI_BUKA").is_some() {
+                SEKALI.call_once(|| {
+                    data::tunjukkan_file(&o);
+                    data::buka_folder(o.parent().and_then(|p| p.parent()).unwrap());
+                });
+            }
+        }
+        ui.add_space(6.0);
+        tema::label(ui, "Tersimpan di");
+        tema::jalur(ui, &o.display().to_string());
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            if tema::tombol(ui, "Buka folder hasil") {
+                data::tunjukkan_file(&o);
+            }
+            if tema::tombol(ui, "Buka hasilnya") {
+                data::buka_file(&o);
+            }
+        });
+    }
+
     fn tombol(&self, ui: &mut egui::Ui, teks: &str) -> bool {
         let siap = !self.file.is_empty() && !self.tugas.lock().unwrap().jalan;
+        #[cfg(debug_assertions)]
+        if siap && std::env::var_os("IVY_UJI_JALAN").is_some() && self.status.lock().unwrap().iter().all(|s| matches!(s, StatusFile::Menunggu)) {
+            return true;
+        }
         tema::tombol_utama(ui, siap, teks)
     }
 }
@@ -5401,12 +5450,15 @@ impl App {
                 tur::tandai_gulir(ui, "vec-warna", k);
             },
             |ui, a| {
-                tema::kotak(ui, |ui| {
+                let k = tema::kotak(ui, |ui| {
                     let n = a.vector.file.len();
                     let teks = if n > 1 { format!("Jadikan SVG ({n} file)") } else { "Jadikan SVG".to_string() };
                     jalan = a.vector.tombol(ui, &teks);
                     tampil_tugas_ringkas(ui, &a.vector.tugas);
+                    a.vector.hasil_jadi(ui);
+                    ui.min_rect()
                 });
+                tur::tandai(ui.ctx(), "vec-simpan", k);
             },
             |ui, a| {
                 let sibuk = a.prat_vec.jalan.then_some("membuat vector…");
@@ -5600,6 +5652,7 @@ impl App {
                         }
                     });
                     tampil_tugas_ringkas(ui, &a.halftone.tugas);
+                    a.halftone.hasil_jadi(ui);
                 });
             },
             |ui, a| {
@@ -5636,6 +5689,12 @@ impl App {
     fn hal_upscale(&mut self, ui: &mut egui::Ui) {
         tema::kepala_ikon(ui, Some(ikon_hal(Hal::Upscale)), "Upscale", "Perbesar mentahan yang kecil sebelum dilayout. Pakai AI di komputer ini, tanpa internet.");
         ui.add_space(8.0);
+        #[cfg(debug_assertions)]
+        if self.upscale.file.is_empty() {
+            if let Some(p) = gambar_uji() {
+                self.upscale.ganti_file(vec![p]);
+            }
+        }
         let folder_ai = self.data.parent().unwrap_or(&self.data).join("ai");
         let ada_ai = alat::ai_tersedia(&folder_ai);
         self.set_upscale.folder_ai = folder_ai;
@@ -5692,6 +5751,7 @@ impl App {
                     let teks = if n > 1 { format!("Perbesar ({n} file)") } else { "Perbesar".to_string() };
                     jalan = a.upscale.tombol(ui, &teks);
                     tampil_tugas_ringkas(ui, &a.upscale.tugas);
+                    a.upscale.hasil_jadi(ui);
                 });
             },
             |ui, a| {
@@ -5767,6 +5827,7 @@ impl App {
             }
             ui.add_space(10.0);
             jalan = self.konversi.tombol(ui, "Konversi");
+            self.konversi.hasil_jadi(ui);
             tampil_tugas(ui, &self.konversi.tugas);
         });
         if jalan {

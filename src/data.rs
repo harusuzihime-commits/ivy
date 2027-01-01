@@ -264,7 +264,30 @@ pub fn config_tersedia(data: &Path) -> Vec<String> {
     v
 }
 
+/// Buka folder tempat file ini berada, dengan filenya sudah tersorot.
+pub fn tunjukkan_file(p: &Path) {
+    use std::os::windows::process::CommandExt;
+    if !p.exists() {
+        return buka_folder(p.parent().unwrap_or(p));
+    }
+    let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display().to_string().replace('/', "\\"))).spawn();
+}
+
+/// Buka file dengan program bawaannya di komputer ini.
+pub fn buka_file(p: &Path) {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(h: isize, aksi: *const u16, file: *const u16, arg: *const u16, dir: *const u16, tampil: i32) -> isize;
+    }
+    let w = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (aksi, file) = (w("open"), w(&p.display().to_string().replace('/', "\\")));
+    // tanpa program bawaan (mis. SVG di PC baru): tampilkan saja filenya di folder
+    if unsafe { ShellExecuteW(0, aksi.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) } <= 32 && p.is_file() {
+        tunjukkan_file(p);
+    }
+}
+
 pub fn buka_folder(p: &Path) {
     let _ = std::fs::create_dir_all(p);
-    let _ = std::process::Command::new("explorer").arg(p).spawn();
+    buka_file(p);
 }

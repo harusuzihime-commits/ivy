@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.8.1", "2 Jan 2027"),
     ("1.8.0", "31 Des 2026"),
     ("1.7.0", "31 Des 2026"),
     ("1.6.0", "31 Des 2026"),
@@ -46,6 +47,14 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.8.1",
+        &[
+            "Vector, Halftone, Upscale, dan Konversi: sesudah selesai langsung terlihat hasilnya tersimpan di mana, lengkap dengan tombol Buka folder hasil dan Buka hasilnya.",
+            "Folder simpannya sekarang terlihat dari awal dan bisa diganti sebelum memilih gambar.",
+            "Upscale di komputer tanpa kartu grafis yang cocok langsung memakai cara biasa, tanpa error berulang.",
+        ],
+    ),
     (
         "1.8.0",
         &[
