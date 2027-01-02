@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.8.3", "2 Jan 2027"),
     ("1.8.2", "2 Jan 2027"),
     ("1.8.1", "2 Jan 2027"),
     ("1.8.0", "31 Des 2026"),
@@ -48,6 +49,13 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.8.3",
+        &[
+            "Layout Pola: nama folder ekspor bisa diganti untuk tiap gambar. Ivy mengingatnya, dan mockup gambar itu ikut masuk ke folder yang sama.",
+            "Lokasi hasil bisa dipindah langsung dari halaman Layout Pola lewat tombol Ganti lokasi.",
+        ],
+    ),
     (
         "1.8.2",
         &[

@@ -1163,7 +1163,12 @@ impl eframe::App for App {
             Hal::Layout => {
                 let toko = self.setelan.toko().clone();
                 self.layout.aq = Some(self.antrian.clone());
-                self.layout.tampil(ui, &self.data, &toko)
+                self.layout.tampil(ui, &self.data, &toko);
+                if let Some(f) = self.layout.pindah_hasil.take() {
+                    let i = self.setelan.toko_aktif.min(self.setelan.toko.len() - 1);
+                    self.setelan.toko[i].folder_hasil = f;
+                    self.simpan_setelan();
+                }
             }
             Hal::Mockup => {
                 let toko = self.setelan.toko().clone();
@@ -1940,6 +1945,10 @@ struct HalLayout {
     logo_seret: Option<(usize, bool, (f64, f64))>,
     rak_logo: logo::Rak,
     logo_nomor: u64,
+    /// nama folder ekspor gambar yang terbuka: (folder toko, nama gambar, isian)
+    nama_folder: (PathBuf, String, String),
+    /// lokasi hasil baru yang dipilih; disimpan App ke toko yang aktif
+    pindah_hasil: Option<String>,
 }
 
 /// Gambar yang selesai dibuka di latar.
@@ -1976,12 +1985,12 @@ fn file_bawaan(data: &Path, set: &str) -> PathBuf {
 }
 
 fn file_atur(hasil: &Path, nama: &str) -> PathBuf {
-    hasil.join(nama).join(format!("{nama}_atur.json"))
+    data::folder_gambar(hasil, nama).join(format!("{nama}_atur.json"))
 }
 
 /// Logo yang ditempel di layout gambar ini.
 fn file_logo(hasil: &Path, nama: &str) -> PathBuf {
-    hasil.join(nama).join(format!("{nama}_logo.json"))
+    data::folder_gambar(hasil, nama).join(format!("{nama}_logo.json"))
 }
 
 impl HalLayout {
@@ -3138,7 +3147,8 @@ impl HalLayout {
         });
         let hasil = toko.folder_hasil(data);
         ui.add_space(4.0);
-        tema::jalur(ui, &hasil.display().to_string());
+        let r = ui.scope(|ui| self.kartu_folder(ui, &hasil));
+        tur::tandai_gulir(ui, "layout-folder", r.response.rect);
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let siap = self.mentahan.is_some();
@@ -3146,9 +3156,15 @@ impl HalLayout {
                 self.ekspor(ui.ctx(), data, toko, ukuran);
             }
             if tema::tombol(ui, "Buka folder") {
-                data::buka_folder(&hasil);
+                let f = self.folder_ekspor(&hasil);
+                data::buka_folder(if f.is_dir() { &f } else { &hasil });
             }
         });
+        #[cfg(debug_assertions)]
+        if std::env::var("IVY_UJI_JALAN").is_ok() && self.mentahan.is_some() && self.pesan_antrian.is_none() {
+            self.nama_folder.2 = std::env::var("IVY_UJI_NAMA").unwrap_or_default();
+            self.ekspor(ui.ctx(), data, toko, ukuran);
+        }
         tampil_tugas(ui, &self.tugas);
         // status antrian ekspor: langsung kelihatan tanpa pindah halaman
         if let Some(aq) = &self.aq {
@@ -3176,6 +3192,49 @@ impl HalLayout {
                 ui.colored_label(tema::merah(), format!("GAGAL {g}"));
             }
         }
+    }
+
+    /// Folder tujuan ekspor gambar yang terbuka, menurut isian nama foldernya.
+    fn folder_ekspor(&self, hasil: &Path) -> PathBuf {
+        let n = data::rapikan_nama_folder(&self.nama_folder.2);
+        match &self.mentahan {
+            Some(m) => hasil.join(if n.is_empty() { &m.nama } else { &n }),
+            None => hasil.to_path_buf(),
+        }
+    }
+
+    /// Lokasi hasil toko dan nama folder gambar ini.
+    fn kartu_folder(&mut self, ui: &mut egui::Ui, hasil: &Path) {
+        let nama = self.mentahan.as_ref().map(|m| m.nama.clone()).unwrap_or_default();
+        if self.nama_folder.0 != hasil || self.nama_folder.1 != nama {
+            let f = if nama.is_empty() { String::new() } else { data::folder_gambar(hasil, &nama).file_name().unwrap_or_default().to_string_lossy().into_owned() };
+            self.nama_folder = (hasil.to_path_buf(), nama.clone(), f);
+        }
+        ui.horizontal(|ui| {
+            tema::label(ui, "Nama folder");
+            tema::info(ui, "Bawaannya sama dengan nama gambar. Kalau diganti, hasil layout dan mockup gambar ini masuk ke folder itu, dan Ivy mengingatnya. Nama file di dalamnya tetap memakai kode gambar. Folder yang sudah pernah diekspor tidak ikut berganti nama.");
+        });
+        let lebar = (ui.available_width() - 16.0).min(260.0);
+        ui.add_enabled_ui(!nama.is_empty(), |ui| {
+            tema::isian(ui, egui::TextEdit::singleline(&mut self.nama_folder.2).desired_width(lebar).hint_text(if nama.is_empty() { "pilih gambar dulu" } else { &nama }));
+        });
+        let ketik = self.nama_folder.2.trim();
+        if !ketik.is_empty() && data::rapikan_nama_folder(ketik) != ketik {
+            ui.label(RichText::new("Tanda yang tidak boleh dipakai Windows akan dibuang.").small().color(tema::redup()));
+        }
+        ui.add_space(4.0);
+        tema::jalur(ui, &self.folder_ekspor(hasil).display().to_string());
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if tema::tombol(ui, "Ganti lokasi") {
+                let mut d = rfd::FileDialog::new();
+                if hasil.is_dir() {
+                    d = d.set_directory(hasil);
+                }
+                self.pindah_hasil = d.pick_folder().map(|d| d.display().to_string());
+            }
+            tema::info(ui, "Berlaku untuk semua hasil toko yang sedang aktif. Hasil lama tetap di tempatnya, tidak ikut dipindah.");
+        });
     }
 
     /// Tempel logo atau gambar kecil di panel; digeser dan diperbesar langsung di pratinjau.
@@ -3276,6 +3335,11 @@ impl HalLayout {
         let Some(aq) = self.aq.clone() else { return };
         let sizes: Vec<String> = ukuran.iter().filter(|u| self.pilih.get(*u).copied().unwrap_or(false)).cloned().collect();
         let hasil = toko.folder_hasil(data);
+        if let Err(e) = data::atur_nama_folder(&hasil, &m.nama, &self.nama_folder.2) {
+            self.pesan_antrian = Some((format!("Folder hasil tidak bisa ditulis: {e}. Pilih lokasi lain lewat Ganti lokasi."), ctx.input(|i| i.time)));
+            return;
+        }
+        let folder = data::folder_gambar(&hasil, &m.nama);
         // simpan setelan panel supaya bisa dibuka lagi
         if let Some(p) = file_atur(&hasil, &m.nama).parent() {
             let _ = std::fs::create_dir_all(p);
@@ -3289,6 +3353,7 @@ impl HalLayout {
             ukuran: sizes,
             set: self.set.clone(),
             toko: toko.clone(),
+            folder,
         };
         let waktu = ctx.input(|i| i.time);
         let depan = aq.lock().unwrap().tambah_layout(m.nama.clone(), m.jalur.clone(), isi, waktu);
@@ -3307,6 +3372,7 @@ impl HalLayout {
 pub fn ekspor_satu(
     data: &Path,
     toko: &Toko,
+    folder: &Path,
     set: &str,
     sizes: &[String],
     m: &layout::Mentahan,
@@ -3316,7 +3382,6 @@ pub fn ekspor_satu(
     log: &dyn Fn(String),
     progres: &(dyn Fn(f32) + Sync),
 ) -> anyhow::Result<()> {
-    let hasil = toko.folder_hasil(data);
     log("Menyiapkan warna CMYK…".into());
     let warna = layout::Warna::baru(&data.join("profiles").join("JapanColor2001Coated.icc"))?;
     let src = m.sumber_cmyk(&warna)?;
@@ -3377,7 +3442,7 @@ pub fn ekspor_satu(
         let mut gambar = vec![(m, &src)];
         gambar.extend(m2.zip(src2.as_ref()));
         layout::warna_ke_cmyk(&mut sus, &warna, &gambar);
-        let out = hasil.join(&m.nama).join(format!("{}_{size}.jpg", m.nama));
+        let out = folder.join(format!("{}_{size}.jpg", m.nama));
         let p = Pelukis { sus: &sus, src: &src, src2: src2.as_ref(), tinta: layout::TINTA_CMYK, tepi: isi_tepi(toko), kubik: true, logo: &siap_logo };
         
         layout::simpan_jpg_cmyk(&p, 300, &warna.icc, &out, &|f| maju(i, f))?;
@@ -3420,7 +3485,7 @@ pub fn ekspor_satu(
         log(format!("Membuat mockup {nm}…"));
         let jadi = mockup::Mockup::buka(&psd)
             .and_then(|mut mk| mockup::render_sisi(&mut mk, sisi, &motif, motif2.as_ref(), [Default::default(); 2]))
-            .and_then(|(h, potong)| mockup::simpan_sisi(&h, potong, &hasil.join(&m.nama), &m.nama, sisi).map(|p| (h, p)));
+            .and_then(|(h, potong)| mockup::simpan_sisi(&h, potong, folder, &m.nama, sisi).map(|p| (h, p)));
         match jadi {
             Ok((h, p)) => {
                 for f in p {
@@ -3927,7 +3992,7 @@ impl HalMockup {
         let Some(m1) = self.dimuat[0].clone() else { return };
         let m2 = self.dimuat[1].clone();
         let nama = self.motif[0].as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "mockup".into());
-        let folder = toko.folder_hasil(data).join(&nama);
+        let folder = data::folder_gambar(&toko.folder_hasil(data), &nama);
         let daftar = daftar_mockup(toko);
         let pn = self.pn;
         let geser = self.geser.clone();
@@ -4384,7 +4449,7 @@ impl HalMockup {
                 tema::pemisah(ui);
                 tema::sub(ui, "Simpan");
                 let nama = self.motif[0].as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                let folder = toko.folder_hasil(data).join(&nama);
+                let folder = data::folder_gambar(&toko.folder_hasil(data), &nama);
                 if kulit::ada("jalur").is_some() {
                     tema::jalur(ui, &folder.display().to_string());
                 } else {
@@ -6474,7 +6539,7 @@ fn kerjakan_dari_layout(
         Some(p) => Some(layout::muat_mentahan(p)?),
         None => None,
     };
-    ekspor_satu(data, &k.toko, &k.set, &k.ukuran, &m, m2.as_ref(), &k.atur, &k.logo, log, prog)
+    ekspor_satu(data, &k.toko, &k.folder, &k.set, &k.ukuran, &m, m2.as_ref(), &k.atur, &k.logo, log, prog)
 }
 
 /// Satu job antrian: buka mentahan, petakan dari mockup acuan (kalau ada), lalu ekspor.
@@ -6519,7 +6584,7 @@ pub fn kerjakan_job(
         }
     }
     let logo = logo::baca(&file_logo(&toko.folder_hasil(data), &m.nama));
-    ekspor_satu(data, toko, set, sizes, &m, m2.as_ref(), &atur, &logo, log, prog)
+    ekspor_satu(data, toko, &data::folder_gambar(&toko.folder_hasil(data), &m.nama), set, sizes, &m, m2.as_ref(), &atur, &logo, log, prog)
 }
 
 /// Mentahan kedua di folder yang sama: "<nama> 2", "<nama> bel", "<nama>_back", dst.

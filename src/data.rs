@@ -291,3 +291,63 @@ pub fn buka_folder(p: &Path) {
     let _ = std::fs::create_dir_all(p);
     buka_file(p);
 }
+
+/// Catatan nama folder yang diganti pemakai (gambar -> folder); disimpan di folder hasil tokonya.
+const NAMA_FOLDER: &str = "_nama_folder.json";
+
+fn baca_nama_folder(hasil: &Path) -> std::collections::BTreeMap<String, String> {
+    std::fs::read_to_string(hasil.join(NAMA_FOLDER)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Nama folder yang sah di Windows; kosong = tidak ada yang bisa dipakai.
+pub fn rapikan_nama_folder(s: &str) -> String {
+    let s: String = s.chars().filter(|c| !c.is_control() && !"<>:\"/\\|?*".contains(*c)).take(100).collect();
+    let s = s.trim().trim_end_matches(['.', ' ']).to_string();
+    let dasar = s.split('.').next().unwrap_or("").trim().to_uppercase();
+    let khusus = ["CON", "PRN", "AUX", "NUL"].contains(&dasar.as_str())
+        || (dasar.len() == 4 && (dasar.starts_with("COM") || dasar.starts_with("LPT")) && dasar.ends_with(|c: char| c.is_ascii_digit()));
+    if khusus { format!("{s}_") } else { s }
+}
+
+/// Folder hasil satu gambar: nama yang diberi pemakai, bawaannya nama gambarnya.
+pub fn folder_gambar(hasil: &Path, nama: &str) -> PathBuf {
+    let ganti = baca_nama_folder(hasil).get(nama).map(|n| rapikan_nama_folder(n)).filter(|n| !n.is_empty());
+    hasil.join(ganti.as_deref().unwrap_or(nama))
+}
+
+/// Ingat nama folder gambar ini; kosong atau sama dengan nama gambarnya = kembali ke bawaan.
+pub fn atur_nama_folder(hasil: &Path, nama: &str, folder: &str) -> std::io::Result<()> {
+    let folder = rapikan_nama_folder(folder);
+    let mut peta = baca_nama_folder(hasil);
+    let lama = peta.clone();
+    if folder.is_empty() || folder == nama {
+        peta.remove(nama);
+    } else {
+        peta.insert(nama.to_string(), folder);
+    }
+    if peta == lama {
+        return Ok(());
+    }
+    std::fs::create_dir_all(hasil)?;
+    std::fs::write(hasil.join(NAMA_FOLDER), serde_json::to_string_pretty(&peta).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod rencana_folder {
+    use super::*;
+
+    #[test]
+    fn rencana_nama_folder() {
+        for (a, b) in [("  Batik: Mega/Mendung?  ", "Batik MegaMendung"), ("..", ""), ("a...", "a"), ("nul", "nul_"), ("COM1.x", "COM1.x_"), ("KOMODO", "KOMODO"), ("..\\luar", "..luar")] {
+            assert_eq!(rapikan_nama_folder(a), b);
+        }
+        let h = std::env::temp_dir().join(format!("ivy-uji-folder-{}", std::process::id()));
+        assert_eq!(folder_gambar(&h, "XLP1"), h.join("XLP1"));
+        atur_nama_folder(&h, "XLP1", "Batik Januari").unwrap();
+        assert_eq!(folder_gambar(&h, "XLP1"), h.join("Batik Januari"));
+        assert_eq!(folder_gambar(&h, "XLP2"), h.join("XLP2"));
+        atur_nama_folder(&h, "XLP1", "").unwrap();
+        assert_eq!(folder_gambar(&h, "XLP1"), h.join("XLP1"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+}

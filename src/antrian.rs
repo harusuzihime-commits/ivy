@@ -37,6 +37,8 @@ pub struct JobLayout {
     pub ukuran: Vec<String>,
     pub set: String,
     pub toko: crate::data::Toko,
+    /// folder hasil gambar ini saat Ekspor ditekan
+    pub folder: PathBuf,
 }
 
 #[derive(Default)]

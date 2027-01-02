@@ -30,6 +30,12 @@ fn lama(l: &Langkah) -> f32 {
 /// Terbaru di atas.
 const TUR: &[(&str, &[Langkah])] = &[
     (
+        "1.8.3",
+        &[
+            Langkah { hal: "layout", awal: "", sorot: "layout-folder", tunjuk: "", aksi: "", judul: "Folder ekspor bisa diganti", isi: "Tulis nama folder yang kamu mau sebelum menekan Ekspor. Mau pindah tempat, misalnya ke drive D? Tekan Ganti lokasi." },
+        ],
+    ),
+    (
         "1.8.2",
         &[
             Langkah { hal: "layout", awal: "", sorot: "layout-rata", tunjuk: "", aksi: "", judul: "Ratakan gambar seperti di Corel", isi: "Klik panelnya, lalu pilih rata kiri, tengah, kanan, atas, atau bawah. Bisa juga lewat keyboard: L, R, T, B, C, dan E." },

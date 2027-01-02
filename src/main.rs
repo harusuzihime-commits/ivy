@@ -221,7 +221,7 @@ fn main() -> eframe::Result {
             let t = std::time::Instant::now();
             // IVY_ATUR: file setelan panel; kosong = tanpa setelan
             let atur = std::env::var("IVY_ATUR").ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-            let r = app::ekspor_satu(&data::folder_data(), &toko, &args[3], &args[5..], &m, None, &atur, &std::env::var("IVY_LOGO").map(|p| logo::baca(std::path::Path::new(&p))).unwrap_or_default(), &|s| println!("{s}"), &|_| {});
+            let r = app::ekspor_satu(&data::folder_data(), &toko, &data::folder_gambar(std::path::Path::new(&args[4]), &m.nama), &args[3], &args[5..], &m, None, &atur, &std::env::var("IVY_LOGO").map(|p| logo::baca(std::path::Path::new(&p))).unwrap_or_default(), &|s| println!("{s}"), &|_| {});
             println!("{r:?} {:.1} dtk", t.elapsed().as_secs_f32());
             return Ok(());
         }
