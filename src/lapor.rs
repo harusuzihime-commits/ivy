@@ -12,6 +12,7 @@ use crate::update;
 
 /// Tanggal rilis tiap versi, untuk riwayat perubahan di halaman Tentang.
 pub const TANGGAL: &[(&str, &str)] = &[
+    ("1.8.2", "2 Jan 2027"),
     ("1.8.1", "2 Jan 2027"),
     ("1.8.0", "31 Des 2026"),
     ("1.7.0", "31 Des 2026"),
@@ -47,6 +48,13 @@ pub const TANGGAL: &[(&str, &str)] = &[
 
 /// Catatan perubahan per versi: tampil sekali setelah update, dan selalu bisa dibuka di halaman Tentang.
 pub const APA_BARU: &[(&str, &[&str])] = &[
+    (
+        "1.8.2",
+        &[
+            "Layout Pola: enam tombol rata seperti Align di Corel. Gambar langsung pas ke tepi kiri, kanan, atas, bawah, atau tengah panel yang dipilih.",
+            "Huruf cepatnya sama dengan Corel: L kiri, R kanan, T atas, B bawah, C tengah kiri-kanan, E tengah atas-bawah.",
+        ],
+    ),
     (
         "1.8.1",
         &[

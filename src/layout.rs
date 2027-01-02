@@ -464,6 +464,57 @@ pub struct Tempel {
     pub panel_logo: String,
 }
 
+/// Ratakan gambar terhadap panelnya, seperti Align di Corel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rata {
+    Kiri,
+    TengahDatar,
+    Kanan,
+    Atas,
+    TengahTegak,
+    Bawah,
+}
+
+impl Tempel {
+    /// Geseran di layar (px kanvas) -> tambahan dx, dy setelan panel ini (cm, arah ukuran acuan).
+    pub fn ke_setelan(&self, lx: f64, ly: f64, ppc: f64) -> (f64, f64) {
+        // layar editorial ditegakkan: kembalikan ke arah kanvas asli (q^T)
+        let q = self.tampil;
+        let (lx, ly) = (q[0] * lx + q[2] * ly, q[1] * lx + q[3] * ly);
+        let (gx, gy) = (lx / ppc, -ly / ppc);
+        let (s, c) = self.putar_acuan.to_radians().sin_cos();
+        (c * gx + s * gy, -s * gx + c * gy)
+    }
+}
+
+impl Susunan {
+    /// Tambahan dx, dy supaya tepi atau tengah gambar tepat di tepi atau tengah panel, menurut yang terlihat di layar.
+    /// `bareng` = panel lain yang motifnya menyambung (depan kanan & kiri): keduanya dihitung sebagai satu bidang.
+    pub fn ratakan(&self, panel: &str, bareng: Option<&str>, r: Rata) -> Option<(f64, f64)> {
+        let t0 = self.tempel.iter().find(|t| t.nama == panel)?;
+        let ke_layar = t0.inv.inv();
+        let kotak = |titik: &mut dyn Iterator<Item = (f64, f64)>| titik.fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |k, p| (k.0.min(p.0), k.1.min(p.1), k.2.max(p.0), k.3.max(p.1)));
+        // potongan lain dibawa ke layar panel yang dipegang lewat gambarnya, jadi letaknya di kain tidak berpengaruh
+        let p = kotak(&mut self.tempel.iter().filter(|t| t.nama == panel || bareng == Some(t.nama.as_str())).flat_map(|t| {
+            t.poly.iter().flatten().map(move |p| {
+                let (u, v) = t.inv.apply(p.0, p.1);
+                ke_layar.apply(u, v)
+            })
+        }));
+        let (w, h) = (self.src_w as f64, self.src_h as f64);
+        let g = kotak(&mut [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].into_iter().map(|(u, v)| ke_layar.apply(u, v)));
+        let (lx, ly) = match r {
+            Rata::Kiri => (p.0 - g.0, 0.0),
+            Rata::TengahDatar => ((p.0 + p.2 - g.0 - g.2) / 2.0, 0.0),
+            Rata::Kanan => (p.2 - g.2, 0.0),
+            Rata::Atas => (0.0, p.1 - g.1),
+            Rata::TengahTegak => (0.0, (p.1 + p.3 - g.1 - g.3) / 2.0),
+            Rata::Bawah => (0.0, p.3 - g.3),
+        };
+        Some(t0.ke_setelan(lx, ly, self.ppc))
+    }
+}
+
 /// Rotasi yang menegakkan potongan, dari peta linear kanvas -> sumber.
 fn penegak(arah: &[f64; 4]) -> [f64; 4] {
     let [a, b, d, e] = *arah;
@@ -2566,5 +2617,71 @@ pub fn warna_ke_cmyk(sus: &mut Susunan, warna: &Warna, gambar: &[(&Mentahan, &Su
                 t.isi = Some(c);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod uji_rata {
+    use super::*;
+
+    /// Di semua set pola: sesudah diratakan, diratakan lagi tidak menggeser apa-apa (tepinya sudah tepat).
+    #[test]
+    fn rencana_rata_tepat() {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+        let cfg = serde_json::json!({});
+        let (mut n, mut beda_ukuran) = (0, 0f64);
+        let sus = |set: &str, size: &str, atur: &AturPanel, cetak: bool| {
+            let pola = Pola::baca(&jalur_pola(&data, set, size)).ok()?;
+            let (cfg, acuan) = siapkan_set(&data, set, set, &cfg, &pola, size).ok()?;
+            let acuan = acuan.and_then(|(s, u)| Pola::baca(&jalur_pola(&data, &s, &u)).ok());
+            let s = susun(&Masukan { pola: &pola, cfg: &cfg, atur, src_w: 900, src_h: 1100, dpi: 20.0, kode: "uji", acuan: acuan.as_ref() }).ok()?;
+            Some(if cetak { s } else { tata_editorial(&s) })
+        };
+        for set in ["KOKO PENDEK", "KEMEJA SLIM FIT PENDEK", "KEMEJA LEBAR REVISI", "SLIM FIT PANJANG"] {
+            for cetak in [false, true] {
+                let mut atur = AturPanel::new();
+                let Some(s) = sus(set, "L", &atur, cetak) else { println!("{set}: tidak ada L"); continue };
+                let nama: std::collections::BTreeSet<String> = s.tempel.iter().map(|t| t.nama.clone()).collect();
+                for (i, p) in nama.iter().enumerate() {
+                    atur.insert(p.clone(), Atur { dx: 1.5, dy: -2.0, putar: [0.0, 90.0, 12.0][i % 3], skala: 1.1, balik_h: i % 2 == 1, ..Default::default() });
+                }
+                for p in &nama {
+                    for (r, tegak) in [(Rata::Kiri, Rata::Atas), (Rata::TengahDatar, Rata::TengahTegak), (Rata::Kanan, Rata::Bawah)] {
+                        let mut a = atur.clone();
+                        for r in [r, tegak] {
+                            let (x, y) = sus(set, "L", &a, cetak).unwrap().ratakan(p, None, r).unwrap();
+                            let v = a.get_mut(p).unwrap();
+                            v.dx += x;
+                            v.dy += y;
+                        }
+                        let s = sus(set, "L", &a, cetak).unwrap();
+                        for r in [r, tegak] {
+                            let (x, y) = s.ratakan(p, None, r).unwrap();
+                            assert!(x.hypot(y) < 0.02, "{set} {p} {r:?} cetak={cetak}: sisa {x:.3} {y:.3} cm");
+                            n += 1;
+                            if let Some(s) = (!cetak).then(|| sus(set, "XL", &a, false)).flatten() {
+                                if let Some((x, y)) = s.ratakan(p, None, r) {
+                                    if x.hypot(y) > 0.5 { println!("beda XL: {set} {p} {r:?} {:.2} cm", x.hypot(y)); }
+                                    beda_ukuran = beda_ukuran.max(x.hypot(y));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // setelan untuk --uji-ekspor: belakang rata kiri atas
+        if let Ok(f) = std::env::var("IVY_TULIS_RATA") {
+            let mut a = AturPanel::from([("<BELAKANG>".to_string(), Atur::default())]);
+            for r in [Rata::Kiri, Rata::Atas] {
+                let (x, y) = sus("KOKO PENDEK", "L", &a, false).unwrap().ratakan("<BELAKANG>", None, r).unwrap();
+                let v = a.get_mut("<BELAKANG>").unwrap();
+                v.dx += x;
+                v.dy += y;
+            }
+            std::fs::write(f, serde_json::json!({ "*": a }).to_string()).unwrap();
+        }
+        println!("rata: {n} pemeriksaan, beda terbesar di XL {beda_ukuran:.2} cm");
+        assert!(n > 100);
     }
 }

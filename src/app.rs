@@ -1040,6 +1040,43 @@ fn samakan_depan(atur: &mut HashMap<String, layout::AturPanel>, sebelum: &HashMa
     }
 }
 
+/// Enam tombol rata seperti Align di Corel, dengan huruf cepat yang sama.
+fn tombol_rata(ui: &mut egui::Ui) -> Option<layout::Rata> {
+    use layout::Rata::*;
+    let mut hasil = None;
+    let bebas = ui.ctx().memory(|m| m.focused().is_none());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        for (r, kunci, teks) in [
+            (Kiri, egui::Key::L, "Rata kiri (L)"),
+            (TengahDatar, egui::Key::C, "Tengah kiri-kanan (C)"),
+            (Kanan, egui::Key::R, "Rata kanan (R)"),
+            (Atas, egui::Key::T, "Rata atas (T)"),
+            (TengahTegak, egui::Key::E, "Tengah atas-bawah (E)"),
+            (Bawah, egui::Key::B, "Rata bawah (B)"),
+        ] {
+            let (k, resp) = ui.allocate_exact_size(Vec2::new(34.0, 32.0), Sense::click());
+            let h = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+            let p = ui.painter();
+            p.rect(k, 6.0, tema::putih().lerp_to_gamma(tema::stabilo(), h), Stroke::new(1.5, tema::hitam()), egui::StrokeKind::Inside);
+            // garis acuan dan dua balok; yang mendatar sama, hanya sumbunya ditukar
+            let tegak = matches!(r, Atas | TengahTegak | Bawah);
+            let titik = |u: f32, v: f32| k.center() + if tegak { Vec2::new(v, u) } else { Vec2::new(u, v) };
+            let garis = match r { Kiri | Atas => -9.0, TengahDatar | TengahTegak => 0.0, _ => 9.0 };
+            p.line_segment([titik(garis, -10.0), titik(garis, 10.0)], Stroke::new(1.8, tema::ungu()));
+            for (v, panjang) in [(-4.5, 15.0), (4.5, 9.0)] {
+                let u = match r { Kiri | Atas => -7.0, TengahDatar | TengahTegak => -panjang / 2.0, _ => 7.0 - panjang };
+                p.rect_filled(egui::Rect::from_two_pos(titik(u, v - 2.5), titik(u + panjang, v + 2.5)), 1.0, tema::hitam());
+            }
+            let cepat = bebas && ui.input(|i| i.modifiers.is_none() && i.key_pressed(kunci));
+            if resp.on_hover_text(teks).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() || cepat {
+                hasil = Some(r);
+            }
+        }
+    });
+    hasil
+}
+
 fn mulus_io(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
@@ -2479,18 +2516,12 @@ impl HalLayout {
                     let kunci = self.kunci();
                     // geseran di layar -> arah ukuran acuan (panel bisa diputar di ukuran ini). Dihitung dari panel
                     // yang dipegang: di susunan cetak pasangannya bisa terpasang dengan putaran lain
-                    let tp = sus.tempel.iter().find(|t| t.nama == nama);
-                    let rel = tp.map(|t| t.putar_acuan).unwrap_or(0.0).to_radians();
-                    // layar editorial ditegakkan: kembalikan ke arah kanvas asli (q^T)
-                    let q = tp.map(|t| t.tampil).unwrap_or([1.0, 0.0, 0.0, 1.0]);
-                    let (lx, ly) = ((d.x / s) as f64, (d.y / s) as f64);
-                    let (lx, ly) = (q[0] * lx + q[2] * ly, q[1] * lx + q[3] * ly);
-                    let (gx, gy) = (lx / sus.ppc, -ly / sus.ppc);
+                    let (gx, gy) = sus.tempel.iter().find(|t| t.nama == nama).map_or((0.0, 0.0), |t| t.ke_setelan((d.x / s) as f64, (d.y / s) as f64, sus.ppc));
                     for nama in &sasaran {
                         let awal = atur_efektif(&self.atur, &self.size).get(nama).copied().unwrap_or_default();
                         let a = self.atur.entry(kunci.clone()).or_default().entry(nama.clone()).or_insert(awal);
-                        a.dx += rel.cos() * gx + rel.sin() * gy;
-                        a.dy += -rel.sin() * gx + rel.cos() * gy;
+                        a.dx += gx;
+                        a.dy += gy;
                     }
                     self.kotor = true;
                     ctx2.request_repaint();
@@ -2915,6 +2946,10 @@ impl HalLayout {
                 ui.label(RichText::new("Depan kanan & kiri bergerak bareng. Mau satu sisi saja? Pindah ke Susunan cetak.").small().color(tema::redup()));
             }
         }
+        #[cfg(debug_assertions)]
+        if self.panel.is_none() {
+            self.panel = std::env::var("IVY_PANEL").ok();
+        }
         if let Some(nama) = self.panel.clone() {
             let size = self.size.clone();
             ui.add_space(8.0);
@@ -2946,6 +2981,9 @@ impl HalLayout {
                 }
             }
             let palet = self.palet.as_ref().map(|p| p.1.clone()).unwrap_or_default();
+            let bareng = if self.depan_bareng() { match nama.as_str() { "<DEPAN_KANAN>" => Some("<DEPAN_KIRI>"), "<DEPAN_KIRI>" => Some("<DEPAN_KANAN>"), _ => None } } else { None };
+            // selagi pratinjaunya belum dihitung ulang, letak yang tampil belum bisa dipakai
+            let sus = self.sus.as_ref().filter(|_| !self.kotor);
             let peta = self.atur.entry(kunci).or_default();
             let mut a = peta.get(&nama).copied().unwrap_or_default();
             let lama = a;
@@ -2964,6 +3002,21 @@ impl HalLayout {
                 tema::angka(ui, &mut a.skala, 0.01, Some(0.2..=5.0), Some(2), "");
                 ui.end_row();
             });
+            if !a.polos {
+                let r = ui.scope(|ui| {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        tema::label(ui, "Ratakan gambar ke panel");
+                        tema::info(ui, &format!("Tepat di ukuran {size} yang sedang tampil. Di ukuran lain tepinya bisa beda 1 sampai 3 cm karena lebar panelnya beda. Kalau harus pas, pilih Hanya {size} lalu ulangi di ukuran lain."));
+                    });
+                    if let Some((x, y)) = tombol_rata(ui).and_then(|r| sus?.ratakan(&nama, bareng, r)) {
+                        a.dx += x;
+                        a.dy += y;
+                    }
+                });
+                tur::tandai_gulir(ui, "layout-rata", r.response.rect);
+                ui.add_space(4.0);
+            }
             ui.horizontal(|ui| {
                 tema::centang(ui, &mut a.balik_h, "Cermin kiri-kanan");
                 tema::centang(ui, &mut a.balik_v, "atas-bawah");
@@ -3033,6 +3086,11 @@ impl HalLayout {
             let _ = ukuran;
         } else {
             ui.label(RichText::new("Klik panel di pratinjau atau pilih di atas untuk mengatur posisinya.").color(tema::redup()));
+            // tur tetap bisa memperlihatkan tombolnya walau belum ada panel yang dipilih
+            if tur::dicari(ui.ctx(), "layout-rata") {
+                let r = ui.scope(|ui| tombol_rata(ui));
+                tur::tandai_gulir(ui, "layout-rata", r.response.rect);
+            }
         }
         if self.mentahan.is_some() || tur::dicari(ui.ctx(), "layout-logo") {
             tema::pemisah(ui);

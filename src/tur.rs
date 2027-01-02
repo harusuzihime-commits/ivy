@@ -30,6 +30,12 @@ fn lama(l: &Langkah) -> f32 {
 /// Terbaru di atas.
 const TUR: &[(&str, &[Langkah])] = &[
     (
+        "1.8.2",
+        &[
+            Langkah { hal: "layout", awal: "", sorot: "layout-rata", tunjuk: "", aksi: "", judul: "Ratakan gambar seperti di Corel", isi: "Klik panelnya, lalu pilih rata kiri, tengah, kanan, atas, atau bawah. Bisa juga lewat keyboard: L, R, T, B, C, dan E." },
+        ],
+    ),
+    (
         "1.8.1",
         &[
             Langkah { hal: "vector", awal: "", sorot: "vec-simpan", tunjuk: "", aksi: "", judul: "Hasilnya gampang dicari", isi: "Sesudah selesai, lokasi hasilnya muncul di sini bersama tombol Buka folder hasil dan Buka hasilnya. Sama juga di Halftone, Upscale, dan Konversi." },
